@@ -1352,7 +1352,7 @@ def test_quick_visualizer_supports_shared_uploaded_4d_data(monkeypatch):
     downloads = []
     original_download = st.download_button
     def capture_download(label, data, *args, **kwargs):
-        if label == "Download filtered uploaded data (CSV)":
+        if kwargs.get("key") == "quick_visualizer_download_filtered":
             downloads.append(data)
         return original_download(label, data, *args, **kwargs)
     monkeypatch.setattr(st, "download_button", capture_download)

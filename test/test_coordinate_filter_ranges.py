@@ -182,10 +182,11 @@ def test_invalid_month_warning_and_csv_filter(monkeypatch):
     exports = {}
     original_download = st.download_button
     def capture(label, data, *args, **kwargs):
-        if label == 'Download filtered integrated data (CSV)':
-            exports['csv'] = pd.read_csv(io.BytesIO(data), low_memory=False)
-        if label == 'Download excluded rows (CSV)':
-            exports['excluded'] = pd.read_csv(io.BytesIO(data), low_memory=False)
+        mime = kwargs.get('mime', args[1] if len(args) > 1 else None)
+        if mime == 'text/csv':
+            frame = pd.read_csv(io.BytesIO(data), low_memory=False)
+            if 'Case' in frame.columns:
+                exports['excluded' if 'Data source' in frame.columns else 'csv'] = frame
         return original_download(label, data, *args, **kwargs)
     monkeypatch.setattr(st, 'download_button', capture)
     app = AppTest.from_file(str(ROOT / 'pages' / '05_[Utils]_User_Data_Check_Quick_Visualizer.py'), default_timeout=120)
