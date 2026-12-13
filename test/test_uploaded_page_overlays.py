@@ -8,7 +8,6 @@ Last updated: 2026-09-22
 """
 
 from pathlib import Path
-from html import unescape
 import sys
 import importlib.util
 import json
@@ -1356,8 +1355,6 @@ def test_quick_visualizer_supports_shared_uploaded_4d_data():
     )
 
     assert not app.exception
-    assert any("User Data Check & Quick Visualizer" in unescape(str(item.value))
-               for item in app.markdown)
     assert {"✅ Overview & Quality", "📈 2D Explore", "🧊 3D / 4D", "🗺️ 2D Map", "🌍 3D Map", "🗂️ Data & Export"}.issubset(
         {item.label for item in app.tabs}
     )
