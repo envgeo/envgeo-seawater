@@ -24,8 +24,7 @@ parameters. It can combine filtered reference data with an optional browser uplo
 - **Marker transparency**
 - **Show background data**
 - **Show legend**
-- **Regression line** — adds a simple least-squares line and reports its equation,
-  correlation coefficient, and sample count when at least two distinct valid X values exist.
+- **Regression line / Show regression equation and statistics** — independently show a least-squares line and its equation, RMSE, R² and sample count when sufficient valid X–Y pairs exist.
 - **Axis ranges**
 - **Figure width / height**
 - **Tick font size / Label font size**

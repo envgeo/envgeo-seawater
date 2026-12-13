@@ -16,20 +16,123 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+from plotly.colors import get_colorscale
 import streamlit as st
 
 import envgeo_utils
+import envgeo_user_data
 
 # =============================================================================
 # Page configuration / ページ設定
 # =============================================================================
-version = "1.3.5"
+version = "1.3.6.dev0"
+
+
+def finite_plot_values(frame, columns):
+    """Rows with finite numeric values in every required plot column."""
+    valid = pd.Series(True, index=frame.index)
+    for column in dict.fromkeys(columns):
+        values = pd.to_numeric(frame[column], errors="coerce") if column in frame else pd.Series(np.nan, index=frame.index)
+        valid &= np.isfinite(values)
+    return valid
+
+
+def valid_location_coordinates(frame):
+    """Identify coordinates usable by map and map-depth plots."""
+    lat = pd.to_numeric(frame.get("Latitude_degN", pd.Series(np.nan, index=frame.index)), errors="coerce")
+    lon = pd.to_numeric(frame.get("Longitude_degE", pd.Series(np.nan, index=frame.index)), errors="coerce")
+    return lat.between(-90, 90) & lon.between(-180, 180)
+
+
+def available_custom_numeric_columns(frame, uploaded, preferred):
+    """Include finite numeric upload columns without changing the source data."""
+    columns = [c for c in preferred if c in frame and pd.api.types.is_numeric_dtype(frame[c])]
+    if uploaded is None or uploaded.empty:
+        return columns
+    excluded = {envgeo_utils.QUALITY_FLAG_COLUMN, envgeo_utils.QUALITY_ORIGINAL_VALUE_COLUMN}
+    for column in uploaded.columns:
+        if column in columns or column not in frame or column in excluded or str(column).startswith('_'):
+            continue
+        values = uploaded[column]
+        if pd.api.types.is_bool_dtype(values) or pd.api.types.is_datetime64_any_dtype(values):
+            continue
+        numeric = pd.to_numeric(values, errors='coerce')
+        if np.isfinite(numeric.to_numpy(dtype=float, na_value=np.nan)).any():
+            columns.append(column)
+    return columns
+
+
+def color_range_inputs(label, lower, upper, key):
+    """Use data-scale numeric inputs for 3D and map color ranges."""
+    if lower == upper:
+        padding = abs(lower) * 0.01 if lower else 0.01
+        lower, upper = lower - padding, upper + padding
+    step, fmt = envgeo_utils.upload_color_input_format((lower, upper))
+    # A new data range gets fresh defaults while edits persist for that range.
+    range_key = f'{key}::{lower:.17g}::{upper:.17g}'
+    st.markdown(f'**{label}**')
+    left, right = st.columns(2)
+    with left:
+        minimum = st.number_input('Minimum', value=float(lower), step=step, format=fmt,
+                                  key=f'{range_key}::min')
+    with right:
+        maximum = st.number_input('Maximum', value=float(upper), step=step, format=fmt,
+                                  key=f'{range_key}::max')
+    if minimum >= maximum:
+        st.warning('The minimum must be less than the maximum; the initial range is used until corrected.')
+        return lower, upper
+    return minimum, maximum
+
+
+def default_3d_color_range(data_min, data_max, preferred):
+    """Keep usual defaults, but use the data when a preset obscures a narrow range."""
+    if not np.isfinite(data_min) or not np.isfinite(data_max):
+        return preferred if preferred is not None else (0.0, 1.0)
+    if preferred is None:
+        return data_min, data_max
+    preset_min, preset_max = preferred
+    span = data_max - data_min
+    if span <= 0 or span < (preset_max - preset_min) * 0.1 or data_max < preset_min or data_min > preset_max:
+        return data_min, data_max
+    return preferred
+
+
+def region_longitude_range(bounds, center):
+    """Return the continuous preset interval in this 360-degree frame, or None."""
+    start, end = bounds[:2]
+    span = end - start
+    lower, upper = center - 180, center + 180
+    if span >= 360:
+        return (lower, upper)
+    normalized_start = ((start - lower) % 360) + lower
+    normalized_end = normalized_start + span
+    if span < 0 or normalized_end > upper + 1e-9:
+        return None
+    return (int(math.floor(normalized_start)), int(math.ceil(normalized_end)))
+
+
+def suggested_region_center(bounds, current):
+    """Keep the current center if it contains the region; otherwise try the other."""
+    current_degrees = 180 if current == "Pacific (180°)" else 0
+    if region_longitude_range(bounds, current_degrees) is not None:
+        return current
+    other = "Atlantic (0°)" if current_degrees == 180 else "Pacific (180°)"
+    return other if region_longitude_range(bounds, 0 if current_degrees == 180 else 180) is not None else current
+
+
+def map_depth_camera_for_aspect(camera, aspect):
+    """Move the initial camera closer for wide map views without changing their proportions."""
+    ratio = max(float(aspect['x']) / float(aspect['y']), float(aspect['y']) / float(aspect['x']))
+    scale = max(0.72, 1.0 - 0.28 * min(max(ratio - 1.0, 0.0), 1.0))
+    return dict(eye={axis: float(getattr(camera.eye, axis)) * scale for axis in ('x', 'y', 'z')},
+                center=dict(x=0, y=0, z=-0.1))
+
 
 def main():
     # -------------------------------------------------------------------------
     # Page introduction / ページの概要
     # -------------------------------------------------------------------------
-    st.header(f'Interactive 3D/4D Visualizer ({version})')
+    envgeo_utils.page_heading('Interactive 3D/4D Visualizer', version)
     st.caption(
         "Use this Plotly page for interactive data exploration. "
         "For publication- or presentation-ready static figures, use the corresponding individual pages."
@@ -54,17 +157,9 @@ def main():
             "Year": "Year",
             "Month": "Month",
         }
+        if column in ("d18O", "dD", "d-excess"):
+            return envgeo_utils.isotope_figure_label(column, isotope_style, plotly=True)
         return labels.get(column, column)
-
-    def available_numeric_columns(df, preferred_columns):
-        """Return preferred numeric columns present in the current data.
-
-        現在のデータに存在する優先順の数値列を返します。
-        """
-        return [
-            column for column in preferred_columns
-            if column in df.columns and pd.api.types.is_numeric_dtype(df[column])
-        ]
 
     def safe_option_index(options_list, preferred):
         """Return an option index, falling back to the first item.
@@ -110,6 +205,20 @@ def main():
     # Shared sidebar filtering / 共通sidebarによる絞り込み
     # -------------------------------------------------------------------------
 
+    embedded = st.session_state.get(envgeo_utils.INTEGRATED_EMBEDDED_PAGE_KEY) == '04_[Interactive]_3D_4D_Visualizer.py'
+    uploaded_df = (envgeo_utils.get_uploaded_data() if embedded else
+                   envgeo_user_data.render_upload_panel('interactive_3d', 'Uploaded data can be explored in the interactive 3D and 4D views.'))
+    uploaded_df = envgeo_user_data.render_column_controls(uploaded_df, {}, 'interactive_3d', optional_roles={
+        'Longitude column (optional)': 'Longitude_degE', 'Latitude column (optional)': 'Latitude_degN',
+        'Depth column (optional)': 'Depth_m',
+    })
+    uploaded_style = envgeo_user_data.render_marker_style_controls(
+        uploaded_df, 'interactive_3d', marker_size_default=10,
+        marker_size_min=1, marker_size_step=1,
+        marker_options=['Diamond', 'Circle', 'Square', 'X'],
+        enable_reference_match=True, outline_width_default=0.01,
+        outline_width_step=0.01,
+    )
     (df1,
      sld_year_min, sld_year_max,
      selected_months,
@@ -120,7 +229,12 @@ def main():
      sld_d18O_min, sld_d18O_max,
      sld_temp_min, sld_temp_max,
      selected_cruise,
-     submitted) = envgeo_utils.sidebar_filter_and_display(df1, ref_data, data_source_ENVGEO, data_source_AROUND_JAPAN)
+     submitted) = envgeo_utils.sidebar_filter_and_display(
+         envgeo_utils.combine_reference_and_uploaded_for_filtering(df1, uploaded_df),
+         ref_data, data_source_ENVGEO, data_source_AROUND_JAPAN,
+         uploaded_df=uploaded_df, uploaded_filter_key='interactive_3d',
+         uploaded_dataset_label=envgeo_utils.UPLOADED_DATA_LABEL,
+         allow_upload_geographic_bypass=True)
 
     # -------------------------------------------------------------------------
     # Coordinate helpers / 座標補助処理
@@ -136,21 +250,9 @@ def main():
     # 共通の海域プリセットを、Fig.3-Fig.6で使う経度系に合わせる。
     def region_bounds_for_4d(bounds, lon_min, lon_max, lat_min, lat_max, center):
         preset_lon_min, preset_lon_max, preset_lat_min, preset_lat_max = bounds
-        original_lon_span = abs(preset_lon_max - preset_lon_min)
-
-        if original_lon_span >= 300:
+        converted_lon = region_longitude_range(bounds, center)
+        if converted_lon is None:
             converted_lon = (lon_min, lon_max)
-        else:
-            converted_pair = normalize_lon_to_center([preset_lon_min, preset_lon_max], center)
-            converted_lon_min = float(converted_pair[0])
-            converted_lon_max = float(converted_pair[1])
-            if converted_lon_min > converted_lon_max:
-                converted_lon = (lon_min, lon_max)
-            else:
-                converted_lon = (
-                    max(lon_min, int(np.floor(converted_lon_min))),
-                    min(lon_max, int(np.ceil(converted_lon_max))),
-                )
 
         converted_lat = (
             max(lat_min, int(np.floor(preset_lat_min))),
@@ -187,129 +289,469 @@ def main():
         lat_span = max(float(y_range[1] - y_range[0]), 0.1)
         mean_lat = (float(y_range[0]) + float(y_range[1])) / 2.0
         x_ratio = max((lon_span * np.cos(np.deg2rad(mean_lat))) / lat_span, 0.2)
-        return dict(x=x_ratio, y=1.0, z=z_ratio)
+        # Plotly uses the absolute aspect values for scene size as well as
+        # their proportions. Normalize uniformly so wide windows stay in view.
+        scale = max(x_ratio, 1.0, z_ratio)
+        return dict(x=x_ratio / scale, y=1.0 / scale, z=z_ratio / scale)
 
-    # -------------------------------------------------------------------------
-    # Map-depth view controls / 地図・深度表示の操作
-    # -------------------------------------------------------------------------
-    with st.sidebar.container(border=True):
-        st.subheader(getattr(envgeo_utils, "MAP_DISPLAY_SETTINGS_LABEL", "Map display settings"))
-        st.caption(envgeo_utils.AUTO_APPLY_NOTE)
+    # =============================================================================
+    # Figure selection and custom 4D view / 図の選択とカスタム4D表示
+    # =============================================================================
+    options = [
+        "Salinity-δ18O-depth-temperature (Fig.1)",
+        "Salinity-temperature-depth-δ18O (Fig.2)",
+        "Map-depth-δ18O (Fig.3)",
+        "Map-depth-temperature (Fig.4)",
+        "Map-depth-salinity (Fig.5)",
+        "Map-depth-d-excess (Fig.6)",
+        "Custom 4D view beta",
+    ]
+    custom_option = options[-1]
+    custom_salinity_d18o_mode = "Salinity-δ18O with custom Z and color"
+    custom_ts_mode = "Temperature-salinity with custom Z and color"
+    custom_map_depth_mode = "Map-depth with custom color"
+    custom_full_mode = "Full custom X-Y-Z-color"
+    standard_colors = ['Temperature_degC', 'd18O', 'd18O', 'Temperature_degC', 'Salinity', 'd-excess']
+    standard_axes = [
+        ['Salinity', 'd18O', 'Depth_m'],
+        ['Salinity', 'Temperature_degC', 'Depth_m'],
+        *[['Longitude_degE', 'Latitude_degN', 'Depth_m'] for _ in range(4)],
+    ]
 
-        # Match the map-center selector used in the 2D mapping page.
-        # 2D マップページと同じ地図中心の切り替え UI を使う。
-        center_option_3d = st.radio(
-            "Map center for map-depth views",
-            ("Atlantic (0°)", "Pacific (180°)"),
-            horizontal=True,
-            help="Used for map-depth views and custom longitude-latitude-depth plots.",
+    st.markdown(
+        """
+        <style>
+        .st-key-interactive_3d_plot_type [data-testid="stWidgetLabel"] p {
+            font-weight: 700;
+            font-size: 1.1rem;
+        }
+        button[data-testid="stPopoverButton"]:has(.stMarkdownColoredBackground) {
+            background-color: #e5f1ff; border: 2px solid #2463a8;
+        }
+        button[data-testid="stPopoverButton"] .stMarkdownColoredBackground {
+            background-color: transparent !important;
+        }
+        button[data-testid="stPopoverButton"]:has(.stMarkdownColoredBackground) strong {
+            color: #16477d; font-size: 1.2rem;
+        }
+        div[role="radiogroup"][aria-label="Plot type"] {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.65rem 1.6rem;
+        }
+        div[role="radiogroup"][aria-label="Plot type"] > label {
+            margin: 0;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # View selector / 表示選択
+    with st.container(key="interactive_3d_plot_type"):
+        display_option = st.radio(
+            "Plot type",
+            options,
+            help="Choose one of the standard 4D views or the custom 4D view.",
         )
-        lon_center_3d = 0 if "Atlantic" in center_option_3d else 180
 
-        # Offer shared colormaps, including cmocean options for oceanographic data.
-        # 海洋データ向けのcmocean候補を含む共通カラーマップを使う。
-        colormap_options = envgeo_utils.get_plotly_colormap_options("d18O")
-        selected_colormap_label = st.selectbox(
-            "Colormap",
-            list(colormap_options.keys()),
-            index=list(colormap_options.keys()).index(
-                envgeo_utils.recommended_plotly_colormap_label("d18O")
-            ),
-            help="Applied to the 4D plot and the sampling-location map.",
-        )
-        map_colorscale = colormap_options[selected_colormap_label]
+    figure_heading = st.empty()
+    with st.popover(":blue-background[**Figure controls (click to open)**]", **envgeo_utils.stretch_width_kwargs(st.popover)):
+        with st.container(height=300, border=False, key="interactive_3d_figure_controls"):
+            st.caption(":blue[**Changes in this section are applied automatically. Scroll to see all settings.**]")
+            # Resolve selected figure and data / 選択した図とデータを決定する。
+            custom_mode = None
+            custom_x = custom_y = custom_z = custom_color = None
 
-        st.subheader("Figure scale settings for Fig.3-Fig.6 map-depth views")
+            if display_option == custom_option:
+                st.markdown("**Axes**")
+                if not uploaded_df.empty:
+                    st.caption("Uploaded numeric columns are available for axes and color. "
+                               "Rows without the selected values are excluded from the plot.")
+                preferred_numeric_columns = [
+                    "Longitude_degE",
+                    "Latitude_degN",
+                    "Depth_m",
+                    "Salinity",
+                    "Temperature_degC",
+                    "d18O",
+                    "dD",
+                    "d-excess",
+                    "Year",
+                    "Month",
+                ]
+                numeric_options = available_custom_numeric_columns(df1, uploaded_df, preferred_numeric_columns)
+                if len(numeric_options) < 4:
+                    st.warning("Custom 4D view requires at least four numeric columns.")
+                    return
 
-        # Allow Fig3-Fig6 map views to use explicit lon/lat windows from the sidebar.
-        # Fig3-Fig6 の地図表示範囲を、サイドバーから緯度経度で直接調整できるようにする。
-        if ref_data == data_source_ENVGEO:
-            map_lon_default = (120, 145)
-            map_lat_default = (20, 45)
-            lon_slider_min, lon_slider_max = (0, 360) if lon_center_3d == 180 else (-180, 180)
-            lat_slider_min, lat_slider_max = 0, 70
-        elif ref_data == data_source_AROUND_JAPAN:
-            map_lon_default = (120, 160)
-            map_lat_default = (20, 60)
-            lon_slider_min, lon_slider_max = (0, 360) if lon_center_3d == 180 else (-180, 180)
-            lat_slider_min, lat_slider_max = -70, 70
-        else:
-            map_lon_default = (0, 360) if lon_center_3d == 180 else (-180, 180)
-            map_lat_default = (-90, 90)
-            lon_slider_min, lon_slider_max = (0, 360) if lon_center_3d == 180 else (-180, 180)
+                custom_mode = st.radio(
+                    "Custom view type",
+                    [
+                        custom_salinity_d18o_mode,
+                        custom_ts_mode,
+                        custom_map_depth_mode,
+                        custom_full_mode,
+                    ],
+                    index=3,
+                    horizontal=True,
+                    help="Choose the base layout for the custom 4D plot.",
+                )
+
+                custom_is_map_template = custom_mode == custom_map_depth_mode
+
+                if custom_mode == custom_salinity_d18o_mode:
+                    custom_x = "Salinity"
+                    custom_y = "d18O"
+                    custom_z = st.selectbox(
+                        "Z axis", numeric_options,
+                        index=safe_option_index(numeric_options, "Depth_m"),
+                        key="custom_4d_sal_d18o_z",
+                    )
+                    custom_color_key, custom_color_default = "custom_4d_sal_d18o_color", "Temperature_degC"
+                elif custom_mode == custom_ts_mode:
+                    custom_x = "Salinity"
+                    custom_y = "Temperature_degC"
+                    custom_z = st.selectbox(
+                        "Z axis", numeric_options,
+                        index=safe_option_index(numeric_options, "Depth_m"),
+                        key="custom_4d_ts_z",
+                    )
+                    custom_color_key, custom_color_default = "custom_4d_ts_color", "d18O"
+                elif custom_mode == custom_map_depth_mode:
+                    custom_x = "Longitude_degE"
+                    custom_y = "Latitude_degN"
+                    custom_z = "Depth_m"
+                    custom_color_key, custom_color_default = "custom_4d_map_color", "d18O"
+                else:
+                    custom_cols_top = st.columns(2)
+                    with custom_cols_top[0]:
+                        custom_x = st.selectbox(
+                            "X axis",
+                            numeric_options,
+                            index=safe_option_index(numeric_options, "d18O"),
+                            key="custom_4d_full_x",
+                        )
+                    with custom_cols_top[1]:
+                        custom_y = st.selectbox(
+                            "Y axis",
+                            numeric_options,
+                            index=safe_option_index(numeric_options, "dD"),
+                            key="custom_4d_full_y",
+                        )
+                    custom_z = st.selectbox(
+                        "Z axis", numeric_options,
+                        index=safe_option_index(numeric_options, "Depth_m"),
+                        key="custom_4d_full_z",
+                    )
+                    custom_color_key, custom_color_default = "custom_4d_full_color", "Temperature_degC"
+
+                if custom_mode == custom_full_mode and len({custom_x, custom_y, custom_z}) < 3:
+                    st.warning("Full custom 4D view requires different X, Y, and Z axes.")
+                    return
+
+            st.markdown("**Colors**")
+            colormap_options = envgeo_utils.get_plotly_colormap_options("d18O")
+            if display_option == custom_option:
+                custom_color = st.selectbox(
+                    "Color parameter", numeric_options,
+                    index=safe_option_index(numeric_options, custom_color_default),
+                    key=custom_color_key,
+                    help=getattr(envgeo_utils, "COLOR_PARAMETER_HELP_TEXT", "Choose the variable used to color the plotted points or map markers."),
+                )
+            else:
+                standard_index = options.index(display_option)
+                preferred = ['Longitude_degE', 'Latitude_degN', 'Depth_m', 'Salinity',
+                             'Temperature_degC', 'd18O', 'dD', 'd-excess', 'Year', 'Month']
+                standard_numeric = available_custom_numeric_columns(df1, uploaded_df, preferred)
+                default_color = standard_colors[standard_index]
+                if default_color not in standard_numeric:
+                    standard_numeric.insert(0, default_color)
+                selected_standard_color = st.selectbox(
+                    'Color parameter', standard_numeric,
+                    index=standard_numeric.index(default_color),
+                    key=f'interactive_3d_standard_color_{standard_index}',
+                    help='Choose a numeric variable for both the 3D figure and the location map. Uploaded markers follow the sidebar color setting.',
+                )
+                standard_colors[standard_index] = selected_standard_color
+            missing_cols = st.columns(2)
+            with missing_cols[0]:
+                uploaded_style['show_reference_missing_color'] = st.checkbox('Show reference points without color values', value=True, key='3d_missing_ref')
+            with missing_cols[1]:
+                uploaded_style['show_uploaded_missing_color'] = st.checkbox('Show uploaded points without color values', value=True, key='3d_missing_upload', help='Fixed-color uploaded points are shown regardless of this option.')
+            color_columns = st.columns(2, vertical_alignment="bottom")
+            with color_columns[0]:
+                selected_colormap_label = st.selectbox(
+                    "Colormap", list(colormap_options.keys()),
+                    index=list(colormap_options.keys()).index(
+                        envgeo_utils.recommended_plotly_colormap_label("d18O")
+                    ),
+                    help="Applied to the 4D plot and the sampling-location map.",
+                )
+            with color_columns[1]:
+                reverse_colormap = st.checkbox(
+                    "Reverse colormap", value=False, key="interactive_3d_reverse_colormap",
+                    help="Reverse the color order in both the 3D figure and the sampling location map. Fixed uploaded-marker colors in the 3D figure are unchanged.",
+                )
+            map_colorscale = colormap_options[selected_colormap_label]
+            if reverse_colormap:
+                scale = get_colorscale(map_colorscale) if isinstance(map_colorscale, str) else map_colorscale
+                if scale and isinstance(scale[0], str):
+                    map_colorscale = list(reversed(scale))
+                else:
+                    map_colorscale = [[1.0 - position, color] for position, color in reversed(scale)]
+            colorbar_slot = st.empty()
+            show_map_settings = display_option in options[2:6] or (
+                display_option == custom_option and custom_mode == custom_map_depth_mode
+            )
+            if show_map_settings:
+                st.markdown("**Map-depth view**")
+            region_options = ["Dataset default"] + list(envgeo_utils.MAP_REGION_PRESETS)
+            saved_region = st.session_state.get("p04_saved_region", "Dataset default")
+            if saved_region not in region_options:
+                saved_region = "Dataset default"
+            def choose_region_center():
+                region = st.session_state.p04_map_region
+                center = st.session_state.get("p04_saved_center", "Atlantic (0°)")
+                if region != "Dataset default":
+                    center = suggested_region_center(envgeo_utils.MAP_REGION_PRESETS[region]["bounds"], center)
+                st.session_state.p04_saved_region = region
+                st.session_state.p04_saved_center = center
+
+            def save_map_center():
+                st.session_state.p04_saved_center = st.session_state.p04_map_center
+
+            # Match the map-center selector used in the 2D mapping page.
+            # 2D マップページと同じ地図中心の切り替え UI を使う。
+            if show_map_settings:
+                # Widget keys may be cleaned up while a non-map view is shown.
+                # Restore from independent saved values before creating the widgets.
+                st.session_state.p04_map_region = saved_region
+                st.session_state.p04_map_center = st.session_state.get("p04_saved_center", "Atlantic (0°)")
+                region_col, fit_col = st.columns(2, vertical_alignment="bottom")
+                with region_col:
+                    region_preset_4d = st.selectbox(
+                        "Map-depth region preset", region_options, key="p04_map_region",
+                        on_change=choose_region_center,
+                        help="Choosing a region selects a map center that keeps it continuous when needed. You can then change the center manually. This adjusts the 3D view, not the data filters.",
+                    )
+                center_option_3d = st.radio(
+                    "Map center for map-depth views",
+                    ("Atlantic (0°)", "Pacific (180°)"), horizontal=True,
+                    key="p04_map_center", on_change=save_map_center,
+                    help="The region preset selects a suitable center when necessary. You can change it manually afterward.",
+                )
+            else:
+                region_preset_4d = saved_region
+                center_option_3d = st.session_state.get("p04_saved_center", "Atlantic (0°)")
+            lon_center_3d = 0 if "Atlantic" in center_option_3d else 180
+
+            # Allow Fig3-Fig6 map views to use explicit lon/lat windows from the sidebar.
+            # Fig3-Fig6 の地図表示範囲を、サイドバーから緯度経度で直接調整できるようにする。
+            if ref_data == data_source_ENVGEO:
+                map_lon_default = (120, 145)
+                map_lat_default = (20, 45)
+                lon_slider_min, lon_slider_max = (0, 360) if lon_center_3d == 180 else (-180, 180)
+            elif ref_data == data_source_AROUND_JAPAN:
+                map_lon_default = (120, 160)
+                map_lat_default = (20, 60)
+                lon_slider_min, lon_slider_max = (0, 360) if lon_center_3d == 180 else (-180, 180)
+            else:
+                map_lon_default = (0, 360) if lon_center_3d == 180 else (-180, 180)
+                map_lat_default = (-90, 90)
+                lon_slider_min, lon_slider_max = (0, 360) if lon_center_3d == 180 else (-180, 180)
             lat_slider_min, lat_slider_max = -90, 90
 
-        region_preset_4d = st.selectbox(
-            "Map-depth region preset (Fig.3-Fig.6)",
-            ["Dataset default"] + list(envgeo_utils.MAP_REGION_PRESETS),
-            help=(
-                "Set the longitude and latitude range for Fig.3-Fig.6 map-depth views. "
-                "You can still fine-tune the range with the sliders below."
-            ),
-        )
+            if region_preset_4d != "Dataset default":
+                if show_map_settings and region_longitude_range(
+                    envgeo_utils.MAP_REGION_PRESETS[region_preset_4d]["bounds"], lon_center_3d
+                ) is None:
+                    st.warning("The selected region crosses the edge of this map center. Choose the other center to display the region continuously.")
+                map_lon_default, map_lat_default = region_bounds_for_4d(
+                    envgeo_utils.MAP_REGION_PRESETS[region_preset_4d]["bounds"],
+                    lon_slider_min,
+                    lon_slider_max,
+                    lat_slider_min,
+                    lat_slider_max,
+                    lon_center_3d,
+                )
 
-        if region_preset_4d != "Dataset default":
-            map_lon_default, map_lat_default = region_bounds_for_4d(
-                envgeo_utils.MAP_REGION_PRESETS[region_preset_4d]["bounds"],
-                lon_slider_min,
-                lon_slider_max,
-                lat_slider_min,
-                lat_slider_max,
-                lon_center_3d,
+            figure_scale_state_key = (
+                f"figure_scale::{ref_data}::{lon_center_3d}::{region_preset_4d}"
+            )
+            saved_ranges = st.session_state.setdefault("p04_saved_map_ranges", {})
+            previous_lon, previous_lat = saved_ranges.get(
+                figure_scale_state_key, (map_lon_default, map_lat_default)
+            )
+            if show_map_settings:
+                def fit_uploaded_locations():
+                    current_lon = (
+                        st.session_state.get(f"{figure_scale_state_key}::lon_min", previous_lon[0]),
+                        st.session_state.get(f"{figure_scale_state_key}::lon_max", previous_lon[1]),
+                    )
+                    current_lat = (
+                        st.session_state.get(f"{figure_scale_state_key}::lat_min", previous_lat[0]),
+                        st.session_state.get(f"{figure_scale_state_key}::lat_max", previous_lat[1]),
+                    )
+                    if current_lon[0] >= current_lon[1] or current_lat[0] >= current_lat[1]:
+                        current_lon, current_lat = previous_lon, previous_lat
+                    _, filtered_uploads = envgeo_utils.split_uploaded_rows(df1, envgeo_utils.UPLOADED_DATA_LABEL)
+                    fitted = envgeo_utils.fit_region_and_uploaded_locations(
+                        current_lon, current_lat, lon_center_3d, filtered_uploads
+                    )
+                    if fitted is None:
+                        st.session_state.p04_fit_message = "No filtered uploaded locations have valid coordinates."
+                        return
+                    center, fitted_lon, fitted_lat = fitted
+                    center_label = "Atlantic (0°)" if center == 0 else "Pacific (180°)"
+                    st.session_state.p04_saved_center = center_label
+                    st.session_state.p04_map_center = center_label
+                    key = f"figure_scale::{ref_data}::{center}::{region_preset_4d}"
+                    st.session_state.p04_saved_map_ranges[key] = (fitted_lon, fitted_lat)
+                    for suffix, value in zip(("lon_min", "lon_max", "lat_min", "lat_max"), (*fitted_lon, *fitted_lat)):
+                        st.session_state[f"{key}::{suffix}"] = int(value)
+                    st.session_state.p04_fit_message = "3D map extent fitted to the current region and valid uploaded locations."
+
+                with fit_col:
+                    st.button(
+                        "Fit region and uploaded locations", on_click=fit_uploaded_locations,
+                        help="Expand the 3D map view to include filtered uploaded locations with valid coordinates. Data filters and CSV rows are unchanged.",
+                    )
+                if st.session_state.get("p04_fit_message"):
+                    st.caption(st.session_state.pop("p04_fit_message"))
+                lon_cols = st.columns(2)
+                with lon_cols[0]:
+                    lon_min = st.number_input("Longitude minimum", min_value=lon_slider_min, max_value=lon_slider_max,
+                                              value=int(previous_lon[0]), step=1, key=f"{figure_scale_state_key}::lon_min",
+                                              help="Shown in the 3D map-depth view; the sidebar filters data separately.")
+                with lon_cols[1]:
+                    lon_max = st.number_input("Longitude maximum", min_value=lon_slider_min, max_value=lon_slider_max,
+                                              value=int(previous_lon[1]), step=1, key=f"{figure_scale_state_key}::lon_max")
+                lat_cols = st.columns(2)
+                with lat_cols[0]:
+                    lat_min = st.number_input("Latitude minimum", min_value=lat_slider_min, max_value=lat_slider_max,
+                                              value=int(previous_lat[0]), step=1, key=f"{figure_scale_state_key}::lat_min",
+                                              help="Shown in the 3D map-depth view; the sidebar filters data separately.")
+                with lat_cols[1]:
+                    lat_max = st.number_input("Latitude maximum", min_value=lat_slider_min, max_value=lat_slider_max,
+                                              value=int(previous_lat[1]), step=1, key=f"{figure_scale_state_key}::lat_max")
+                if lon_min < lon_max and lat_min < lat_max:
+                    map_lon_raw, map_lat_raw = (lon_min, lon_max), (lat_min, lat_max)
+                    saved_ranges[figure_scale_state_key] = (map_lon_raw, map_lat_raw)
+                else:
+                    st.warning("Each map minimum must be smaller than its maximum. The previous valid range is shown.")
+                    map_lon_raw, map_lat_raw = previous_lon, previous_lat
+            else:
+                map_lon_raw, map_lat_raw = previous_lon, previous_lat
+
+            depth_slider_max = int(sld_depth_max + 100)
+            depth_key = f"{figure_scale_state_key}::depth::{depth_slider_max}"
+            saved_depths = st.session_state.setdefault("p04_saved_depth_ranges", {})
+            depth_default = saved_depths.get(depth_key, (0, int(sld_depth_max)))
+            if display_option != custom_option or custom_z == "Depth_m":
+                st.markdown("**Depth range**")
+                depth_cols = st.columns(2)
+                with depth_cols[0]:
+                    depth_min = st.number_input("Depth minimum (m)", min_value=0, max_value=depth_slider_max,
+                                                value=int(depth_default[0]), step=10, key=f"{depth_key}::min",
+                                                help="Display range of the 3D view; the sidebar filters data separately.")
+                with depth_cols[1]:
+                    depth_max = st.number_input("Depth maximum (m)", min_value=0, max_value=depth_slider_max,
+                                                value=int(depth_default[1]), step=10, key=f"{depth_key}::max")
+                if depth_min < depth_max:
+                    fig_depth_min, fig_depth_max = depth_min, depth_max
+                    saved_depths[depth_key] = (fig_depth_min, fig_depth_max)
+                else:
+                    st.warning("Depth minimum must be smaller than maximum. The previous valid range is shown.")
+                    fig_depth_min, fig_depth_max = depth_default
+            else:
+                fig_depth_min, fig_depth_max = depth_default
+
+            st.markdown("**Markers**")
+            marker_size = st.number_input(
+                "Marker size",
+                1,
+                10,
+                3,
+                key=f"{figure_scale_state_key}::marker_size",
+                help="Adjust reference points in the 3D view. Uploaded points use the sidebar marker settings unless Match reference data appearance is selected.",
             )
 
-        figure_scale_state_key = (
-            f"figure_scale::{ref_data}::{lon_center_3d}::{region_preset_4d}"
-        )
-        map_lon_raw = st.slider(
-            "Map longitude range",
-            lon_slider_min,
-            lon_slider_max,
-            map_lon_default,
-            step=1,
-            key=f"{figure_scale_state_key}::longitude",
-        )
-        map_lat_raw = st.slider(
-            "Map latitude range",
-            lat_slider_min,
-            lat_slider_max,
-            map_lat_default,
-            step=1,
-            key=f"{figure_scale_state_key}::latitude",
-        )
-
-        depth_slider_max = int(sld_depth_max + 100)
-        fig_depth_min, fig_depth_max = st.slider(
-            label="Depth range for 3D view",
-            min_value=0,
-            max_value=depth_slider_max,
-            value=(0, int(sld_depth_max)),
-            step=50,
-            key=f"{figure_scale_state_key}::depth::{depth_slider_max}",
-        )
-
-        marker_size = st.slider(
-            "Marker size",
-            1,
-            10,
-            3,
-            key=f"{figure_scale_state_key}::marker_size",
-        )
-
-        map_x_range = [map_lon_raw[0], map_lon_raw[1]]
-        map_y_range = [map_lat_raw[0], map_lat_raw[1]]
-        map_aspectratio = get_geo_aspectratio(
-            map_x_range,
-            map_y_range,
-            z_ratio=0.5 if ref_data == data_source_GLOBAL else 1.0
-        )
+            map_x_range = [map_lon_raw[0], map_lon_raw[1]]
+            map_y_range = [map_lat_raw[0], map_lat_raw[1]]
+            map_aspectratio = get_geo_aspectratio(
+                map_x_range,
+                map_y_range,
+                z_ratio=0.5 if ref_data == data_source_GLOBAL else 1.0
+            )
+            st.markdown("**Labels**")
+            isotope_style = st.selectbox("Isotope label style", envgeo_utils.ISOTOPE_LABEL_STYLES, key="interactive_3d_isotope_label_style")
+    if display_option == custom_option:
+        figure_heading.subheader(display_option)
+    else:
+        selected_index = options.index(display_option)
+        default_colors = ['Temperature_degC', 'd18O', 'd18O', 'Temperature_degC', 'Salinity', 'd-excess']
+        if standard_colors[selected_index] == default_colors[selected_index]:
+            figure_heading.subheader(display_option)
+        else:
+            axis_titles = ['Salinity–δ18O–depth', 'Salinity–temperature–depth',
+                           'Map–depth', 'Map–depth', 'Map–depth', 'Map–depth']
+            figure_heading.subheader(f"{axis_titles[selected_index]} — color: {label_for_column(standard_colors[selected_index])} (Fig.{selected_index + 1})")
     # -------------------------------------------------------------------------
     # Cache control / キャッシュ制御
     # -------------------------------------------------------------------------
 
+    with st.expander('Plot details', expanded=False):
+        st.caption("Counts include points outside the 3D view. Filter data in the sidebar; adjust the view in Figure controls. CSV Plotted refers to the 3D figure and includes points outside the visible range.")
+        st.caption("Rows need finite axis values. Points without color values are shown in gray when enabled. Fixed-color uploaded points do not need a color value unless it is an axis.")
+
     if st.sidebar.button("🔄 Clear cache"):
         envgeo_utils.clear_app_cache()
         st.rerun()
+
+    def show_current_filtered_tables():
+        st.subheader("Filtered Datasets (CSV Download)")
+        st.caption("All filtered rows are included; Plotted can include points outside the 3D view.")
+        if display_option == custom_option:
+            required = list(dict.fromkeys([custom_x, custom_y, custom_z, custom_color]))
+            upload_required = list(dict.fromkeys([custom_x, custom_y, custom_z]))
+            reference_required = upload_required.copy()
+        else:
+            idx = options.index(display_option)
+            required = list(dict.fromkeys(standard_axes[idx] + [standard_colors[idx]]))
+            upload_required = list(dict.fromkeys(standard_axes[idx]))
+            reference_required = upload_required.copy()
+        if not uploaded_style.get('show_reference_missing_color', False):
+            reference_required = required.copy()
+        if not (envgeo_user_data.interactive_fixed_upload_color(uploaded_style) or uploaded_style.get('show_uploaded_missing_color', False)):
+            upload_required = required.copy()
+        is_map_depth = (display_option in options[2:6] or
+                        (display_option == custom_option and custom_is_map_template))
+        if is_map_depth:
+            required = list(dict.fromkeys(required + ['Longitude_degE', 'Latitude_degN']))
+            upload_required = list(dict.fromkeys(upload_required + ['Longitude_degE', 'Latitude_degN']))
+            reference_required = list(dict.fromkeys(reference_required + ['Longitude_degE', 'Latitude_degN']))
+        ref_rows, upload_rows = envgeo_utils.split_uploaded_rows(df1, envgeo_utils.UPLOADED_DATA_LABEL)
+        coordinate_condition = valid_location_coordinates if is_map_depth else None
+        envgeo_utils.display_separate_filtered_tables(
+            ref_rows, upload_rows, reference_required, 'interactive_3d', uploaded_required_columns=upload_required,
+            reference_condition=coordinate_condition, uploaded_condition=coordinate_condition,
+            condition_reason='Invalid map coordinates', require_finite=True,
+            plot_description='the selected 3D figure',
+        )
+
+    def show_empty_plot():
+        st.caption(f":blue[Filtered plot: 0 / {len(df1):,} plotted "
+                   f"({len(df1):,} excluded; see filtered datasets for reasons).]")
+        if 'Dataset' in df1.columns:
+            upload_total = int(df1['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL).sum())
+            if upload_total:
+                st.caption(f"Uploaded data: 0 / {upload_total:,} plotted in the 3D figure.")
+        st.info("No rows have the valid values required for the selected 3D figure.")
+        st.subheader("Sampling Location Map")
+        st.caption(":blue[Map locations: 0 / 0 3D-plot rows have valid coordinates.]")
+        st.info("No 3D-plot rows are available for the sampling location map.")
+        show_current_filtered_tables()
 
     # =============================================================================
     # Standard 4D figure definitions / 標準4D図の定義
@@ -321,12 +763,14 @@ def main():
     # Keep rows that contain all variables required by this figure.
     # この図に必要な全変数を持つ行だけを描画対象にする。
     original_len_df1 = len(df1)
-    df_fig1 = df1.dropna(subset=['Temperature_degC','d18O', 'Depth_m', 'Salinity'])
+    df_fig1 = df1.loc[envgeo_user_data.interactive_color_validity(df1, standard_axes[0], standard_colors[0], uploaded_style)].copy()
     removed_num_fig1 = original_len_df1 - len(df_fig1)
     plotted_num_fig1 = original_len_df1 - removed_num_fig1
 
+    df_fig1[standard_colors[0]] = pd.to_numeric(df_fig1[standard_colors[0]], errors='coerce')
+
     fig1=px.scatter_3d(df_fig1, x='Salinity', y='d18O', z='Depth_m',
-                    color='Temperature_degC', 
+                    color=standard_colors[0],
                     width=700,
                     height=600,
                     color_continuous_scale=map_colorscale,
@@ -343,7 +787,7 @@ def main():
                         "Cruise": True, 
                         "Station": True,
                         "Depth_m": True,
-                        "reference": True,  
+                        "reference": True, "Dataset": True,
                     }
                 )
                 
@@ -361,7 +805,7 @@ def main():
         scene=dict(
             # Axis labels / 軸ラベル
             xaxis_title='Salinity',
-            yaxis_title='d18O',
+            yaxis_title=label_for_column('d18O'),
             zaxis_title='Water Depth',
             
             # Reverse depth so deeper samples are lower in the view.
@@ -396,12 +840,14 @@ def main():
     # Keep rows that contain all variables required by this figure.
     # この図に必要な全変数を持つ行だけを描画対象にする。
     original_len_df1 = len(df1)
-    df_fig2 = df1.dropna(subset=['Temperature_degC','d18O', 'Depth_m', 'Salinity'])
+    df_fig2 = df1.loc[envgeo_user_data.interactive_color_validity(df1, standard_axes[1], standard_colors[1], uploaded_style)].copy()
     removed_num_fig2 = original_len_df1 - len(df_fig2)
     plotted_num_fig2 = original_len_df1 - removed_num_fig2
 
+    df_fig2[standard_colors[1]] = pd.to_numeric(df_fig2[standard_colors[1]], errors='coerce')
+
     fig2=px.scatter_3d(df_fig2, x='Salinity', y='Temperature_degC', z='Depth_m',
-                    color='d18O', 
+                    color=standard_colors[1],
                     width=700,
                     height=600,
                     color_continuous_scale=map_colorscale,
@@ -418,7 +864,7 @@ def main():
                         "Cruise": True, 
                         "Station": True,
                         "Depth_m": True,
-                        "reference": True,  
+                        "reference": True, "Dataset": True,
                     }
                 )
                 
@@ -465,7 +911,7 @@ def main():
     
 
     original_len_df1 = len(df1)
-    df_fig3 = df1.dropna(subset=['d18O', 'Depth_m']).copy()
+    df_fig3 = df1.loc[envgeo_user_data.interactive_color_validity(df1, standard_axes[2], standard_colors[2], uploaded_style) & valid_location_coordinates(df1)].copy()
     # Use center-adjusted longitude only for plotting; keep original Longitude_degE for hover/readout.
     # 描画用だけ中心に合わせた経度を使い、表示値は元の Longitude_degE を保つ。
     df_fig3['lon_plot'] = normalize_lon_to_center(df_fig3['lon'], lon_center_3d)
@@ -478,8 +924,10 @@ def main():
     # 海岸線も中心に合わせた経度へ変換し、折り返し境界では明示的に線を切る。
     coastline_x_plot, coastline_y_plot = wrap_coastline_with_breaks(coastline_x, coastline_y, lon_center_3d)
     
+    df_fig3[standard_colors[2]] = pd.to_numeric(df_fig3[standard_colors[2]], errors='coerce')
+
     fig3=px.scatter_3d(df_fig3, x='lon_plot', y='lat', z='Depth_m',
-                    color='d18O', 
+                    color=standard_colors[2],
                     width=700,
                     height=600,
                     color_continuous_scale=map_colorscale,
@@ -496,7 +944,7 @@ def main():
                         "Cruise": True, 
                         "Station": True,
                         "Depth_m": True,
-                        "reference": True,  
+                        "reference": True, "Dataset": True,
                     }
                 )
    
@@ -559,7 +1007,7 @@ def main():
     # -------------------------------------------------------------------------
         
     original_len_df1 = len(df1)
-    df_fig4 = df1.dropna(subset=['Temperature_degC', 'Depth_m']).copy()
+    df_fig4 = df1.loc[envgeo_user_data.interactive_color_validity(df1, standard_axes[3], standard_colors[3], uploaded_style) & valid_location_coordinates(df1)].copy()
     # Use center-adjusted longitude only for plotting; keep original Longitude_degE for hover/readout.
     # 描画用だけ中心に合わせた経度を使い、表示値は元の Longitude_degE を保つ。
     df_fig4['lon_plot'] = normalize_lon_to_center(df_fig4['lon'], lon_center_3d)
@@ -572,8 +1020,10 @@ def main():
     # 海岸線も中心に合わせた経度へ変換し、折り返し境界では明示的に線を切る。
     coastline_x_plot, coastline_y_plot = wrap_coastline_with_breaks(coastline_x, coastline_y, lon_center_3d)
 
+    df_fig4[standard_colors[3]] = pd.to_numeric(df_fig4[standard_colors[3]], errors='coerce')
+
     fig4=px.scatter_3d(df_fig4, x='lon_plot', y='lat', z='Depth_m',
-                    color='Temperature_degC', 
+                    color=standard_colors[3],
                     width=700,
                     height=600,
                     color_continuous_scale=map_colorscale,
@@ -590,7 +1040,7 @@ def main():
                         "Cruise": True, 
                         "Station": True,
                         "Depth_m": True,
-                        "reference": True,  
+                        "reference": True, "Dataset": True,
                     }
                 )
     
@@ -658,7 +1108,7 @@ def main():
 
         
     original_len_df1 = len(df1)
-    df_fig5 = df1.dropna(subset=['Salinity', 'Depth_m']).copy()
+    df_fig5 = df1.loc[envgeo_user_data.interactive_color_validity(df1, standard_axes[4], standard_colors[4], uploaded_style) & valid_location_coordinates(df1)].copy()
     # Use center-adjusted longitude only for plotting; keep original Longitude_degE for hover/readout.
     # 描画用だけ中心に合わせた経度を使い、表示値は元の Longitude_degE を保つ。
     df_fig5['lon_plot'] = normalize_lon_to_center(df_fig5['lon'], lon_center_3d)
@@ -673,8 +1123,10 @@ def main():
     # 海岸線も中心に合わせた経度へ変換し、折り返し境界では明示的に線を切る。
     coastline_x_plot, coastline_y_plot = wrap_coastline_with_breaks(coastline_x, coastline_y, lon_center_3d)
     
+    df_fig5[standard_colors[4]] = pd.to_numeric(df_fig5[standard_colors[4]], errors='coerce')
+
     fig5=px.scatter_3d(df_fig5, x='lon_plot', y='lat', z='Depth_m',
-                    color='Salinity', 
+                    color=standard_colors[4],
                     width=700,
                     height=600,
                     color_continuous_scale=map_colorscale,
@@ -692,7 +1144,7 @@ def main():
                         "Cruise": True, 
                         "Station": True,
                         "Depth_m": True,
-                        "reference": True,  # カテゴリを表示
+                        "reference": True, "Dataset": True,
                     }
                 )
     
@@ -761,7 +1213,7 @@ def main():
 
     original_len_df1 = len(df1)
     
-    df_fig6 = df1.dropna(subset=['d-excess','Depth_m']).copy()
+    df_fig6 = df1.loc[envgeo_user_data.interactive_color_validity(df1, standard_axes[5], standard_colors[5], uploaded_style) & valid_location_coordinates(df1)].copy()
     # Use center-adjusted longitude only for plotting; keep original Longitude_degE for hover/readout.
     # 描画用だけ中心に合わせた経度を使い、表示値は元の Longitude_degE を保つ。
     df_fig6['lon_plot'] = normalize_lon_to_center(df_fig6['lon'], lon_center_3d)
@@ -776,8 +1228,10 @@ def main():
     # 海岸線も中心に合わせた経度へ変換し、折り返し境界では明示的に線を切る。
     coastline_x_plot, coastline_y_plot = wrap_coastline_with_breaks(coastline_x, coastline_y, lon_center_3d)
 
+    df_fig6[standard_colors[5]] = pd.to_numeric(df_fig6[standard_colors[5]], errors='coerce')
+
     fig6=px.scatter_3d(df_fig6, x='lon_plot', y='lat', z='Depth_m',
-                    color='d-excess', 
+                    color=standard_colors[5],
                     width=700,
                     height=600,
                     color_continuous_scale=map_colorscale,
@@ -794,7 +1248,7 @@ def main():
                         "Cruise": True, 
                         "Station": True,
                         "Depth_m": True,
-                        "reference": True, 
+                        "reference": True, "Dataset": True,
                         "d-excess": True, 
                     }
                 )
@@ -856,182 +1310,22 @@ def main():
     
 
     
-    # =============================================================================
-    # Figure selection and custom 4D view / 図の選択とカスタム4D表示
-    # =============================================================================
-    options = [
-        "Salinity-δ18O-depth-temperature (Fig.1)", 
-        "Salinity-temperature-depth-δ18O (Fig.2)", 
-        "Map-depth-δ18O (Fig.3)", 
-        "Map-depth-temperature (Fig.4)", 
-        "Map-depth-salinity (Fig.5)", 
-        "Map-depth-d-excess (Fig.6)",
-        "Custom 4D view beta",
-    ]
-    custom_option = options[-1]
-    custom_salinity_d18o_mode = "Salinity-δ18O with custom Z and color"
-    custom_ts_mode = "Temperature-salinity with custom Z and color"
-    custom_map_depth_mode = "Map-depth with custom color"
-    custom_full_mode = "Full custom X-Y-Z-color"
-
-    st.markdown(
-        """
-        <style>
-        div[role="radiogroup"][aria-label="4D view"] {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 0.65rem 1.6rem;
-        }
-        div[role="radiogroup"][aria-label="4D view"] > label {
-            margin: 0;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    # View selector / 表示選択
-    display_option = st.radio(
-        "4D view",
-        options,
-        help="Choose one of the standard 4D views or the custom 4D view.",
-    )
-
-    # Resolve selected figure and data / 選択した図とデータを決定する。
-    custom_mode = None
-    custom_x = custom_y = custom_z = custom_color = None
-
     if display_option == custom_option:
-        preferred_numeric_columns = [
-            "Longitude_degE",
-            "Latitude_degN",
-            "Depth_m",
-            "Salinity",
-            "Temperature_degC",
-            "d18O",
-            "dD",
-            "d-excess",
-            "Year",
-            "Month",
-        ]
-        numeric_options = available_numeric_columns(df1, preferred_numeric_columns)
-        if len(numeric_options) < 4:
-            st.warning("Custom 4D view requires at least four numeric columns.")
-            return
-
-        custom_mode = st.radio(
-            "Custom view type",
-            [
-                custom_salinity_d18o_mode,
-                custom_ts_mode,
-                custom_map_depth_mode,
-                custom_full_mode,
-            ],
-            horizontal=True,
-            help="Choose the base layout for the custom 4D plot.",
-        )
-
-        custom_is_map_template = custom_mode == custom_map_depth_mode
-
-        if custom_mode == custom_salinity_d18o_mode:
-            custom_x = "Salinity"
-            custom_y = "d18O"
-            custom_cols = st.columns(2)
-            with custom_cols[0]:
-                custom_z = st.selectbox(
-                    "Z axis",
-                    numeric_options,
-                    index=safe_option_index(numeric_options, "Depth_m"),
-                    key="custom_4d_sal_d18o_z",
-                )
-            with custom_cols[1]:
-                custom_color = st.selectbox(
-                    "Color parameter",
-                    numeric_options,
-                    index=safe_option_index(numeric_options, "Temperature_degC"),
-                    key="custom_4d_sal_d18o_color",
-                    help=getattr(envgeo_utils, "COLOR_PARAMETER_HELP_TEXT", "Choose the variable used to color the plotted points or map markers."),
-                )
-        elif custom_mode == custom_ts_mode:
-            custom_x = "Salinity"
-            custom_y = "Temperature_degC"
-            custom_cols = st.columns(2)
-            with custom_cols[0]:
-                custom_z = st.selectbox(
-                    "Z axis",
-                    numeric_options,
-                    index=safe_option_index(numeric_options, "Depth_m"),
-                    key="custom_4d_ts_z",
-                )
-            with custom_cols[1]:
-                custom_color = st.selectbox(
-                    "Color parameter",
-                    numeric_options,
-                    index=safe_option_index(numeric_options, "d18O"),
-                    key="custom_4d_ts_color",
-                    help=getattr(envgeo_utils, "COLOR_PARAMETER_HELP_TEXT", "Choose the variable used to color the plotted points or map markers."),
-                )
-        elif custom_mode == custom_map_depth_mode:
-            custom_x = "Longitude_degE"
-            custom_y = "Latitude_degN"
-            custom_z = "Depth_m"
-            custom_color = st.selectbox(
-                "Color parameter",
-                numeric_options,
-                index=safe_option_index(numeric_options, "d18O"),
-                key="custom_4d_map_color",
-                help=getattr(envgeo_utils, "COLOR_PARAMETER_HELP_TEXT", "Choose the variable used to color the plotted points or map markers."),
-            )
-        else:
-            custom_cols_top = st.columns(2)
-            with custom_cols_top[0]:
-                custom_x = st.selectbox(
-                    "X axis",
-                    numeric_options,
-                    index=safe_option_index(numeric_options, "d18O"),
-                    key="custom_4d_full_x",
-                )
-            with custom_cols_top[1]:
-                custom_y = st.selectbox(
-                    "Y axis",
-                    numeric_options,
-                    index=safe_option_index(numeric_options, "dD"),
-                    key="custom_4d_full_y",
-                )
-            custom_cols_bottom = st.columns(2)
-            with custom_cols_bottom[0]:
-                custom_z = st.selectbox(
-                    "Z axis",
-                    numeric_options,
-                    index=safe_option_index(numeric_options, "Depth_m"),
-                    key="custom_4d_full_z",
-                )
-            with custom_cols_bottom[1]:
-                custom_color = st.selectbox(
-                    "Color parameter",
-                    numeric_options,
-                    index=safe_option_index(numeric_options, "Temperature_degC"),
-                    key="custom_4d_full_color",
-                    help=getattr(envgeo_utils, "COLOR_PARAMETER_HELP_TEXT", "Choose the variable used to color the plotted points or map markers."),
-                )
-
-        if custom_mode == custom_full_mode and len({custom_x, custom_y, custom_z}) < 3:
-            st.warning("Full custom 4D view requires different X, Y, and Z axes.")
-            return
-
         custom_required_columns = list(dict.fromkeys([custom_x, custom_y, custom_z, custom_color]))
-        df_custom = df1.dropna(subset=custom_required_columns).copy()
+        custom_valid = envgeo_user_data.interactive_color_validity(df1, [custom_x, custom_y, custom_z], custom_color, uploaded_style)
+        if custom_is_map_template:
+            custom_valid &= valid_location_coordinates(df1)
+        df_custom = df1.loc[custom_valid].copy()
         removed_num_custom = len(df1) - len(df_custom)
         plotted_num_custom = len(df_custom)
-        if removed_num_custom > 0:
-            st.caption(
-                f":red[{plotted_num_custom} samples plotted; "
-                f"{removed_num_custom} rows excluded because selected variables were incomplete.]"
-            )
-
         if df_custom.empty:
-            st.warning("No valid rows remain for the selected custom variables.")
+            show_empty_plot()
             return
+
+        # Plotly and range calculations need numeric values; exports retain the
+        # original uploaded columns in df1, including numeric-looking strings.
+        for column in custom_required_columns:
+            df_custom[column] = pd.to_numeric(df_custom[column], errors='coerce')
 
         plot_x = custom_x
         plot_y = custom_y
@@ -1136,52 +1430,51 @@ def main():
         target_fig = fig1
         plot_key = "p1"
         df_map = df_fig1
-        if removed_num_fig1 > 0:
-            st.caption(f":red[{plotted_num_fig1} samples plotted; {removed_num_fig1} rows excluded because required variables were incomplete.]")
     elif display_option == options[1]:
         target_fig = fig2
         plot_key = "p2"
         df_map = df_fig2
-        if removed_num_fig2 > 0:
-            st.caption(f":red[{plotted_num_fig2} samples plotted; {removed_num_fig2} rows excluded because required variables were incomplete.]")
     elif display_option == options[2]:
         target_fig = fig3
         plot_key = "p3"
         df_map = df_fig3
-        if removed_num_fig3 > 0:
-            st.caption(f":red[{plotted_num_fig3} samples plotted; {removed_num_fig3} rows excluded because required variables were incomplete.]")
     elif display_option == options[3]:
         target_fig = fig4
         plot_key = "p4"
         df_map = df_fig4
-        if removed_num_fig4 > 0:
-            st.caption(f":red[{plotted_num_fig4} samples plotted; {removed_num_fig4} rows excluded because required variables were incomplete.]")
     elif display_option == options[4]:
         target_fig = fig5
         plot_key = "p5"
         df_map = df_fig5
-        if removed_num_fig5 > 0:
-            st.caption(f":red[{plotted_num_fig5} samples plotted; {removed_num_fig5} rows excluded because required variables were incomplete.]")
     else:
         target_fig = fig6
         plot_key = "p6"
         df_map = df_fig6
-        if removed_num_fig6 > 0:
-            st.caption(f":red[{plotted_num_fig6} samples plotted; {removed_num_fig6} rows excluded because d-excess could not be calculated.]")
-
-    
-    st.write("---")
-    
-
-    st.subheader(display_option)
+    plotted_count = len(df_map)
+    excluded_count = len(df1) - plotted_count
+    plot_count_text = (f"Filtered plot: {plotted_count:,} / {len(df1):,} plotted "
+                       f"({excluded_count:,} excluded; see CSV for reasons).")
+    if 'Dataset' in df1.columns:
+        upload_total = int(df1['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL).sum())
+        upload_plotted = int(df_map['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL).sum())
+        if upload_total:
+            plot_count_text += f" Uploaded data: {upload_plotted:,} / {upload_total:,} plotted in the 3D figure."
+    st.caption(f":blue[{plot_count_text}]")
+    if df_map.empty:
+        st.info("No rows have the valid values required for the selected 3D figure.")
+        st.subheader("Sampling Location Map")
+        st.caption(":blue[Map locations: 0 / 0 3D-plot rows have valid coordinates.]")
+        st.info("No 3D-plot rows are available for the sampling location map.")
+        show_current_filtered_tables()
+        return
 
     # =============================================================================
     # Colorbar controls and figure output / カラーバー操作と図の出力
     # =============================================================================
     # Standard figures use these short color-variable labels.
     # 標準図には以下の短い色変数ラベルを用いる。
-    c_int = ["Temperature_degC", "d18O", "d18O", "Temperature_degC", "Salinity", "d-excess"]
-    c_lbl = ["Temperature(C)", "d18O", "d18O", "Temperature(C)", "Salinity", "d-excess"]
+    c_int = standard_colors
+    c_lbl = [label_for_column(column) for column in c_int]
 
     # Dataset-specific default color ranges / データセット別の初期色範囲
     if ref_data == data_source_ENVGEO:
@@ -1214,16 +1507,13 @@ def main():
 
     # Fall back to data limits when no default range is defined.
     # 初期範囲が未定義ならデータの最小・最大値を用いる。
-    d_range = default_ranges.get(t_col, (v_min_actual, v_max_actual))
+    d_range = default_3d_color_range(v_min_actual, v_max_actual, default_ranges.get(t_col))
 
-    r_3d = st.slider(
-        f"Colorbar range: {t_lbl}",
-        min_value=float(math.floor(v_min_actual * 10) / 10),
-        max_value=float(math.ceil(v_max_actual * 10) / 10),
-        value=d_range,
-        step=0.1,
-        key=f"c3_slider_{envgeo_utils.safe_filename_text(t_col)}_{envgeo_utils.safe_filename_text(display_option)}"
-    )
+    with colorbar_slot.container():
+        r_3d = color_range_inputs(
+            f"Colorbar range: {t_lbl}", *d_range,
+            f"p04_3d_color_{envgeo_utils.safe_filename_text(t_col)}_{envgeo_utils.safe_filename_text(display_option)}",
+        )
 
     # Apply colorbar settings to standard figures / 標準図へカラーバー設定を適用する。
     for f_idx, f_name in enumerate(['fig1', 'fig2', 'fig3', 'fig4', 'fig5', 'fig6']):
@@ -1273,6 +1563,16 @@ def main():
         )
         target_fig.update_coloraxes(cmin=r_3d[0], cmax=r_3d[1])
 
+    envgeo_utils.apply_plotly_isotope_labels(target_fig, isotope_style)
+    if display_option in options[2:6] or (display_option == custom_option and custom_is_map_template):
+        target_fig.update_layout(scene_camera=map_depth_camera_for_aspect(target_fig.layout.scene.camera, map_aspectratio))
+    uploaded_curve, uploaded_positions = envgeo_user_data.add_interactive_uploaded_overlay(target_fig, df_map, uploaded_style)
+    if uploaded_curve is None:
+        color_curves = {0: list(range(len(df_map)))}
+    else:
+        upload_set = set(uploaded_positions)
+        color_curves = {0: [i for i in range(len(df_map)) if i not in upload_set], uploaded_curve: uploaded_positions}
+    envgeo_user_data.split_missing_color_traces(target_fig, df_map, t_col, color_curves, uploaded_style)
     # Render selected 3D/4D figure / 選択した3D/4D図を描画する。
     st.caption(
         "3D camera controls: drag to rotate. Use the Plotly toolbar at the upper "
@@ -1280,13 +1580,14 @@ def main():
         "(Shift, Control, or Command) can change drag behavior; details vary by "
         "browser and operating system."
     )
+    st.caption(f"Color parameter: {t_lbl}")
     st.plotly_chart(
         target_fig,
         key=plot_key,
         config={'scrollZoom': True}
     )
     st.download_button(
-        "Download interactive HTML",
+        "Download 3D figure HTML",
         envgeo_utils.figure_to_self_contained_html(target_fig),
         envgeo_utils.build_figure_filename("p04_3d4d", extension="html"),
         "text/html",
@@ -1301,12 +1602,19 @@ def main():
     # =============================================================================
     st.divider()
     st.subheader("Sampling Location Map")
-    st.caption("Map detail settings below apply only to this sampling-location map.")
-
+    map_plot_df = df_map.loc[valid_location_coordinates(df_map)].copy()
+    st.caption(f":blue[Map locations: {len(map_plot_df):,} / {len(df_map):,} "
+               "3D-plot rows have valid coordinates.]")
+    if 'Dataset' in df_map.columns:
+        map_upload_total = int(df_map['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL).sum())
+        map_upload_count = int(map_plot_df['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL).sum())
+        if map_upload_total:
+            st.caption(f"Uploaded locations: {map_upload_count:,} / {map_upload_total:,} "
+                       "3D-plot rows shown on the map.")
     # Keep map controls compact so the map remains visible after Streamlit reruns.
     # Streamlitの再実行後も地図が見つけやすいよう、地図設定をポップオーバーに集約する。
     with st.popover(
-        "Map detail settings", **envgeo_utils.stretch_width_kwargs(st.popover)
+        "Map controls", **envgeo_utils.stretch_width_kwargs(st.popover)
     ):
         map_mode = st.radio(
             "Map style",
@@ -1316,162 +1624,194 @@ def main():
             key="map_style_04_auto",
             help=getattr(envgeo_utils, "MAP_STYLE_HELP_TEXT", "Choose the background map style for the sampling-location map."),
         )
+        map_color_slot = st.empty()
+    with st.expander('Map details', expanded=False):
+        st.caption("The map shows 3D-eligible points with valid coordinates, including points outside the 3D view. The map and 3D color ranges are set separately.")
     st.caption(f"Map style: {map_mode}")
 
-    # Map extent and zoom / 地図範囲とズーム
-    lat_min, lat_max = df_map["Latitude_degN"].min(), df_map["Latitude_degN"].max()
-    lon_min, lon_max = df_map["Longitude_degE"].min(), df_map["Longitude_degE"].max()
-
-    # Fallback location / データがない場合の既定位置
-    default_lat, default_lon, default_zoom = 36.0, 138.0, 4.0
-
-    if pd.isna(lat_min) or pd.isna(lon_min):
-        center_lat, center_lon, auto_zoom = default_lat, default_lon, default_zoom
+    if map_plot_df.empty:
+        st.info("No 3D-plot rows have valid coordinates for the sampling location map.")
     else:
-        center_lat = (lat_min + lat_max) / 2
-        center_lon = (lon_min + lon_max) / 2
+        # Map extent and zoom / 地図範囲とズーム
+        lat_min, lat_max = map_plot_df["Latitude_degN"].min(), map_plot_df["Latitude_degN"].max()
+        lon_min, lon_max = map_plot_df["Longitude_degE"].min(), map_plot_df["Longitude_degE"].max()
+
+        # Fallback location / データがない場合の既定位置
+        default_lat, default_lon, default_zoom = 36.0, 138.0, 4.0
+
+        if pd.isna(lat_min) or pd.isna(lon_min):
+            center_lat, center_lon, auto_zoom = default_lat, default_lon, default_zoom
+        else:
+            center_lat = (lat_min + lat_max) / 2
+            center_lon = (lon_min + lon_max) / 2
         
-        lat_diff = max(lat_max - lat_min, 0.1)
-        lon_diff = max(lon_max - lon_min, 0.1)
+            lat_diff = max(lat_max - lat_min, 0.1)
+            lon_diff = max(lon_max - lon_min, 0.1)
         
-        # Calculate zoom from data extent / データ範囲からズームを計算する。
-        map_width_px, map_height_px = 1200, 700
-        zoom_lon = math.log2((map_width_px * 360) / (lon_diff * 256))
-        zoom_lat = math.log2((map_height_px * 180) / (lat_diff * 256))
+            # Calculate zoom from data extent / データ範囲からズームを計算する。
+            map_width_px, map_height_px = 1200, 700
+            zoom_lon = math.log2((map_width_px * 360) / (lon_diff * 256))
+            zoom_lat = math.log2((map_height_px * 180) / (lat_diff * 256))
         
-        # Leave margin around the selected extent / 選択範囲の周囲に余白を残す。
-        auto_zoom = min(zoom_lon, zoom_lat) - 2.0
-        auto_zoom = max(1, min(15, auto_zoom))
+            # Leave margin around the selected extent / 選択範囲の周囲に余白を残す。
+            auto_zoom = min(zoom_lon, zoom_lat) - 2.0
+            auto_zoom = max(1, min(15, auto_zoom))
 
-        # Use a broad fallback view for globally distributed points.
-        # 全球規模に分布する点では広域の既定表示を用いる。
-        if lon_diff > 100:
-              center_lat, center_lon, auto_zoom = default_lat, default_lon, 1.5
+            # Use a broad fallback view for globally distributed points.
+            # 全球規模に分布する点では広域の既定表示を用いる。
+            if lon_diff > 100:
+                  center_lat, center_lon, auto_zoom = default_lat, default_lon, 1.5
     
-    
-    
-
-    
-    # Map color settings / 地図の色設定
-
-    m_cols = ["Temperature_degC", "d18O", "d18O", "Temperature_degC", "Salinity", "d-excess"]
-    m_lbls = ["Temperature(C)", "d18O", "d18O", "Temperature(C)", "Salinity", "d-excess"]
-    
-    # Resolve the active map color variable / 地図の色変数を決定する。
-    if display_option == custom_option:
-        m_target = custom_color
-        m_label = label_for_column(custom_color)
-    else:
-        m_idx = options.index(display_option) if display_option in options else 0
-        m_target = m_cols[m_idx]
-        m_label = m_lbls[m_idx]
-    
-    # Map colorbar range / 地図カラーバー範囲
-    mv1, mv2 = float(df_map[m_target].min()), float(df_map[m_target].max())
-    r_map = st.slider(
-        f"Map colorbar range: {m_label}", 
-        float(math.floor(mv1*10)/10), float(math.ceil(mv2*10)/10), (mv1, mv2), 
-        0.1, key=f"slider_map_{envgeo_utils.safe_filename_text(m_target)}_{envgeo_utils.safe_filename_text(display_option)}"
-    )
-    
-    # Build the sampling-location map / 採水地点地図を作成する。
-    # Reuse the sidebar colormap choice for the final 2D location map as well.
-    # 最後の 2D 地図でも、サイドバーで選んだカラーマップを共通利用する。
-    c_scale_map = map_colorscale
-    fig_map = px.scatter_mapbox(
-        df_map, lat="Latitude_degN", lon="Longitude_degE",
-        color=m_target,
-        color_continuous_scale=c_scale_map,
-        hover_data={
-            "lat": True,  
-            "lon": True,  
-            "d18O": True, 
-            "dD": True, 
-            "Salinity": True, 
-            "Temperature_degC": True, 
-            "Year": True, 
-            "Month": True, 
-            "Day": True, 
-            "Cruise": True, 
-            "Station": True,
-            "Depth_m": True,
-            "reference": True, 
-            "d-excess": True,
-        },
-        opacity=0.6, height=500
-    )
-    
-    
-
-    # Apply the selected background style / 選択した背景スタイルを適用する。
-    fig_map = envgeo_utils.apply_map_style(fig_map, map_mode)
     
     
 
     
-    # Map layout / 地図レイアウト
-    fig_map.update_layout(
-        coloraxis_colorbar=dict(
-            title=m_label,
-            orientation="h",
-            yanchor="top", y=-0.15,
-            x=0.5, xanchor="center",
-            thickness=15
-        ),
-        mapbox=dict(center=dict(lat=center_lat, lon=center_lon), zoom=auto_zoom),
-        margin=dict(l=0, r=0, t=0, b=100),
-        autosize=True
-    )
+        # Map color settings / 地図の色設定
+
+        m_cols = ["Temperature_degC", "d18O", "d18O", "Temperature_degC", "Salinity", "d-excess"]
+        m_lbls = [label_for_column(column) for column in m_cols]
     
-    # Apply the selected colorbar range / 選択したカラーバー範囲を適用する。
-    fig_map.update_coloraxes(cmin=r_map[0], cmax=r_map[1])
+        # Resolve the active map color variable / 地図の色変数を決定する。
+        if display_option == custom_option:
+            m_target = custom_color
+            m_label = label_for_column(custom_color)
+        else:
+            m_idx = options.index(display_option) if display_option in options else 0
+            m_target = standard_colors[m_idx]
+            m_label = label_for_column(m_target)
 
-    # Use a unique widget key and enable wheel zoom.
-    # 一意のwidget keyを用い、マウスホイールズームを有効にする。
+        # Map colorbar range / 地図カラーバー範囲
+        mv1, mv2 = default_3d_color_range(float(df_map[m_target].min()), float(df_map[m_target].max()), None)
+        with map_color_slot.container():
+            r_map = color_range_inputs(
+                f"Map colorbar range: {m_label}", mv1, mv2,
+                f"p04_map_color_{envgeo_utils.safe_filename_text(m_target)}_{envgeo_utils.safe_filename_text(display_option)}",
+            )
+    
+        # Build the sampling-location map / 採水地点地図を作成する。
+        # Reuse the sidebar colormap choice for the final 2D location map as well.
+        # 最後の 2D 地図でも、サイドバーで選んだカラーマップを共通利用する。
+        c_scale_map = map_colorscale
+        reference_map_df, uploaded_map_df = envgeo_utils.split_uploaded_rows(
+            map_plot_df, envgeo_utils.UPLOADED_DATA_LABEL
+        )
+        fig_map = px.scatter_mapbox(
+            reference_map_df, lat="Latitude_degN", lon="Longitude_degE",
+            color=m_target,
+            color_continuous_scale=c_scale_map,
+            hover_data={
+                "lat": True,
+                "lon": True,
+                "d18O": True,
+                "dD": True,
+                "Salinity": True,
+                "Temperature_degC": True,
+                "Year": True,
+                "Month": True,
+                "Day": True,
+                "Cruise": True,
+                "Station": True,
+                "Depth_m": True,
+                "reference": True, "Dataset": True,
+                "d-excess": True,
+            },
+            opacity=0.6, height=500
+        )
+        if reference_map_df.empty:
+            # Plotly Express may create an empty trace; do not expose it as a legend entry.
+            fig_map.data = ()
+        for trace in fig_map.data:
+            trace.name = "Reference data"
+            trace.showlegend = True
 
-    st.plotly_chart(
-        fig_map,
-        key="dynamic_map_final",
-        config={'scrollZoom': True, 'displayModeBar': True}
-    )
-    st.download_button(
-        "Download interactive HTML",
-        envgeo_utils.figure_to_self_contained_html(fig_map),
-        envgeo_utils.build_figure_filename("p04_map", extension="html"),
-        "text/html",
-        key="p04_map_html_dl",
-    )
+        # Separate uploads so a fixed marker color is not overwritten by the
+        # shared color axis. The point population remains the same as df_map.
+        upload_uses_scale = (uploaded_style.get("match_reference", False) or
+                             uploaded_style["color_mode"] == "Use current colorbar when possible")
+        upload_map_curve = None
+        if not uploaded_map_df.empty:
+            match_reference = uploaded_style.get("match_reference", False)
+            marker_size = 8.0 if match_reference else max(6.0, math.sqrt(float(uploaded_style["size"])))
+            marker_opacity = 0.6 if match_reference else float(uploaded_style["alpha"])
+            if not match_reference and float(uploaded_style["outline_width"]) > 0:
+                fig_map.add_trace(go.Scattermapbox(
+                    lon=uploaded_map_df["Longitude_degE"], lat=uploaded_map_df["Latitude_degN"],
+                    mode="markers", name="Uploaded data outline", legendgroup="uploaded_data", showlegend=False, hoverinfo="skip",
+                    marker=dict(size=marker_size + 2 * float(uploaded_style["outline_width"]),
+                                color=uploaded_style["outline_color"], opacity=marker_opacity),
+                ))
+            marker = dict(size=marker_size, opacity=marker_opacity)
+            if upload_uses_scale:
+                marker.update(color=pd.to_numeric(uploaded_map_df[m_target], errors="coerce"), coloraxis="coloraxis")
+            else:
+                marker.update(color=uploaded_style["color"])
+            fig_map.add_trace(go.Scattermapbox(
+                lon=uploaded_map_df["Longitude_degE"], lat=uploaded_map_df["Latitude_degN"],
+                mode="markers", name="Uploaded data", legendgroup="uploaded_data", showlegend=True, marker=marker,
+                text=envgeo_user_data.uploaded_map_hover_text(uploaded_map_df),
+                hovertemplate="%{text}<extra></extra>",
+            ))
+            upload_map_curve = len(fig_map.data) - 1
+        map_uploaded = map_plot_df['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL).fillna(False).to_numpy() if 'Dataset' in map_plot_df else np.zeros(len(map_plot_df), dtype=bool)
+        map_curves = {}
+        if not reference_map_df.empty:
+            map_curves[0] = np.flatnonzero(~map_uploaded).tolist()
+        if upload_map_curve is not None:
+            map_curves[upload_map_curve] = np.flatnonzero(map_uploaded).tolist()
+        envgeo_user_data.split_missing_color_traces(fig_map, map_plot_df, m_target, map_curves, uploaded_style)
+
+
+
+        # Apply the selected background style / 選択した背景スタイルを適用する。
+        fig_map = envgeo_utils.apply_map_style(fig_map, map_mode)
+
+
+
+
+        # Map layout / 地図レイアウト
+        fig_map.update_layout(
+            coloraxis_colorbar=dict(title=m_label),
+            mapbox=dict(center=dict(lat=center_lat, lon=center_lon), zoom=auto_zoom,
+                        domain=dict(x=[0.0, 1.0], y=[0.0, 1.0])),
+            margin=dict(l=0, r=0, t=0, b=0, autoexpand=False),
+            autosize=True,
+            showlegend=True,
+            legend=dict(x=0.01, y=0.01, xanchor="left", yanchor="bottom",
+                        bgcolor="rgba(255,255,255,0.85)",
+                        bordercolor="rgba(150,150,150,0.5)", borderwidth=1,
+                        groupclick="togglegroup"),
+        )
+    
+        # Apply the selected colorbar range / 選択したカラーバー範囲を適用する。
+        fig_map.update_coloraxes(
+            cmin=r_map[0], cmax=r_map[1], colorscale=c_scale_map,
+            showscale=bool(not reference_map_df.empty or (not uploaded_map_df.empty and upload_uses_scale)),
+        )
+        fig_map = envgeo_user_data.standardize_sampling_map_legend(fig_map)
+        fig_map = envgeo_utils.standardize_map_colorbars(fig_map)
+
+        # Use a unique widget key and enable wheel zoom.
+        # 一意のwidget keyを用い、マウスホイールズームを有効にする。
+
+        envgeo_utils.apply_plotly_isotope_labels(fig_map, isotope_style)
+        st.plotly_chart(
+            fig_map,
+            key="dynamic_map_final",
+            config={'scrollZoom': True, 'displayModeBar': True}
+        )
+        envgeo_utils.download_map_html_with_help(
+            "Download location map HTML",
+            envgeo_utils.figure_to_self_contained_html(fig_map),
+            envgeo_utils.build_figure_filename("p04_map", extension="html"),
+            key="p04_map_html_dl",
+        )
 
     # -------------------------------------------------------------------------
     # Current-view data table / 現在の表示対象データ表
     # -------------------------------------------------------------------------
 
-    with st.expander("Filtered dataset for current view (CSV)", expanded=False):
-        
-        table_columns = [
-            'reference', 'Cruise', 'Station', 'Date', 'Year', 'Month',
-            'Longitude_degE', 'Latitude_degN', 'Depth_m',
-            'Temperature_degC', 'Salinity', 'd18O', 'dD',
-            envgeo_utils.QUALITY_FLAG_COLUMN,
-            envgeo_utils.QUALITY_ORIGINAL_VALUE_COLUMN,
-        ]
+    show_current_filtered_tables()
 
-        # Add d-excess when available / 使用可能な場合だけd-excessを追加する。
-        if 'd-excess' in df_map.columns:
-            table_columns.append('d-excess')
-
-        available_columns = [col for col in table_columns if col in df_map.columns]
-        df1_table = df_map[available_columns].copy()
-
-      
-        # Convert mixed columns to strings for Streamlit-table compatibility.
-        # Streamlit表での混在型互換性のため、列を文字列へ変換する。
-        df1_table = df1_table.astype(str) 
-        
-        st.dataframe(df1_table)
-        
-    
-    
 
 if __name__ == '__main__':
     main()

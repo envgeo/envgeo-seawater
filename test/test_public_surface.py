@@ -96,7 +96,8 @@ def test_overlap_check_page_is_a_public_audit_tool_not_an_auto_deleter():
     assert "Strong candidates (" in page_text
     assert "Review candidates (" in page_text
     assert "Unique {left_source} rows" in page_text
-    assert "Source rows loaded for this screen" in page_text
+    assert "Rows available for comparison" in page_text
+    assert "do not change current displays, filters, or source data" in page_text
     assert "Review difference category" in page_text
     assert "does not remove records" in page_text
     assert "screen_dataset_pair_for_overlaps" in page_text
@@ -118,5 +119,7 @@ def test_shared_sidebar_offers_reference_filter_before_transect_filter():
 
     assert 'with st.expander("Reference / Citation", expanded=False)' in utils_text
     assert '"Reference"' in utils_text
-    assert "default=reference_list" in utils_text
+    # With no saved setting all references are selected; saved JSON settings
+    # can restore a valid subset without changing the default.
+    assert "default=restored_options('selected_references', reference_list, reference_list)" in utils_text
     assert utils_text.index("Reference filtering") < utils_text.index("Transect filtering")

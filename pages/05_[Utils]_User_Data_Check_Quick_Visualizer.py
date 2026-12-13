@@ -27,7 +27,7 @@ import envgeo_utils
 # =============================================================================
 # Page constants and internal metadata / ページ定数と内部メタデータ
 # =============================================================================
-version = "1.3.5"
+version = "1.3.6.dev0"
 NO_COLOR = "No color"
 NO_COMPARISON_DATA = "None"
 PLOTLY_MARKERS = {"D": "diamond", "o": "circle", "s": "square", "^": "triangle-up", "*": "star", "X": "x"}
@@ -60,6 +60,15 @@ def render_tab_style():
     st.markdown(
         """
         <style>
+        button[data-testid="stPopoverButton"]:has(.stMarkdownColoredBackground) {
+            background-color: #e5f1ff; border: 2px solid #2463a8;
+        }
+        button[data-testid="stPopoverButton"] .stMarkdownColoredBackground {
+            background-color: transparent !important;
+        }
+        button[data-testid="stPopoverButton"]:has(.stMarkdownColoredBackground) strong {
+            color: #16477d; font-size: 1.2rem;
+        }
         div[data-baseweb="tab-list"] {
             gap: 0.25rem;
             flex-wrap: wrap;
@@ -133,17 +142,127 @@ def numeric_columns(dataframe):
 
 def plot_rows(dataframe, columns):
     """Coerce plotting columns / 描画対象列を数値化し有効な行だけ返す。"""
+    columns = list(dict.fromkeys(columns))
     result = dataframe.loc[:, columns].copy()
     for column in columns:
         result[column] = pd.to_numeric(result[column], errors="coerce")
     return result.dropna(subset=columns)
 
 
+def plot_columns(columns, color_column):
+    """Include a selected color value in the fields required for drawing."""
+    return list(dict.fromkeys([*columns, *([] if color_column == NO_COLOR else [color_column])]))
+
+
+def plot_count_caption(dataframe, count, columns, *, geographic=False):
+    """Describe mutually exclusive reasons for exclusion among candidate rows."""
+    valid = plot_rows(dataframe, columns)
+    missing = len(dataframe) - len(valid)
+    invalid_lat = 0
+    if geographic:
+        invalid_lat = int((~valid["Latitude_degN"].between(-90, 90)).sum())
+    reasons = []
+    if missing:
+        missing_columns = [column for column in dict.fromkeys(columns)
+                           if pd.to_numeric(dataframe[column], errors="coerce").isna().any()]
+        reasons.append(f"{missing:,} missing or nonnumeric values ({', '.join(missing_columns)})")
+    if invalid_lat:
+        reasons.append(f"{invalid_lat:,} invalid latitude")
+    suffix = f" Excluded: {'; '.join(reasons)}." if reasons else ""
+    return f"Plotted: {count:,} / {len(dataframe):,} candidate rows.{suffix}"
+
+
+def classify_plot_rows(dataframe, axes, color_column, style, geographic=False):
+    """Return disjoint row groups and the reasons rows cannot be drawn."""
+    numeric = dataframe[list(dict.fromkeys(axes))].apply(pd.to_numeric, errors="coerce")
+    valid_axes = numeric.notna().all(axis=1) & np.isfinite(numeric).all(axis=1)
+    invalid_lat = pd.Series(False, index=dataframe.index)
+    if geographic:
+        invalid_lat = valid_axes & ~numeric["Latitude_degN"].between(-90, 90)
+        valid_axes &= ~invalid_lat
+    uploaded = dataframe[_ORIGIN_COL].eq("User-uploaded data") if _ORIGIN_COL in dataframe else pd.Series(False, index=dataframe.index)
+    fixed_upload = uploaded & (style.get("color_mode") == "Fixed marker color")
+    if color_column == NO_COLOR:
+        valid_color = pd.Series(True, index=dataframe.index)
+    else:
+        values = pd.to_numeric(dataframe[color_column], errors="coerce")
+        valid_color = values.notna() & np.isfinite(values)
+    missing = ~valid_color & ~fixed_upload
+    allow_missing = ((~uploaded & style.get("show_reference_missing_color", False)) |
+                     (uploaded & style.get("show_uploaded_missing_color", False)))
+    keep = valid_axes & (~missing | allow_missing)
+    groups = {
+        "Reference data": keep & ~uploaded & valid_color,
+        "Uploaded data": keep & uploaded & valid_color & ~fixed_upload,
+        "Reference (no color value)": keep & ~uploaded & missing,
+        "Uploaded (no color value)": keep & uploaded & missing,
+        "Uploaded data (fixed color)": keep & fixed_upload,
+    }
+    if color_column == NO_COLOR:
+        groups["Uploaded data (fixed color)"] |= groups["Uploaded data"]
+        groups["Uploaded data"] &= False
+    return groups, keep, (~numeric.notna().all(axis=1) | ~np.isfinite(numeric).all(axis=1)), invalid_lat, valid_axes & missing & ~allow_missing
+
+
+def quick_caption(dataframe, axes, color_column, style, geographic=False):
+    groups, keep, invalid_axes, invalid_lat, hidden_color = classify_plot_rows(dataframe, axes, color_column, style, geographic)
+    reasons = []
+    if invalid_axes.any(): reasons.append(f"{int(invalid_axes.sum()):,} missing or invalid required axis/coordinate values")
+    if invalid_lat.any(): reasons.append(f"{int(invalid_lat.sum()):,} invalid latitude")
+    if hidden_color.any(): reasons.append(f"{int(hidden_color.sum()):,} hidden by missing-color display settings ({color_column})")
+    missing_ref = int(groups["Reference (no color value)"].sum())
+    missing_upload = int(groups["Uploaded (no color value)"].sum())
+    shown_missing = f" Missing-color points shown: {missing_ref:,} reference; {missing_upload:,} uploaded." if missing_ref or missing_upload else ""
+    return f"Plotted: {int(keep.sum()):,} / {len(dataframe):,} candidate rows." + shown_missing + (f" Excluded: {'; '.join(reasons)}." if reasons else "")
+
+
+def add_quick_traces(figure, dataframe, axes, color_column, style, palette_label, kind, geographic=False):
+    groups, keep, *_ = classify_plot_rows(dataframe, axes, color_column, style, geographic)
+    color_values = pd.to_numeric(dataframe[color_column], errors="coerce") if color_column != NO_COLOR else None
+    colored = (groups["Reference data"] | groups["Uploaded data"])
+    color_range = color_values[colored] if color_values is not None else None
+    first_color = True
+    for name, mask in groups.items():
+        if not mask.any(): continue
+        subset = dataframe.loc[mask]
+        is_colored = color_column != NO_COLOR and name in ("Reference data", "Uploaded data")
+        marker = marker_settings(style, color_values[mask] if is_colored else None, color_column, palette_label)
+        if name == "Reference (no color value)": marker["color"] = "#888888"
+        if is_colored:
+            marker.update(cmin=float(color_range.min()), cmax=float(color_range.max()), showscale=first_color)
+            if geographic:
+                # Geographic views have no 2D x-axis title below the plot.
+                marker["colorbar"]["y"] = -0.06
+            first_color = False
+        coords = {"x": pd.to_numeric(subset[axes[0]], errors="coerce"), "y": pd.to_numeric(subset[axes[1]], errors="coerce")}
+        if kind == "3d": coords["z"] = pd.to_numeric(subset[axes[2]], errors="coerce")
+        if geographic and kind == "3d": coords["x"] = _normalize_longitude(coords["x"], style.get("longitude_center", 0))
+        text = rich_hover_text(subset)
+        if kind == "map":
+            marker.pop("line", None)
+            marker["size"] = 8
+            marker.pop("symbol", None)
+            figure.add_trace(go.Scattermapbox(lon=coords["x"], lat=coords["y"], mode="markers", name=name, marker=marker, customdata=[[v] for v in text], hovertemplate="%{customdata[0]}<extra></extra>"))
+        else:
+            cls = go.Scatter3d if kind == "3d" else go.Scatter
+            figure.add_trace(cls(**coords, mode="markers", name=name, marker=marker, text=text, hovertemplate="%{text}<extra></extra>"))
+    return keep
+
+
 def sample_rows(dataframe, maximum_rows):
-    """Cap rows reproducibly / 操作性のため同じ乱数条件で表示行を制限する。"""
+    """Keep uploaded rows first within the reproducible figure candidate limit."""
     if len(dataframe) <= maximum_rows:
         return dataframe, False
-    return dataframe.sample(n=maximum_rows, random_state=42), True
+    if _ORIGIN_COL not in dataframe.columns:
+        return dataframe.sample(n=maximum_rows, random_state=42), True
+    uploaded_mask = dataframe[_ORIGIN_COL].eq("User-uploaded data").fillna(False)
+    uploaded = dataframe.loc[uploaded_mask]
+    reference = dataframe.loc[~uploaded_mask]
+    if len(uploaded) >= maximum_rows:
+        return uploaded.sample(n=maximum_rows, random_state=42), True
+    available = maximum_rows - len(uploaded)
+    selected_reference = reference.sample(n=available, random_state=42)
+    return pd.concat([selected_reference, uploaded]), True
 
 
 def marker_settings(style, color=None, color_column=None, palette_label=None):
@@ -160,7 +279,8 @@ def marker_settings(style, color=None, color_column=None, palette_label=None):
         marker.update({
             "color": color,
             "colorscale": envgeo_utils.get_plotly_colormap(color_column, palette_label),
-            "colorbar": {"title": color_column},
+            "reversescale": bool(style.get("reverse_colormap", False)),
+            "colorbar": {"title": {"text": color_column, "side": "top"}, "orientation": "h", "x": 0.5, "xanchor": "center", "y": -0.14, "yanchor": "top", "len": 0.7, "thickness": 12},
         })
     return marker
 
@@ -243,36 +363,25 @@ def add_regression(figure, dataframe, x_column, y_column):
 
 def create_2d(dataframe, x_column, y_column, color_column, style, regression, palette_label=None):
     """Create a 2-D scatter plot / ユーザー指定軸で2次元散布図を作成する。"""
-    rows = plot_rows(dataframe, [x_column, y_column])
-    color = None if color_column == NO_COLOR else pd.to_numeric(dataframe.loc[rows.index, color_column], errors="coerce")
-    figure = go.Figure(go.Scatter(
-        x=rows[x_column], y=rows[y_column], mode="markers", name="Filtered integrated data",
-        marker=marker_settings(style, color, color_column, palette_label),
-        text=rich_hover_text(dataframe.loc[rows.index]),
-        hovertemplate="%{text}<extra></extra>",
-    ))
+    figure = go.Figure()
+    keep = add_quick_traces(figure, dataframe, [x_column, y_column], color_column, style, palette_label, "2d")
     if regression:
-        add_regression(figure, dataframe, x_column, y_column)
-    figure.update_layout(title="2D scatter plot", xaxis_title=x_column, yaxis_title=y_column, height=620, margin={"r": 30, "l": 30, "b": 30, "t": 45})
-    return figure, len(rows)
+        add_regression(figure, dataframe.loc[keep], x_column, y_column)
+    figure.update_layout(title="2D scatter plot", xaxis_title=x_column, yaxis_title=y_column, height=720, margin={"r": 30, "l": 30, "b": 130, "t": 45}, legend={"x": 0.02, "y": 0.98, "bgcolor": "rgba(255,255,255,0.75)"})
+    return figure, int(keep.sum())
 
 
 def create_3d(dataframe, x_column, y_column, z_column, color_column, style, reverse_z, palette_label=None):
     """Create 3-D/4-D scatter / 任意の3軸と任意の色変数で3D・4D図を作成する。"""
-    rows = plot_rows(dataframe, [x_column, y_column, z_column])
-    color = None if color_column == NO_COLOR else pd.to_numeric(dataframe.loc[rows.index, color_column], errors="coerce")
-    figure = go.Figure(go.Scatter3d(
-        x=rows[x_column], y=rows[y_column], z=rows[z_column], mode="markers", name="Filtered integrated data",
-        marker=marker_settings(style, color, color_column, palette_label),
-        text=rich_hover_text(dataframe.loc[rows.index]),
-        hovertemplate="%{text}<extra></extra>",
-    ))
+    figure = go.Figure()
+    keep = add_quick_traces(figure, dataframe, [x_column, y_column, z_column], color_column, style, palette_label, "3d")
     figure.update_layout(
         title="3D / 4D scatter plot",
+        legend={"x": 0.02, "y": 0.98, "bgcolor": "rgba(255,255,255,0.75)"},
         scene={"xaxis_title": x_column, "yaxis_title": y_column, "zaxis_title": z_column, "zaxis": {"autorange": "reversed"} if reverse_z else {}},
-        height=680, margin={"r": 20, "l": 10, "b": 10, "t": 45},
+        height=780, margin={"r": 20, "l": 10, "b": 110, "t": 45},
     )
-    return figure, len(rows)
+    return figure, int(keep.sum())
 
 
 # =============================================================================
@@ -376,7 +485,10 @@ def create_geographic(
 ):
     """Create the page-04-style map-depth view / 04ページ準拠の地理3D図を作成する。"""
     columns = ["Longitude_degE", "Latitude_degN", "Depth_m"]
-    rows = plot_rows(dataframe, columns).query("-90 <= Latitude_degN <= 90")
+    _, keep, *_ = classify_plot_rows(dataframe, columns, color_column, style, geographic=True)
+    rows = plot_rows(dataframe.loc[keep], columns)
+    if rows.empty:
+        return None, 0
     figure = go.Figure()
     rows = rows.copy()
     rows["_Longitude_plot"] = _normalize_longitude(rows["Longitude_degE"], longitude_center)
@@ -403,19 +515,15 @@ def create_geographic(
             coast_lon, coast_lat = _coastline_with_breaks(coastline_lon, coastline_lat, longitude_center)
             figure.add_trace(go.Scatter3d(x=coast_lon, y=coast_lat, z=[depth_top] * len(coast_lon), mode="lines", name="Coastline (surface)", line={"color": "#2d6fa3", "width": 1.2}, hoverinfo="skip", showlegend=False))
             figure.add_trace(go.Scatter3d(x=coast_lon, y=coast_lat, z=[depth_bottom] * len(coast_lon), mode="lines", name="Coastline projection", line={"color": "#8c959b", "width": 0.7}, hoverinfo="skip", showlegend=False))
-    color = None if color_column == NO_COLOR else pd.to_numeric(dataframe.loc[rows.index, color_column], errors="coerce")
-    figure.add_trace(go.Scatter3d(
-        x=rows["_Longitude_plot"], y=rows[columns[1]], z=rows[columns[2]], mode="markers", name="Filtered integrated data",
-        marker=marker_settings(style, color, color_column, palette_label),
-        text=rich_hover_text(dataframe.loc[rows.index]),
-        hovertemplate="%{text}<extra></extra>", showlegend=False,
-    ))
+    map_style = dict(style, longitude_center=longitude_center)
+    add_quick_traces(figure, dataframe, columns, color_column, map_style, palette_label, "3d", geographic=True)
     figure.update_layout(
         title="Geographic 3D view",
+        legend={"x": 0.02, "y": 0.98, "bgcolor": "rgba(255,255,255,0.75)"},
         scene=scene,
         template="plotly_white",
         paper_bgcolor="#ffffff",
-        height=640, margin={"r": 20, "l": 10, "b": 10, "t": 45},
+        height=740, margin={"r": 20, "l": 10, "b": 110, "t": 45},
     )
     return figure, len(rows)
 
@@ -436,31 +544,16 @@ def _auto_map_view(dataframe):
     return float(lat.mean()), float(lon.mean()), float(zoom)
 
 
-def create_2d_map(dataframe, color_column, palette_label, region_label, map_mode):
+def create_2d_map(dataframe, color_column, palette_label, region_label, map_mode, style=None):
     """Create a filtered 2-D map / 統合フィルタ後データの2次元地図を作成する。"""
     required = ["Longitude_degE", "Latitude_degN"]
-    rows = plot_rows(dataframe, required).query("-90 <= Latitude_degN <= 90")
-    if rows.empty:
+    style = style or {"size": 64, "marker": "o", "alpha": 0.78, "outline_color": "#111111", "outline_width": 0.1, "color": "#888888"}
+    groups, keep, *_ = classify_plot_rows(dataframe, required, color_column, style, geographic=True)
+    if not keep.any():
         return None, 0
-    # Retain all metadata for hover while coordinates are numeric / 座標を数値化しつつhover用の全列を保つ。
-    display = dataframe.loc[rows.index].copy()
-    display[required] = rows[required]
-    arguments = {
-        "data_frame": display,
-        "lat": "Latitude_degN",
-        "lon": "Longitude_degE",
-        # Use customdata rather than Plotly's text field: Mapbox renders text
-        # permanently on the map, whereas customdata is hover-only.
-        # text列は地図上へ常時描画されるため、hover専用customdataを使う。
-        "custom_data": ["_Quick_hover"],
-        "height": 580,
-    }
-    display["_Quick_hover"] = rich_hover_text(display)
-    if color_column != NO_COLOR and color_column in display.columns:
-        arguments["color"] = color_column
-        arguments["color_continuous_scale"] = envgeo_utils.get_plotly_colormap(color_column, palette_label)
-    figure = px.scatter_mapbox(**arguments)
-    figure.update_traces(hovertemplate="%{customdata[0]}<extra></extra>", marker={"size": 8, "opacity": 0.78}, name="Filtered integrated data")
+    display = dataframe.loc[keep].copy()
+    figure = go.Figure()
+    add_quick_traces(figure, dataframe, required, color_column, style, palette_label, "map", geographic=True)
     figure = envgeo_utils.apply_map_style(figure, map_mode)
     envgeo_utils.add_coastline_overlay(figure)
     _eff_05_fn, _ = envgeo_utils.resolve_map_mode(map_mode)
@@ -471,21 +564,11 @@ def create_2d_map(dataframe, color_column, palette_label, region_label, map_mode
     else:
         center_lat, center_lon, zoom = _auto_map_view(display)
     layout_updates = {
+        "height": 550,
         "mapbox": {"center": {"lat": center_lat, "lon": center_lon}, "zoom": zoom},
-        "margin": {"l": 0, "r": 0, "t": 10, "b": 0},
+        "margin": {"l": 0, "r": 0, "t": 10, "b": 100},
+        "legend": {"x": 0.02, "y": 0.98, "bgcolor": "rgba(255,255,255,0.75)"},
     }
-    if color_column != NO_COLOR and color_column in display.columns:
-        # Overlay the colorbar inside the figure / カラーバーを地図内へ重ねて横幅を確保する。
-        layout_updates["coloraxis_colorbar"] = {
-            "title": color_column,
-            "x": 0.985,
-            "xanchor": "right",
-            "y": 0.5,
-            "yanchor": "middle",
-            "len": 0.74,
-            "thickness": 15,
-            "bgcolor": "rgba(255,255,255,0.65)",
-        }
     figure.update_layout(**layout_updates)
     return figure, len(display)
 
@@ -528,7 +611,7 @@ def ensure_common_filter_columns(dataframe):
     return result
 
 
-def download_figure(figure, filename, key):
+def download_figure(figure, filename, key, help_text=None):
     """Provide a self-contained interactive Plotly HTML file.
 
     Plotly.js is embedded inline (include_plotlyjs=True) so the saved file
@@ -536,6 +619,12 @@ def download_figure(figure, filename, key):
 
     Plotly.jsをHTML内へ埋め込むため、保存したファイルはCDN接続なしで表示できます。
     """
+    if help_text is not None:
+        envgeo_utils.download_map_html_with_help(
+            "Download interactive HTML", envgeo_utils.figure_to_self_contained_html(figure),
+            envgeo_utils.build_figure_filename(filename, extension="html"), key=key, help_text=help_text,
+        )
+        return
     st.download_button(
         "Download interactive HTML",
         envgeo_utils.figure_to_self_contained_html(figure),
@@ -558,8 +647,8 @@ def _user_facing_df(df):
 
 def main():
     """Render the upload-first visualizer / アップロード優先の可視化画面を表示する。"""
-    st.header(f"User Data Check & Quick Visualizer ({version})")
-    st.caption("Combine reference and uploaded data, check quality and missing values, then explore the filtered data as 2D--4D figures.")
+    envgeo_utils.page_heading('User Data Check & Quick Visualizer', version)
+    st.caption("Combine reference and uploaded data, check quality and missing values, then explore the filtered data as 2D–4D figures.")
     # Shared session upload and editable role assignment / 共通セッションの読込と列の役割設定。
     uploaded_df = envgeo_user_data.render_upload_panel("quick_visualizer", "Any numeric columns can be used for 2D/3D axes. Assign longitude, latitude, and depth below to enable the geographic 3D view.")
     uploaded_df = envgeo_user_data.render_column_controls(uploaded_df, {}, "quick_visualizer", optional_roles={"Longitude column (optional)": "Longitude_degE", "Latitude column (optional)": "Latitude_degN", "Depth column (optional)": "Depth_m"})
@@ -572,6 +661,9 @@ def main():
         marker_size_default=64,
         marker_size_min=4,
         marker_size_step=4,
+        marker_shape_default="Circle",
+        marker_opacity_default=0.6,
+        outline_width_default=0.1,
     )
 
     # Optional comparison data / 比較用の参照データは必要な場合だけ選択する。
@@ -623,7 +715,10 @@ def main():
     combined_df = envgeo_utils.combine_reference_and_uploaded_for_filtering(_ref_to_combine, _upl_to_combine)
     combined_df = ensure_common_filter_columns(combined_df)
     if combined_df.empty:
-        st.info("Upload a CSV/XLSX file, or select a comparison data source to begin.")
+        if st.session_state.get("quick_visualizer_upload_issue"):
+            st.info("No uploaded data rows are available. Check the upload message in the sidebar or select a comparison data source.")
+        else:
+            st.info("Upload a CSV/XLSX file, or select a comparison data source to begin.")
         st.download_button("Download CSV template", envgeo_utils.build_upload_template_csv(), "envgeo_seawater_upload_template.csv", "text/csv")
         return
     filter_result = envgeo_utils.sidebar_filter_and_display(
@@ -633,6 +728,7 @@ def main():
         envgeo_utils.data_source_GLOBAL if ref_data == NO_COMPARISON_DATA else ref_data,
         envgeo_utils.data_source_ENVGEO,
         envgeo_utils.data_source_AROUND_JAPAN,
+        show_result_count=False,
     )
     filtered_df = filter_result[0]
     # Count uploaded rows from internal origin column; fall back to split_uploaded_rows if column absent.
@@ -646,89 +742,95 @@ def main():
     if len(numeric_options) < 2:
         st.warning("At least two numeric columns are required after filtering.")
         return
-    # Figure controls apply consistently to all three tabs / 図の設定は3つのタブで共通に使う。
-    with st.sidebar.container(border=True):
-        st.subheader("Visualization settings")
+    # Reserve the data summary above the controls, while calculating its preview
+    # after the shared maximum-row setting has been read.
+    summary_container = st.container()
+    # These settings are shared by the figure tabs; geographic-only controls are
+    # kept beside their corresponding figure.
+    with st.popover(":blue-background[**Shared figure controls (click to open)**]", **envgeo_utils.stretch_width_kwargs(st.popover)):
         st.caption(envgeo_utils.AUTO_APPLY_NOTE)
+        st.markdown("**Axes**")
         x_default = "Salinity" if "Salinity" in numeric_options else numeric_options[0]
         y_default = "d18O" if "d18O" in numeric_options else numeric_options[min(1, len(numeric_options) - 1)]
-        color_default = "Temperature_degC" if "Temperature_degC" in numeric_options else NO_COLOR
-        x_column = st.selectbox("X axis", numeric_options, index=numeric_options.index(x_default))
-        y_column = st.selectbox("Y axis", numeric_options, index=numeric_options.index(y_default))
         z_default = "Depth_m" if "Depth_m" in numeric_options else numeric_options[min(2, len(numeric_options) - 1)]
-        z_column = st.selectbox("Z axis", numeric_options, index=numeric_options.index(z_default))
+        axis_left, axis_right = st.columns(2)
+        with axis_left:
+            x_column = st.selectbox("X axis", numeric_options, index=numeric_options.index(x_default), help="Used by Custom 2D and 3D / 4D. The standard 2D plots use fixed axes; maps use geographic coordinates.")
+            z_column = st.selectbox("Z axis", numeric_options, index=numeric_options.index(z_default), help="Used by 3D / 4D. Geographic 3D uses depth instead.")
+        with axis_right:
+            y_column = st.selectbox("Y axis", numeric_options, index=numeric_options.index(y_default), help="Used by Custom 2D and 3D / 4D. The standard 2D plots use fixed axes; maps use geographic coordinates.")
+            isotope_style = st.selectbox("Isotope label style", envgeo_utils.ISOTOPE_LABEL_STYLES, key="quick_visualizer_isotope_label_style")
+        st.markdown("**Colors and display**")
+        color_default = "Temperature_degC" if "Temperature_degC" in numeric_options else NO_COLOR
         color_options = [NO_COLOR] + numeric_options
-        color_column = st.selectbox(
-            "Color / fourth dimension (optional)",
-            color_options,
-            index=color_options.index(color_default),
-        )
-        palette_options = envgeo_utils.get_plotly_colormap_options(
-            None if color_column == NO_COLOR else color_column
-        )
-        palette_label = st.selectbox(
-            "Color palette",
-            list(palette_options),
-            index=list(palette_options).index(
-                envgeo_utils.recommended_plotly_colormap_label(color_column)
-            ),
-            disabled=color_column == NO_COLOR,
-            help="Applied consistently to the 2D, 3D/4D, and Geographic 3D figures.",
-        )
-        maximum_rows = st.number_input(
-            "Maximum plotted rows",
-            min_value=100,
-            max_value=50000,
-            value=5000,
-            step=100,
-            help="Each interactive figure uses at most this many filtered rows. "
-                 "Increase up to 50,000 when your browser can comfortably render the figure.",
-        )
-        show_regression = st.checkbox("Show 2D linear regression", value=False)
-        reverse_z = st.checkbox("Reverse Z axis", value="Depth_m" in z_column)
-        show_coastline = st.checkbox("Show coastline in geographic 3D view", value=True)
-        # Map extent and longitude frame change only the view, not uploaded rows.
-        # 海域範囲と経度中心は表示だけを変え、アップロード行は絞り込まない。
-        geographic_region = st.selectbox(
-            "Geographic 3D region",
-            ["Auto from uploaded data"] + list(envgeo_utils.MAP_REGION_PRESETS),
-            help=(
-                "Choose the displayed longitude-latitude extent for Geographic 3D. "
-                "This changes only the view and does not filter uploaded rows."
-            ),
-        )
-        center_option = st.radio(
-            "Map longitude center",
-            ["Atlantic (0°)", "Pacific (180°)"],
-            horizontal=True,
-            help="Pacific-centred mode places the dateline at the map edge for continuous Pacific views.",
-        )
-        reference_source = st.selectbox("Reference context in geographic 3D view", ["None", envgeo_utils.data_source_ENVGEO, envgeo_utils.data_source_AROUND_JAPAN, envgeo_utils.data_source_GLOBAL], help="Optional light-gray context points. They are not merged with uploaded data.")
+        color_left, color_right = st.columns(2)
+        with color_left:
+            color_column = st.selectbox("Color / fourth dimension (optional)", color_options, index=color_options.index(color_default))
+        palette_options = envgeo_utils.get_plotly_colormap_options(None if color_column == NO_COLOR else color_column)
+        with color_right:
+            palette_label = st.selectbox(
+                "Color palette", list(palette_options),
+                index=list(palette_options).index(envgeo_utils.recommended_plotly_colormap_label(color_column)),
+                disabled=color_column == NO_COLOR,
+                help="Applied consistently to the 2D, 3D/4D, and geographic figures.",
+            )
+            style["reverse_colormap"] = st.checkbox(
+                "Reverse colormap", value=False, key="quick_visualizer_reverse_colormap",
+                disabled=color_column == NO_COLOR,
+                help="Reverse the color scale in all figures and maps.",
+            )
+        display_left, display_right = st.columns(2)
+        with display_left:
+            maximum_rows = st.number_input(
+                "Maximum plotted rows", min_value=100, max_value=50000, value=5000, step=100,
+                help="Each interactive figure uses at most this many filtered rows. Increase up to 50,000 when your browser can comfortably render the figure.",
+            )
+        with display_right:
+            geographic_region = st.selectbox(
+                "Map display region (2D and 3D)", ["Auto from uploaded data"] + list(envgeo_utils.MAP_REGION_PRESETS),
+                help="Sets the displayed longitude-latitude extent for the 2D and 3D maps; it does not filter rows.",
+            )
+        if color_column != NO_COLOR:
+            missing_left, missing_right = st.columns(2)
+            with missing_left:
+                style["show_reference_missing_color"] = st.checkbox("Show reference points without color values", value=True, key="quick_ref_missing_color")
+            with missing_right:
+                style["show_uploaded_missing_color"] = st.checkbox("Show uploaded points without color values", value=True, key="quick_upload_missing_color", help="Fixed-color uploaded points are shown regardless of this option.")
 
     # Keep interactive figures responsive / インタラクティブ図の応答性を保つため表示行を制限する。
     displayed_df, sampled = sample_rows(filtered_df, int(maximum_rows))
-    st.subheader("Filtered integrated data")
-    st.write(f"{len(filtered_df):,} rows available (Uploaded data: {_uploaded_count:,})")
-    if sampled:
-        st.info(
-            f"Figures currently show {len(displayed_df):,} of {len(filtered_df):,} filtered rows "
-            f"because Maximum plotted rows is set to {int(maximum_rows):,}. "
-            "Increase the setting (up to 50,000) to plot more rows."
-        )
-    else:
-        st.caption(
-            f"All {len(displayed_df):,} filtered rows are plotted "
-            f"(Maximum plotted rows: {int(maximum_rows):,}; adjustable up to 50,000)."
-        )
-    with st.expander("Preview, data quality, and download", expanded=False):
-        st.dataframe(
-            envgeo_utils.arrow_display_dataframe(_user_facing_df(displayed_df)),
-            **envgeo_utils.stretch_width_kwargs(st.dataframe),
-        )
-        quality_rows = envgeo_utils.get_quality_rows(filtered_df)
-        st.write(f"Quality-flagged rows: {len(quality_rows):,} / {len(filtered_df):,}")
-        envgeo_utils.render_quality_flag_criteria_note()
-        st.download_button("Download filtered integrated data (CSV)", _user_facing_df(filtered_df).to_csv(index=False).encode("utf-8-sig"), "envgeo_seawater_filtered_integrated_data.csv", "text/csv")
+    with summary_container:
+        st.subheader("Filtered integrated data")
+        st.write(f"{len(filtered_df):,} rows available (Uploaded data: {_uploaded_count:,})")
+        if sampled:
+            shown_uploads = int(displayed_df[_ORIGIN_COL].eq("User-uploaded data").sum()) if _ORIGIN_COL in displayed_df else 0
+            st.info(
+                f"Figure candidates: {len(displayed_df):,} of {len(filtered_df):,} filtered rows "
+                f"(uploaded: {shown_uploads:,} / {_uploaded_count:,}). Uploaded rows are prioritized; "
+                f"Maximum plotted rows is {int(maximum_rows):,}. "
+                "Increase the setting (up to 50,000) to plot more rows."
+            )
+            if shown_uploads < _uploaded_count:
+                st.warning(
+                    f"The upload contains more filtered rows than the figure limit: "
+                    f"{_uploaded_count - shown_uploads:,} uploaded rows are not figure candidates. "
+                    "The filtered CSV still contains all filtered rows."
+                )
+        else:
+            st.caption(
+                f"Figure candidates: all {len(displayed_df):,} filtered rows "
+                f"(Maximum plotted rows: {int(maximum_rows):,}; adjustable up to 50,000)."
+            )
+        with st.expander("Figure candidates preview and filtered CSV", expanded=False):
+            st.caption("The preview shows figure candidates. The CSV contains all filtered rows, including rows beyond the figure limit; it is the same CSV as in Data & Export.")
+            envgeo_utils.render_csv_download_guidance()
+            st.dataframe(
+                envgeo_utils.arrow_display_dataframe(_user_facing_df(displayed_df)),
+                **envgeo_utils.stretch_width_kwargs(st.dataframe),
+            )
+            quality_rows = envgeo_utils.get_quality_rows(filtered_df)
+            st.caption(f"Quality-flagged rows: {len(quality_rows):,} / {len(filtered_df):,}. See Overview & Quality for details.")
+            st.download_button("Download filtered integrated data (CSV)", _user_facing_df(filtered_df).to_csv(index=False).encode("utf-8-sig"), "envgeo_seawater_filtered_integrated_data.csv", "text/csv")
 
     # Use shared Streamlit-version-compatible tabs / 対応Streamlit版共通のタブ表示を使う。
     render_tab_style()
@@ -739,9 +841,12 @@ def main():
     with tab_overview:
         render_overview_and_quality(_user_facing_df(filtered_df), _uploaded_count)
     with tab_explore:
+        st.subheader("2D Explore")
         plot_mode = st.segmented_control(
             "2D quick plot", ["Custom 2D", "Salinity-d18O", "Temperature-Salinity"], default="Custom 2D", key="quick_visualizer_2d_mode"
         )
+        with st.popover("Figure controls", **envgeo_utils.stretch_width_kwargs(st.popover)):
+            show_regression = st.checkbox("Show 2D linear regression", value=False)
         if plot_mode == "Salinity-d18O":
             x_plot, y_plot = "Salinity", "d18O"
         elif plot_mode == "Temperature-Salinity":
@@ -752,12 +857,21 @@ def main():
             st.info(f"{plot_mode} requires {x_plot} and {y_plot}.")
         else:
             figure, count = create_2d(displayed_df, x_plot, y_plot, color_column, style, show_regression, palette_label)
-            st.caption(f"{count:,} valid rows plotted using {x_plot} and {y_plot}.")
+            envgeo_utils.apply_plotly_isotope_labels(figure, isotope_style)
+            st.caption(quick_caption(displayed_df, [x_plot, y_plot], color_column, style))
+            if count == 0:
+                st.info("No points can be plotted. Check the selected axes and the missing-color display settings in Shared figure controls.")
             st.plotly_chart(figure, **envgeo_utils.stretch_width_kwargs(st.plotly_chart))
             download_figure(figure, "integrated_data_2d", "quick_visualizer_download_2d")
     with tab_3d:
+        st.subheader("3D / 4D")
+        with st.popover("Figure controls", **envgeo_utils.stretch_width_kwargs(st.popover)):
+            reverse_z = st.checkbox("Reverse Z axis", value="Depth_m" in z_column)
         figure, count = create_3d(displayed_df, x_column, y_column, z_column, color_column, style, reverse_z, palette_label)
-        st.caption(f"{count:,} valid rows plotted using {x_column}, {y_column}, and {z_column}.")
+        envgeo_utils.apply_plotly_isotope_labels(figure, isotope_style)
+        st.caption(quick_caption(displayed_df, [x_column, y_column, z_column], color_column, style))
+        if count == 0:
+            st.info("No points can be plotted. Check the selected axes and the missing-color display settings in Shared figure controls.")
         st.caption(
             "3D camera controls: drag to rotate. Use the Plotly toolbar at the upper "
             "right to switch rotation, pan, zoom, or reset the camera. Modifier keys "
@@ -767,31 +881,55 @@ def main():
         st.plotly_chart(figure, **envgeo_utils.stretch_width_kwargs(st.plotly_chart))
         download_figure(figure, "integrated_data_3d_4d", "quick_visualizer_download_3d")
     with tab_map_2d:
-        map_mode = st.selectbox("Map style", envgeo_utils.MAP_MODE_OPTIONS, index=envgeo_utils.MAP_MODE_DEFAULT_INDEX, key="quick_visualizer_map_style")
+        st.subheader("2D Map")
+        with st.popover("Map controls (click to open)", **envgeo_utils.stretch_width_kwargs(st.popover)):
+            map_mode = st.radio(
+                "Map style", envgeo_utils.MAP_MODE_OPTIONS,
+                index=envgeo_utils.MAP_MODE_DEFAULT_INDEX, horizontal=True,
+                key="quick_visualizer_map_style",
+                help=getattr(envgeo_utils, "MAP_STYLE_HELP_TEXT", "Choose the background map style."),
+            )
         _eff_05, _fell_05 = envgeo_utils.resolve_map_mode(map_mode)
         if _fell_05:
             st.warning(envgeo_utils.OFFLINE_FALLBACK_WARNING)
         else:
             st.caption(f"Map style: {_eff_05}")
-        map_figure, map_count = create_2d_map(displayed_df, color_column, palette_label, geographic_region, map_mode)
-        if map_figure is None:
-            st.info("Assign longitude and latitude columns to enable the 2D map.")
+        map_columns = ["Longitude_degE", "Latitude_degN"]
+        if not set(map_columns).issubset(displayed_df.columns):
+            st.info("Plotted: 0 / " + f"{len(displayed_df):,} candidate rows. Assign longitude and latitude columns to enable the 2D map.")
         else:
-            st.caption(f"{map_count:,} valid longitude-latitude rows plotted.")
+            map_figure, map_count = create_2d_map(displayed_df, color_column, palette_label, geographic_region, map_mode, style)
+            st.caption(quick_caption(displayed_df, map_columns, color_column, style, geographic=True))
+            st.caption("Plotted counts eligible locations, including those outside the current map view.")
+            if map_figure is None:
+                st.info("No locations can be plotted. Check the longitude and latitude columns and the missing-color display settings in Shared figure controls.")
+        if set(map_columns).issubset(displayed_df.columns) and map_figure is not None:
+            envgeo_utils.apply_plotly_isotope_labels(map_figure, isotope_style)
             # Enable map zoom with the mouse wheel / マウスホイールで地図をズームする。
             st.plotly_chart(
                 map_figure,
                 config={"scrollZoom": True, "displayModeBar": True},
                 **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
             )
-            download_figure(map_figure, "integrated_data_map", "quick_visualizer_download_map")
+            download_figure(map_figure, "integrated_data_map", "quick_visualizer_download_map", help_text=envgeo_utils.MAP_HTML_HELP)
     with tab_map_3d:
-        st.subheader("Geographic 3D")
+        st.subheader("3D Map (Geographic 3D)")
+        with st.popover("Figure controls", **envgeo_utils.stretch_width_kwargs(st.popover)):
+            show_coastline = st.checkbox("Show coastline in geographic 3D view", value=True)
+            center_option = st.radio(
+                "Map longitude center", ["Atlantic (0°)", "Pacific (180°)"], horizontal=True,
+                help="Pacific-centred mode places the dateline near the center of the map for a continuous view of the Pacific.",
+            )
+            reference_source = st.selectbox(
+                "Reference context in geographic 3D view",
+                ["None", envgeo_utils.data_source_ENVGEO, envgeo_utils.data_source_AROUND_JAPAN, envgeo_utils.data_source_GLOBAL],
+                help="Optional light-gray context points. They are not merged with uploaded data.",
+            )
         # Geographic 3-D needs assigned longitude, latitude, and depth columns.
         # 地理3Dには経度・緯度・深度の列割当が必要である。
         required = {"Longitude_degE", "Latitude_degN", "Depth_m"}
         if not required.issubset(displayed_df.columns):
-            st.info("Assign longitude, latitude, and depth columns in ‘Uploaded data columns’ to enable this view.")
+            st.info(f"Plotted: 0 / {len(displayed_df):,} candidate rows. Assign longitude, latitude, and depth columns in ‘Uploaded data columns’ to enable this view.")
         else:
             try:
                 region_bounds = (
@@ -812,17 +950,24 @@ def main():
             except Exception as exc:
                 st.warning(f"Geographic 3D view could not be created: {exc}")
             else:
-                st.caption(f"{count:,} valid longitude-latitude-depth rows plotted.")
-                st.caption(
-                    "3D camera controls: drag to rotate. Use the Plotly toolbar at the upper "
-                    "right to switch rotation, pan, zoom, or reset the camera. Modifier keys "
-                    "(Shift, Control, or Command) can change drag behavior; details vary by "
-                    "browser and operating system."
-                )
-                st.plotly_chart(figure, **envgeo_utils.stretch_width_kwargs(st.plotly_chart))
-                download_figure(figure, "integrated_data_geographic_3d", "quick_visualizer_download_geographic")
+                st.caption(quick_caption(displayed_df, ["Longitude_degE", "Latitude_degN", "Depth_m"], color_column, style, geographic=True))
+                st.caption("Plotted counts eligible locations, including those outside the current map view; optional reference context is not included.")
+                if count == 0:
+                    st.info("No locations can be plotted. Check the longitude, latitude and depth columns and the missing-color display settings in Shared figure controls.")
+                else:
+                    envgeo_utils.apply_plotly_isotope_labels(figure, isotope_style)
+                    st.caption(
+                        "3D camera controls: drag to rotate. Use the Plotly toolbar at the upper "
+                        "right to switch rotation, pan, zoom, or reset the camera. Modifier keys "
+                        "(Shift, Control, or Command) can change drag behavior; details vary by "
+                        "browser and operating system."
+                    )
+                    st.plotly_chart(figure, **envgeo_utils.stretch_width_kwargs(st.plotly_chart))
+                    download_figure(figure, "integrated_data_geographic_3d", "quick_visualizer_download_geographic", help_text=envgeo_utils.COASTLINE_HTML_HELP)
     with tab_data:
         st.subheader("Filtered integrated dataset")
+        st.caption("The table and CSV contain all filtered rows; figures use at most the configured maximum number of rows. This is the same CSV as in the preview above.")
+        envgeo_utils.render_csv_download_guidance()
         st.dataframe(envgeo_utils.arrow_display_dataframe(_user_facing_df(filtered_df)), **envgeo_utils.stretch_width_kwargs(st.dataframe))
         st.download_button("Download filtered integrated data (CSV)", _user_facing_df(filtered_df).to_csv(index=False).encode("utf-8-sig"), "envgeo_seawater_filtered_integrated_data.csv", "text/csv", key="quick_visualizer_download_filtered")
 

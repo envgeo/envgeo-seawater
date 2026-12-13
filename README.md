@@ -9,6 +9,8 @@ EnvGeo-Seawater is an interactive platform for exploring seawater isotope and hy
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/envgeo/seawater_map/blob/main/LICENSE)
 [![DOI](https://zenodo.org/badge/626690773.svg)](https://doi.org/10.5281/zenodo.23117783)
 
+**Development version:** 1.3.6.dev0 (unreleased).
+
 **Latest stable release:** 1.3.5 (2026-10-17) — GitHub Release and archived
 Zenodo record: <https://doi.org/10.5281/zenodo.23428743>.
 
@@ -23,6 +25,8 @@ EnvGeo-Seawater is a Streamlit-based interactive web application for exploring, 
 It supports marine geochemical and hydrographic datasets, including stable water isotopes (δ¹⁸O, δD), salinity, temperature, and depth.
 
 The platform combines the EnvGeo Dataset, whose measurements around Japan were analyzed under standardized procedures, with regional and global reference datasets, including NASA GISS and PAGES CoralHydro2k. Approximately 50,000 cited records can be filtered, compared, and visualized under common selection conditions.
+
+The EnvGeo Dataset is centered on seawater stable-isotope measurements made by Toyoho Ishimura of the EnvGeo Laboratory, Kyoto University, using consistent analytical procedures. The analyses were performed using a Picarro L2130-i at the National Institute of Technology, Ibaraki College and Kyoto University. Hydrographic variables and other reference datasets have their own sources; see the individual source records.
 
 The platform is designed to support both **exploratory data analysis** and **reproducible research workflows** in marine geochemistry and oceanography.
 
@@ -99,7 +103,7 @@ along with selected beta and local-development pages:
 Archive display of the original hand-written exploratory workflow used during development. It is retained as a development record; no new features are planned.
 
 - `pages/90_Integrated_Visualizer_beta.py`
-  Experimental integrated visualizer. It can run the original visualization workflows inside one beta page, temporarily merge uploaded user data into those workflows, and test a shared-filter tab workflow with ocean-region map presets for future integration. The standalone uploader page remains separate because it uses its own upload-first workflow.
+  Experimental integrated visualizer. It can run original visualization workflows inside one beta page and test a shared-filter tab workflow with ocean-region map presets. Uploaded data are available in workflows with native upload support; Correlation Overview does not include uploads. The standalone uploader page remains separate because it uses its own upload-first workflow.
 
 - `pages/99_Environment_Check.py`
   Local-development wrapper for the environment checker. It is useful for local diagnostics but is not intended for the public Streamlit deployment sidebar.
@@ -138,7 +142,7 @@ only public visualization pages.
 Use the browser upload controls in the visualization pages to load CSV or XLSX
 measurements for the current Streamlit session. The `Data Check & Quick
 Visualizer` is the upload-first entry point for quality review and simple
-2D--4D exploration; supported specialist pages also expose `Uploaded data` in
+2D–4D exploration; supported specialist pages also expose `Uploaded data` in
 their shared Data filtering controls.
 
 The repository bundles `local_data/user_data.xlsx` as a zero-value public
@@ -182,17 +186,15 @@ Unlike conventional tools that treat datasets and visualization separately, EnvG
 
 ## Data Characteristics
 
-The platform includes internally consistent datasets (e.g., around Japan) analyzed under unified criteria, enabling rigorous cross-comparison.
+The EnvGeo Dataset's stable-isotope measurements use consistent analytical procedures, supporting comparison across sampling campaigns. The separate regional and global reference datasets have their own methods and provenance.
 
-A key strength is that a substantial portion of the regional datasets (around Japan) has been analyzed by the author using consistent analytical protocols, ensuring high comparability across sampling campaigns.
-
-In particular, regional datasets curated by the author provide:
+The EnvGeo Dataset offers:
 
 - Consistent analytical methods  
 - Harmonized data structure  
 - High comparability across sampling campaigns  
 
-This ensures that observed patterns reflect environmental signals rather than methodological differences.
+Consistent methods support comparison but do not by themselves rule out methodological or sampling differences.
 
 ---
 
@@ -208,7 +210,10 @@ redistribution licence beyond the source-specific records. See
 
 - Provided in a standardized format for immediate use
 
-Unpublished or restricted datasets are **not included**.
+Unpublished or restricted data originating from the EnvGeo project are not
+bundled. Third-party databases may include data made publicly accessible by
+their providers with the originators' permission, including records described
+as unpublished when supplied. Check the citation and terms for each source.
 
 ### Cross-dataset overlap screening
 
@@ -225,6 +230,12 @@ the matching criteria, candidate classes, audit table, and filtering workflow.
 ---
 
 ## Installation & Requirements
+
+The standard installation includes `japanize-matplotlib` to provide a Japanese
+font for Matplotlib figure labels, including in cloud environments. When
+running from a source checkout, the app can also use a supported Japanese font
+already installed locally if this package is absent. The app can run without
+either, but Japanese text in static figures may not display correctly.
 
 Continuous integration validates the final wheel on **Python 3.10 and 3.12**.
 The release baselines are **Python 3.10.15 / Streamlit 1.42** and **Python
@@ -599,8 +610,14 @@ Ishimura, T. (2026).
 https://doi.org/10.5281/zenodo.23428743
 
 The DOI badge above resolves to the all-versions concept DOI
-(`10.5281/zenodo.23117783`). Cite the fixed v1.3.5 DOI
-(`10.5281/zenodo.23428743`) whenever the version used in an analysis is known.
+(`10.5281/zenodo.23117783`). The fixed v1.3.5 DOI
+(`10.5281/zenodo.23428743`) identifies the archived stable v1.3.5, not the
+current 1.3.6.dev0 development version. Cite the version-specific DOI for the
+version actually used when available. For published analyses, prefer an
+archived stable version when suitable. If using a development version, cite the
+concept DOI and record the repository URL and exact commit; preserve any
+uncommitted changes separately. The concept DOI alone does not identify or
+archive a specific development snapshot.
 Please also cite the original providers of every dataset used in an analysis.
 
 ---

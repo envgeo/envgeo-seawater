@@ -18,14 +18,14 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
-from streamlit_plotly_events import plotly_events
 
 import envgeo_utils
+import envgeo_user_data
 
 # =============================================================================
 # Page configuration and plot parameters / ページ設定と描画パラメータ
 # =============================================================================
-version = "1.3.5"
+version = "1.3.6.dev0"
 
 COLOR_FILTERED_OPTIONS = {
     "d18O": "d18O",
@@ -75,12 +75,17 @@ def available_color_filtered_options(df):
         if column in df.columns
     }
 
-def render_color_controls(df, key_prefix):
+def render_color_controls(df, key_prefix, uploaded_df=None):
     """Render color-column and colormap controls side by side.
 
     色分けする列とカラーマップを横並びで選択します。
     """
     col_map = available_color_filtered_options(df)
+    if uploaded_df is not None and not uploaded_df.empty:
+        for column in available_numeric_plot_columns(df, uploaded_df):
+            if (column in uploaded_df.columns and column not in col_map.values()
+                    and not str(column).startswith('_')):
+                col_map[str(column)] = column
     control_col, colormap_col = st.columns([1, 1])
     with control_col:
         selected_label = st.selectbox(
@@ -94,6 +99,8 @@ def render_color_controls(df, key_prefix):
             ),
         )
     target_column = col_map[selected_label]
+    if target_column not in COLOR_FILTERED_OPTIONS.values():
+        st.caption("Points without color values are shown in gray when enabled. Axes still require valid values.")
     colormap_options = envgeo_utils.get_plotly_colormap_options(target_column)
     colormap_labels = list(colormap_options.keys())
     default_index = (
@@ -112,10 +119,11 @@ def render_color_controls(df, key_prefix):
                 "cmocean palettes are designed for oceanographic data."
             ),
         )
-    colorscale = envgeo_utils.get_plotly_colormap(target_column, selected_colormap_label)
+        reverse_colormap = st.checkbox("Reverse colormap", value=False, key=f"{key_prefix}_reverse_colormap")
+    colorscale = envgeo_utils.get_plotly_colormap(target_column, selected_colormap_label, reverse=reverse_colormap)
     return selected_label, target_column, colorscale
 
-def available_numeric_plot_columns(df):
+def available_numeric_plot_columns(df, uploaded_df=None):
     """Return numeric columns suitable for custom Plotly scatter plots.
 
     カスタムPlotly散布図に使える数値列を返します。
@@ -124,6 +132,18 @@ def available_numeric_plot_columns(df):
     for column in CUSTOM_PLOT_PARAMETER_ORDER:
         if column in df.columns and pd.to_numeric(df[column], errors="coerce").notna().any():
             options.append(column)
+    if uploaded_df is not None and not uploaded_df.empty:
+        for column in uploaded_df.columns:
+            if column in options or column not in df.columns:
+                continue
+            if column in (envgeo_utils.QUALITY_FLAG_COLUMN, envgeo_utils.QUALITY_ORIGINAL_VALUE_COLUMN):
+                continue
+            values = uploaded_df[column]
+            if pd.api.types.is_datetime64_any_dtype(values) or pd.api.types.is_bool_dtype(values):
+                continue
+            numeric = pd.to_numeric(values, errors="coerce")
+            if np.isfinite(numeric.to_numpy(dtype=float, na_value=np.nan)).any():
+                options.append(column)
     return options
 
 def plot_label(column):
@@ -131,6 +151,8 @@ def plot_label(column):
 
     描画列に対応する簡潔な表示名を返します。
     """
+    if column in ("d18O", "dD", "d-excess"):
+        return envgeo_utils.isotope_figure_label(column, st.session_state.get("interactive_2d_isotope_label_style", "(‰)"), plotly=True)
     return PLOT_PARAMETER_LABELS.get(column, column)
 
 def add_regression_line(fig, df, x_col, y_col, line_name="Regression line"):
@@ -187,7 +209,8 @@ def render_regression_stats(stats_text):
         unsafe_allow_html=True,
     )
 
-def selected_point_indices(selected_points, max_len, scatter_curve_number=0):
+def selected_point_indices(selected_points, max_len, scatter_curve_number=0,
+                           uploaded_curve_number=None, uploaded_positions=(), curve_positions=None):
     """Return selected indices from the main scatter trace only.
 
     近似直線などの追加traceが混ざっても、元の散布点だけを地図連動に使います。
@@ -198,44 +221,375 @@ def selected_point_indices(selected_points, max_len, scatter_curve_number=0):
     のような背景traceを散布図の前に追加する場合は1を渡します。
     """
     indices = []
+    # A split reference trace uses positions excluding uploaded rows.
+    # 同梱点を分けたtraceの番号を、元のデータ行に戻す。
+    reference_positions = None
+    if uploaded_curve_number is not None:
+        uploaded_set = set(uploaded_positions)
+        reference_positions = [index for index in range(max_len) if index not in uploaded_set]
     for point in selected_points or []:
-        if point.get("curveNumber", 0) != scatter_curve_number:
-            continue
+        curve = point.get("curveNumber", 0)
         point_index = point.get("pointIndex")
         if point_index is None:
             continue
-        if 0 <= point_index < max_len:
+        if curve_positions is not None:
+            positions = curve_positions.get(curve, [])
+            if 0 <= point_index < len(positions):
+                indices.append(positions[point_index])
+            continue
+        if curve == uploaded_curve_number and uploaded_curve_number is not None:
+            if 0 <= point_index < len(uploaded_positions):
+                indices.append(uploaded_positions[point_index])
+            continue
+        if curve != scatter_curve_number:
+            continue
+        if reference_positions is not None:
+            if 0 <= point_index < len(reference_positions):
+                indices.append(reference_positions[point_index])
+        elif 0 <= point_index < max_len:
             indices.append(point_index)
-    return indices
+    return list(dict.fromkeys(indices))
 
-def show_selection_tip():
-    """Show a compact guide below Plotly selection figures.
+def show_selection_tip(has_uploaded_data=False, locations=False):
+    """Show a compact guide above Plotly selection figures.
 
-    Box/Lasso 選択の説明を、図の直下に見やすく表示します。
+    Box/Lasso 選択の説明を、図の直上に見やすく表示します。
     """
+    refresh_tip = (
+        "If reference points disappear after selection, click the zoom-in or zoom-out button once to refresh the display."
+        if has_uploaded_data else ""
+    )
+    box_tip = "If changing an existing box does not update the selection, draw a new box."
+    selection_tip = (
+        "to select sampling locations and export their data as CSV."
+        if locations else "to highlight matching sampling locations on the map."
+    )
     st.markdown(
-        """
-        <div style="
-            margin: 0.25rem 0 0.8rem 0;
-            padding: 0.55rem 0.75rem;
-            border-left: 4px solid #3b82f6;
-            background: #eef6ff;
-            color: #1f2937;
-            font-size: 0.92rem;
-            line-height: 1.45;
-        ">
-            <strong>Tip:</strong> Use <strong>Box Select</strong> or <strong>Lasso Select</strong>
-            to highlight matching sampling locations on the map.
-        </div>
-        """,
+        '<div style="margin: 0.25rem 0 0.8rem 0; padding: 0.55rem 0.75rem; '
+        'border-left: 4px solid #3b82f6; background: #eef6ff; color: #1f2937; '
+        'font-size: 0.92rem; line-height: 1.45;">'
+        '<strong>Tip:</strong> Use <strong>Box Select</strong> or <strong>Lasso Select</strong> '
+        f'{selection_tip} {refresh_tip} {box_tip}</div>',
         unsafe_allow_html=True,
     )
+
+
+def show_filtered_csv_heading(locations=False):
+    st.subheader("Filtered Datasets (CSV Download)")
+    target = "the sampling locations map" if locations else "the scatter plot, not the map"
+    st.caption(f"These tables contain all filtered rows. Plotted refers to {target}; see Plot exclusion reason for details.")
+
+
+def plot_validity(frame, required_columns, locations=False):
+    """Apply the same finite-value rules to plotting and CSV exports."""
+    numeric = frame.reindex(columns=list(dict.fromkeys(required_columns))).apply(pd.to_numeric, errors="coerce")
+    valid = pd.Series(np.isfinite(numeric.to_numpy(dtype=float, na_value=np.nan)).all(axis=1), index=frame.index)
+    if locations:
+        valid &= numeric["Latitude_degN"].between(-90, 90)
+        valid &= numeric["Longitude_degE"].between(-180, 180)
+    return valid
+
+
+def show_plot_count(frame, valid, locations=False):
+    label = "Filtered locations" if locations else "Filtered plot"
+    count, total = int(valid.sum()), len(frame)
+    st.caption(f":blue[{label}: {count:,} / {total:,} plotted ({total - count:,} excluded; see filtered datasets for reasons).]")
+
+
+def show_filtered_plot_tables(frame, required, plot_name, locations=False, uploaded_required=None, reference_required=None):
+    reference, uploaded = envgeo_utils.split_uploaded_rows(frame, envgeo_utils.UPLOADED_DATA_LABEL)
+    show_filtered_csv_heading(locations)
+    def valid_coordinate_range(data):
+        latitude = pd.to_numeric(data["Latitude_degN"], errors="coerce")
+        longitude = pd.to_numeric(data["Longitude_degE"], errors="coerce")
+        return ((~np.isfinite(latitude) | latitude.between(-90, 90)) &
+                (~np.isfinite(longitude) | longitude.between(-180, 180)))
+    condition = valid_coordinate_range if locations else None
+    envgeo_utils.display_separate_filtered_tables(
+        reference, uploaded, reference_required if reference_required is not None else required, plot_name, require_finite=True,
+        uploaded_required_columns=uploaded_required,
+        reference_condition=condition, uploaded_condition=condition,
+        condition_reason="Latitude outside valid range (-90 to 90 degrees) or longitude outside valid range (-180 to 180 degrees)",
+        plot_description="the sampling locations map above" if locations else "the scatter plot above, not the map",
+    )
+
+
+def show_selection_csv_heading(is_selected, locations=False):
+    title = "Selected Data (CSV Download)" if is_selected or locations else "Plot-eligible Data (CSV Download)"
+    st.subheader(title)
+    if is_selected:
+        st.caption("These rows are selected with Box or Lasso in the plot above.")
+    elif locations:
+        st.caption("Select locations with Box or Lasso to download their rows.")
+    else:
+        st.caption("No points are selected. The table currently contains all rows eligible for the plot; use Box or Lasso to narrow it.")
+
+
+def show_selection_count(count):
+    if count:
+        st.write(f"**Selected points: {count:,}**")
+    else:
+        st.write("**Selected points: 0** (no active selection)")
+
+
+def show_linked_map_heading(is_selected, map_count, total_count):
+    st.subheader("Sampling Location Map")
+    if is_selected:
+        st.caption("The map shows selected points with valid coordinates.")
+    else:
+        st.caption("No points are selected. The map shows plot-eligible points with valid coordinates.")
+    st.caption(f":blue[Map locations: {map_count:,} / {total_count:,}.]")
+    if map_count == 0:
+        st.info("No points have valid coordinates for the map.")
+
+
+def linked_map_data(frame, is_selected):
+    coordinates = ["Longitude_degE", "Latitude_degN"]
+    valid = plot_validity(frame, coordinates, locations=True)
+    points = frame.loc[valid].copy()
+    for column in coordinates:
+        points[column] = pd.to_numeric(points[column], errors="coerce")
+    if points.empty:
+        return points, 0.0, 0.0, 1.0
+    lat, lon = points["Latitude_degN"], points["Longitude_degE"]
+    lat_diff, lon_diff = max(lat.max() - lat.min(), 0.1), max(lon.max() - lon.min(), 0.1)
+    zoom = min(math.log2((850 * 360) / (lon_diff * 256)),
+               math.log2((600 * 180) / (lat_diff * 256))) - (0.8 if is_selected else 1.5)
+    return points, float(lat.mean()), float(lon.mean()), max(1, min(15, zoom))
+
+
+def apply_fixed_upload_map_style(fig, points, style):
+    """Separate fixed-color uploads from the linked map's continuous trace."""
+    if (style.get('match_reference', False) or style.get('color_mode') != 'Fixed marker color'
+            or points.empty or 'Dataset' not in points or not fig.data):
+        return fig
+    uploaded = points['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL).to_numpy()
+    if not uploaded.any():
+        return fig
+    trace = fig.data[0]
+    for name in ('lon', 'lat', 'customdata', 'text', 'hovertext', 'ids'):
+        values = getattr(trace, name, None)
+        if values is not None and not isinstance(values, str) and len(values) == len(points):
+            subset = np.asarray(values)[~uploaded]
+            if name == 'customdata':
+                subset = np.where(pd.isna(subset), None, subset)
+                trace.customdata = None
+            setattr(trace, name, subset.tolist())
+    values = trace.marker.color
+    if values is not None and not isinstance(values, str) and hasattr(values, '__len__') and len(values) == len(points):
+        trace.marker.color = np.asarray(values)[~uploaded].tolist()
+    if not (~uploaded).any():
+        fig.update_coloraxes(showscale=False)
+    upload = points.iloc[np.flatnonzero(uploaded)]
+    size = max(6.0, math.sqrt(float(style['size'])))
+    width = float(style['outline_width'])
+    if width > 0:
+        fig.add_trace(go.Scattermapbox(
+            lon=upload['Longitude_degE'], lat=upload['Latitude_degN'], mode='markers',
+            name='Uploaded data outline', legendgroup='uploaded_data', showlegend=False,
+            hoverinfo='skip', marker=dict(size=size + 2 * width, color=style['outline_color'], opacity=style['alpha']),
+        ))
+    fig.add_trace(go.Scattermapbox(
+        lon=upload['Longitude_degE'], lat=upload['Latitude_degN'], mode='markers',
+        name='Uploaded data', legendgroup='uploaded_data', showlegend=True,
+        text=envgeo_user_data.uploaded_map_hover_text(upload), hovertemplate='%{text}<extra></extra>',
+        marker=dict(size=size, color=style['color'], opacity=style['alpha']),
+    ))
+    fig.update_layout(showlegend=True, legend=dict(x=0.01, y=0.01, xanchor='left', yanchor='bottom',
+                      bgcolor='rgba(255,255,255,0.85)', groupclick='togglegroup'))
+    return fig
+
+
+def color_trace_positions(frame, base_curve, uploaded_curve, uploaded_positions):
+    if uploaded_curve is None:
+        return {base_curve: list(range(len(frame)))}
+    upload_set = set(uploaded_positions)
+    return {base_curve: [i for i in range(len(frame)) if i not in upload_set],
+            uploaded_curve: list(uploaded_positions)}
+
+
+def apply_missing_map_style(fig, points, color_col, style):
+    if points.empty or not fig.data:
+        return fig
+    uploaded = points['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL).fillna(False).to_numpy() if 'Dataset' in points else np.zeros(len(points), dtype=bool)
+    if envgeo_user_data.interactive_fixed_upload_color(style):
+        curves = {0: np.flatnonzero(~uploaded).tolist()}
+    else:
+        curves = {0: list(range(len(points)))}
+    curves = envgeo_user_data.split_missing_color_traces(fig, points, color_col, curves, style)
+    envgeo_user_data.split_interactive_map_sources(fig, points, curves)
+    return envgeo_user_data.standardize_sampling_map_legend(fig)
+
+
+def render_custom_selected_table(df, uploaded_df, key_prefix, is_selected=True):
+    """Keep original uploaded columns in the selected-data table and CSV."""
+    priority = [
+        'Dataset', 'reference', 'Cruise', 'Station', 'Date', 'Year', 'Month',
+        'Longitude_degE', 'Latitude_degN', 'Depth_m', 'Temperature_degC',
+        'Salinity', 'd18O', 'dD', 'd-excess',
+        envgeo_utils.QUALITY_FLAG_COLUMN, envgeo_utils.QUALITY_ORIGINAL_VALUE_COLUMN,
+    ]
+    columns = [column for column in priority if column in df.columns]
+    columns.extend(
+        column for column in uploaded_df.columns
+        if column in df.columns and column not in columns
+    )
+    selected = df.loc[:, columns].copy()
+    table_title = 'Box/Lasso-selected dataset (CSV)' if is_selected else 'Plot-eligible dataset (CSV)'
+    with st.expander(table_title, expanded=False):
+        display = selected.astype(str).replace(['<NA>', 'nan', 'NaT', 'None'], '')
+        st.dataframe(display, **envgeo_utils.stretch_width_kwargs(st.dataframe))
+        st.download_button(
+            'Download selected data (CSV)' if is_selected else 'Download plot-eligible data (CSV)',
+            selected.to_csv(index=False).encode('utf-8-sig'),
+            file_name=envgeo_utils.build_figure_filename(f'p03_{key_prefix}_selected', extension='csv'),
+            mime='text/csv', key=f'{key_prefix}_selected_csv',
+        )
+        envgeo_utils.render_quality_flag_criteria_note()
+
+
+def keep_unselected_points_visible(fig, reference_curve, uploaded_curve):
+    """Keep observations visible when Box or Lasso selection is active."""
+    for curve in (reference_curve, uploaded_curve):
+        if curve is not None:
+            fig.data[curve].update(
+                selected=dict(marker=dict(opacity=1.0)),
+                unselected=dict(marker=dict(opacity=0.3)),
+            )
+
+
+def apply_interactive_figure_controls(fig, height, marker_size, tick_font_size, label_font_size, scatter_curve=0):
+    """Style the main plot only, leaving map overlays and other traces alone."""
+    fig.update_layout(height=height)
+    if marker_size != 6:
+        fig.data[scatter_curve].update(marker_size=marker_size)
+    if tick_font_size != 12:
+        fig.update_xaxes(tickfont_size=tick_font_size)
+        fig.update_yaxes(tickfont_size=tick_font_size)
+    if label_font_size != 14:
+        fig.update_xaxes(title_font_size=label_font_size)
+        fig.update_yaxes(title_font_size=label_font_size)
+        fig.update_layout(coloraxis_colorbar_title_font_size=label_font_size)
+    if tick_font_size != 12 or label_font_size != 14:
+        # Plotly expands margins for larger ticks and keeps titles away from them.
+        fig.update_xaxes(automargin=True, title_standoff=25)
+        fig.update_yaxes(automargin=True, title_standoff=25)
+        fig.update_layout(margin=dict(
+            l=max(fig.layout.margin.l or 0, int(2.5 * tick_font_size + label_font_size + 30)),
+            b=max(fig.layout.margin.b or 0, int(1.5 * tick_font_size + 1.5 * label_font_size + 30)),
+            autoexpand=True,
+        ))
+    return fig
+
+
+def render_coordinate_selection(df, color_col, colorscale, uploaded_style, isotope_style, ref_data, figure_controls, has_uploaded_data=False):
+    """Plot selectable stations with the same bundled coastline used by 3D/4D."""
+    required = list(dict.fromkeys(["Longitude_degE", "Latitude_degN"] + ([color_col] if color_col else [])))
+    axes = ['Longitude_degE', 'Latitude_degN']
+    upload_required = axes if envgeo_user_data.interactive_fixed_upload_color(uploaded_style) or uploaded_style.get('show_uploaded_missing_color', False) else required
+    ref_required = axes if uploaded_style.get('show_reference_missing_color', False) else required
+    valid = envgeo_user_data.interactive_color_validity(df, axes, color_col, uploaded_style)
+    valid &= pd.to_numeric(df['Latitude_degN'], errors='coerce').between(-90, 90)
+    show_plot_count(df, valid, locations=True)
+    points = df.loc[valid].copy().reset_index(drop=True)
+    if points.empty:
+        st.warning("No rows have valid coordinates and the selected color value.")
+        show_filtered_plot_tables(df, required, "interactive_2d_locations", locations=True, uploaded_required=upload_required, reference_required=ref_required)
+        return
+    for col in required:
+        points[col] = pd.to_numeric(points[col], errors="coerce")
+    # Place the longitude seam in the largest gap, so dateline neighbours remain close.
+    lon = np.mod(points["Longitude_degE"].to_numpy(dtype=float), 360)
+    ordered = np.sort(lon)
+    gaps = np.diff(np.r_[ordered, ordered[0] + 360])
+    start = ordered[(int(np.argmax(gaps)) + 1) % len(ordered)]
+    wrapped = (lon - start) % 360 + start
+    center = float((wrapped.min() + wrapped.max()) / 2)
+    center = (center + 180) % 360 - 180
+    wrap = lambda a: (np.asarray(a, dtype=float) - center + 180) % 360 + center - 180
+    points["_map_longitude"] = wrap(points["Longitude_degE"])
+    kwargs = {"x": "_map_longitude", "y": "Latitude_degN", "labels": {"_map_longitude": "Longitude (wrapped)"}, "hover_data": [c for c in ("Station", "Longitude_degE", "Latitude_degN", "Depth_m", "Salinity", "d18O", "Dataset") if c in points.columns]}
+    if color_col:
+        kwargs.update(color=color_col, color_continuous_scale=colorscale)
+    else:
+        kwargs.update(color_discrete_sequence=["#2563eb"])
+    fig = px.scatter(points, **kwargs)
+    apply_interactive_figure_controls(fig, **figure_controls)
+    uploaded_curve, uploaded_positions = envgeo_user_data.add_interactive_uploaded_overlay(fig, points, uploaded_style)
+    curve_positions = envgeo_user_data.split_missing_color_traces(fig, points, color_col, color_trace_positions(points, 0, uploaded_curve, uploaded_positions), uploaded_style)
+    fig = envgeo_user_data.standardize_reference_missing_map_markers(fig)
+    keep_unselected_points_visible(fig, 0, uploaded_curve)
+    coast_lon, coast_lat = envgeo_utils.load_coastline_data(ref_data)
+    if coast_lon:
+        cx, cy = wrap(coast_lon), np.asarray(coast_lat, dtype=float)
+        # Insert gaps at the map seam; preserve source gaps between coastlines.
+        ox, oy = [], []
+        previous = None
+        for x, y in zip(cx, cy):
+            if not np.isfinite(x) or not np.isfinite(y):
+                ox.append(None); oy.append(None); previous = None
+                continue
+            if previous is not None and abs(x - previous) > 180:
+                ox.append(None); oy.append(None)
+            ox.append(float(x)); oy.append(float(y)); previous = x
+        fig.add_trace(go.Scattergl(x=ox, y=oy, mode="lines", line={"color": "#777", "width": 0.7}, name="Coastline", hoverinfo="skip", showlegend=False))
+    xs, ys = points["_map_longitude"], points["Latitude_degN"]
+    dx, dy = max(float(xs.max()-xs.min()), 1.0), max(float(ys.max()-ys.min()), 1.0)
+    pad_x, pad_y = dx * 0.12, dy * 0.12
+    cosine = max(abs(math.cos(math.radians(float(ys.mean())))), 0.1)
+    x_range = [float(xs.min())-pad_x, float(xs.max())+pad_x]
+    y_range = [max(-90,float(ys.min())-pad_y), min(90,float(ys.max())+pad_y)]
+    if dx > 120:
+        # Start wide geographic views closer in; users can zoom out or pan.
+        x_mid, y_mid = sum(x_range) / 2, sum(y_range) / 2
+        x_range = [x_mid + (v - x_mid) * 0.8 for v in x_range]
+        y_range = [y_mid + (v - y_mid) * 0.8 for v in y_range]
+    fig.update_layout(margin=dict(l=65, r=30, t=60, b=130), legend=dict(orientation="h", x=0, y=1.02, yanchor="bottom"), xaxis=dict(title="Longitude (degrees)", range=x_range, constrain="range"), yaxis=dict(title="Latitude (degrees)", range=y_range, scaleanchor="x", scaleratio=1/cosine, constrain="range"), dragmode="select")
+    fig.update_xaxes(showline=True, mirror=True, linecolor="grey", linewidth=1)
+    fig.update_yaxes(showgrid=False, zeroline=False, showline=True, mirror=True, linecolor="grey", linewidth=1)
+    apply_interactive_figure_controls(fig, **figure_controls)
+    # A 700 px figure with these margins gives a 605 × 605 px plotting frame.
+    fig.update_layout(width=700, height=795)
+    if color_col:
+        fig.update_layout(coloraxis_colorbar=dict(
+            title=dict(text=plot_label(color_col), side="top"), orientation="h",
+            x=0.5, xanchor="center", y=-0.12, yanchor="top", len=0.7, thickness=15,
+        ))
+    envgeo_utils.apply_plotly_isotope_labels(fig, isotope_style)
+    st.caption("Longitude is wrapped around the selected locations; map proportions are approximate and vary with latitude.")
+    show_selection_tip(has_uploaded_data, locations=True)
+    with envgeo_utils.bounded_container(850):
+        selection = st.plotly_chart(
+            fig, key="coordinate_map_event", on_select="rerun",
+            selection_mode=("box", "lasso"), config={"scrollZoom": False, "displayModeBar": True},
+            **({'width': 'content'} if 'width' in envgeo_utils.stretch_width_kwargs(st.plotly_chart)
+               else {'use_container_width': False}),
+        )
+    events = [
+        {"curveNumber": point.get("curve_number", point.get("curveNumber", 0)),
+         "pointIndex": point.get("point_index", point.get("pointIndex"))}
+        for point in selection.selection.points
+    ]
+    indices = selected_point_indices(events, len(points), curve_positions=curve_positions)
+    if indices:
+        selected = points.iloc[indices].drop(columns=["_map_longitude"])
+    show_selection_count(len(indices))
+    envgeo_utils.download_map_html_with_help("Download map as HTML", envgeo_utils.figure_to_self_contained_html(fig), envgeo_utils.build_figure_filename("p03_locations", extension="html"), key="coordinate_map_html", help_text=envgeo_utils.COASTLINE_HTML_HELP)
+    show_filtered_plot_tables(df, required, "interactive_2d_locations", locations=True, uploaded_required=upload_required, reference_required=ref_required)
+    show_selection_csv_heading(bool(indices), locations=True)
+    if indices:
+        display = selected.astype(str).replace(["<NA>", "nan", "NaT", "None"], "")
+        st.dataframe(display, **envgeo_utils.stretch_width_kwargs(st.dataframe))
+        st.download_button("Download selected locations (CSV)", selected.to_csv(index=False).encode("utf-8-sig"), envgeo_utils.build_figure_filename("p03_selected_locations", extension="csv"), "text/csv", key="coordinate_map_csv")
+
 
 def main():
     # -------------------------------------------------------------------------
     # Page introduction / ページの概要
     # -------------------------------------------------------------------------
-    st.header(f'Interactive 2Dplus Visualizer ({version})')
+    envgeo_utils.page_heading('Interactive 2Dplus Visualizer', version)
+    # Keep the isotope notation independent of the plotted values.
+    # 同位体表記のみを変更し、描画データの数値は変えない。
     st.caption(
         "Use this Plotly page for interactive data exploration. "
         "For publication- or presentation-ready static figures, use the corresponding individual pages."
@@ -288,6 +642,23 @@ def main():
     
     # Apply the shared controls and receive the filtered data and selections.
     # 共通コントロールを適用し、絞り込み後のデータと選択値を受け取る。
+    embedded = st.session_state.get(envgeo_utils.INTEGRATED_EMBEDDED_PAGE_KEY) == '03_[Interactive]_2Dplus_Visualizer.py'
+    uploaded_df = (envgeo_utils.get_uploaded_data() if embedded else
+                   envgeo_user_data.render_upload_panel('interactive_2d', 'Uploaded data can be explored in the interactive 2D views.'))
+    uploaded_df = envgeo_user_data.render_column_controls(uploaded_df, {}, 'interactive_2d', optional_roles={
+        'Longitude column (optional)': 'Longitude_degE',
+        'Latitude column (optional)': 'Latitude_degN',
+        'Depth column (optional)': 'Depth_m',
+        'Salinity column (optional)': 'Salinity',
+        'Temperature column (optional)': 'Temperature_degC',
+        'δ¹⁸O column (optional)': 'd18O',
+        'δD column (optional)': 'dD',
+    })
+    uploaded_style = envgeo_user_data.render_marker_style_controls(
+        uploaded_df, 'interactive_2d', marker_size_default=50,
+        marker_size_min=1, marker_size_step=1,
+        enable_reference_match=True, outline_width_default=1.0,
+    )
     (df1,
      sld_year_min, sld_year_max,
      selected_months,
@@ -298,7 +669,12 @@ def main():
      sld_d18O_min, sld_d18O_max,
      sld_temp_min, sld_temp_max,
      selected_cruise,
-     submitted) = envgeo_utils.sidebar_filter_and_display(df1, ref_data, data_source_ENVGEO, data_source_AROUND_JAPAN)
+     submitted) = envgeo_utils.sidebar_filter_and_display(
+         envgeo_utils.combine_reference_and_uploaded_for_filtering(df1, uploaded_df),
+         ref_data, data_source_ENVGEO, data_source_AROUND_JAPAN,
+         uploaded_df=uploaded_df, uploaded_filter_key='interactive_2d',
+         uploaded_dataset_label=envgeo_utils.UPLOADED_DATA_LABEL,
+         allow_upload_geographic_bypass=True)
 
     # -------------------------------------------------------------------------
     # Plotly coordinate aliases / Plotly用の位置列alias
@@ -314,15 +690,196 @@ def main():
     fig_type_d18Osal = "d18O-Salinity relationship"
     fig_type_dD_d18O = "dD-δ18O relationship"
     fig_type_TS = "Temperature–Salinity (T–S) diagram"
-    fig_type_custom_xy = "Custom 2D/2.5D plot beta"
+    fig_type_custom_xy = "Custom 2D/2.5D plot"
+    fig_type_geo = "Extract sampling data from map"
 
-    plot_figure = st.radio(
-        "Plot type",
-        (fig_type_d18Osal, fig_type_dD_d18O, fig_type_TS, fig_type_custom_xy),
-        horizontal=True,
-        help="Choose the interactive Plotly view to display.",
+    st.markdown(
+        """<style>
+        .st-key-interactive_2d_plot_type [data-testid="stWidgetLabel"] p {
+            font-weight: 700;
+            font-size: 1.1rem;
+        }
+        button[data-testid="stPopoverButton"]:has(.stMarkdownColoredBackground) {
+            background-color: #e5f1ff; border: 2px solid #2463a8;
+        }
+        button[data-testid="stPopoverButton"] .stMarkdownColoredBackground {
+            background-color: transparent !important;
+        }
+        button[data-testid="stPopoverButton"]:has(.stMarkdownColoredBackground) strong {
+            color: #16477d; font-size: 1.2rem;
+        }
+        .st-key-interactive_2d_figure_controls [data-testid="stMarkdownContainer"] strong {
+            font-weight: 700;
+        }
+        </style>""", unsafe_allow_html=True,
     )
+    with st.container(key="interactive_2d_plot_type"):
+        plot_figure = st.radio(
+            "Plot type",
+            (fig_type_d18Osal, fig_type_dD_d18O, fig_type_TS, fig_type_custom_xy, fig_type_geo),
+            horizontal=True,
+            help="Choose the interactive Plotly view to display.",
+        )
+
+    st.divider()
+    st.subheader({
+        fig_type_d18Osal: "Salinity-δ18O Relationship",
+        fig_type_dD_d18O: "δD-δ18O Relationship",
+        fig_type_TS: "Temperature-Salinity Diagram",
+        fig_type_custom_xy: "Custom 2D/2.5D Plot",
+        fig_type_geo: "Extract sampling data from map",
+    }[plot_figure])
+    if plot_figure == fig_type_geo:
+        st.caption(
+            "Use Box Select or Lasso Select to choose locations. Download the selected rows as CSV "
+            "and upload them on another page to plot or compare them.",
+            help=(
+                "The CSV contains only the selected rows. If rows selected from the bundled data are "
+                "uploaded while the same bundled data are also displayed, the same observations may "
+                "appear twice. Adjust the dataset selection or filters to avoid duplicates."
+            ),
+        )
     
+
+    # Keep figure settings close to the interactive plot.
+    if plot_figure == fig_type_custom_xy:
+        numeric_options = available_numeric_plot_columns(df1, uploaded_df)
+        if len(numeric_options) < 2:
+            st.warning("At least two numeric parameters are required for a custom 2D plot.")
+            return
+    with st.popover(":blue-background[**Figure controls (click to open)**]", **envgeo_utils.stretch_width_kwargs(st.popover)):
+        with st.container(height=260, border=False, key="interactive_2d_figure_controls"):
+            st.caption(":blue[**Changes in this section are applied automatically. Scroll to see all settings.**]")
+            if plot_figure == fig_type_custom_xy:
+                st.markdown("**Axes**")
+                custom_cols = st.columns(2)
+                with custom_cols[0]:
+                    custom_x = st.selectbox("X axis", numeric_options, index=numeric_options.index("d18O") if "d18O" in numeric_options else 0, key="3d_custom_xy_x")
+                with custom_cols[1]:
+                    y_default = "dD" if "dD" in numeric_options else numeric_options[min(1, len(numeric_options)-1)]
+                    custom_y = st.selectbox("Y axis", numeric_options, index=numeric_options.index(y_default), key="3d_custom_xy_y")
+            st.markdown("**Colors**")
+            if plot_figure in (fig_type_custom_xy, fig_type_geo):
+                key_prefix = f"fig_custom_xy_{custom_x}_{custom_y}" if plot_figure == fig_type_custom_xy else "fig_locations"
+                available_colors = available_color_filtered_options(df1)
+                if plot_figure == fig_type_geo:
+                    for label, column in (("Year", "Year"), ("Month", "Month")):
+                        if column in df1.columns and pd.to_numeric(df1[column], errors="coerce").notna().any():
+                            available_colors[label] = column
+                # Custom scatter and location views both accept finite numeric
+                # upload columns, including numeric-looking strings.
+                for column in available_numeric_plot_columns(df1, uploaded_df):
+                    if (column in uploaded_df.columns and column not in available_colors.values()
+                            and not str(column).startswith("_")):
+                        available_colors[str(column)] = column
+                color_options = ["Single color"] + list(available_colors)
+                default_color = "Water Depth" if "Water Depth" in available_colors else next(iter(available_colors), "Single color")
+                a, b = st.columns(2)
+                with a:
+                    color_choice = st.selectbox(
+                        "Color parameter", color_options, index=color_options.index(default_color),
+                        key=f"{key_prefix}_color_mode",
+                        help="Choose the variable used to color the plotted points, or Single color for a uniform color.",
+                    )
+                color_col = available_colors.get(color_choice)
+                selected_label = color_choice
+                if (plot_figure == fig_type_custom_xy and color_col in uploaded_df.columns
+                        and color_col not in COLOR_FILTERED_OPTIONS.values()):
+                    st.caption("Points without color values are shown in gray when enabled. Axes still require valid values.")
+                colorscale = None
+                with b:
+                    if color_col is None:
+                        st.caption("Colormap is used when a color parameter is selected.")
+                    else:
+                        options = envgeo_utils.get_plotly_colormap_options(color_col)
+                        labels = list(options)
+                        default = labels.index("EnvGeo variable default") if "EnvGeo variable default" in labels else 0
+                        palette = st.selectbox(
+                            "Colormap", labels, index=default, key=f"{key_prefix}_colormap",
+                            help="Choose the color palette used for the plotted points. cmocean palettes are designed for oceanographic data.",
+                        )
+                        reverse_colormap = st.checkbox("Reverse colormap", value=False, key=f"{key_prefix}_reverse_colormap")
+                        colorscale = envgeo_utils.get_plotly_colormap(color_col, palette, reverse=reverse_colormap)
+            else:
+                prefixes = {fig_type_TS: "fig_TS_zoom", fig_type_d18Osal: "fig_d18O_zoom", fig_type_dD_d18O: "fig_dD_d18O"}
+                selected_label, color_col, colorscale = render_color_controls(df1, prefixes[plot_figure], uploaded_df)
+                if plot_figure == fig_type_TS:
+                    sel_col, target_item, c_scale_final = selected_label, color_col, colorscale
+                elif plot_figure == fig_type_d18Osal:
+                    sel_col_d18o, target_item, c_scale_final = selected_label, color_col, colorscale
+            uploaded_style['show_reference_missing_color'] = False
+            uploaded_style['show_uploaded_missing_color'] = False
+            if color_col is not None:
+                missing_cols = st.columns(2)
+                with missing_cols[0]:
+                    uploaded_style['show_reference_missing_color'] = st.checkbox('Show reference points without color values', value=True, key=f'2d_missing_ref::{plot_figure}')
+                with missing_cols[1]:
+                    uploaded_style['show_uploaded_missing_color'] = st.checkbox('Show uploaded points without color values', value=True, key=f'2d_missing_upload::{plot_figure}', help='Fixed-color uploaded points are shown regardless of this option.')
+            st.markdown("**Markers**")
+            figure_marker_size = st.number_input(
+                "Scatter marker size (px)", min_value=1, max_value=50, value=6, step=1,
+                key=f"interactive_2d_marker_size::{plot_figure}",
+                help="Adjust reference points. Uploaded points use the sidebar marker size unless they match the reference appearance.",
+            )
+            st.markdown("**Figure size and fonts**")
+            size_cols = st.columns(2)
+            with size_cols[0]:
+                if plot_figure == fig_type_geo:
+                    figure_height = 600
+                    figure_tick_font = st.number_input(
+                        "Tick font size (px)", min_value=6, max_value=40, value=12, step=1,
+                        key=f"interactive_2d_tick_font::{plot_figure}",
+                        help="Adjust the main plot axis tick labels.",
+                    )
+                else:
+                    figure_height = st.number_input(
+                        "Figure height (px)", min_value=300, max_value=1600, value=600, step=50,
+                        key=f"interactive_2d_height::{plot_figure}",
+                        help="Adjust the main plot height. Its width follows the available screen width.",
+                    )
+            with size_cols[1]:
+                if plot_figure == fig_type_geo:
+                    figure_label_font = st.number_input(
+                        "Label font size (px)", min_value=6, max_value=40, value=14, step=1,
+                        key=f"interactive_2d_label_font::{plot_figure}",
+                        help="Adjust the main plot axis and colorbar labels.",
+                    )
+                else:
+                    figure_tick_font = st.number_input(
+                        "Tick font size (px)", min_value=6, max_value=40, value=12, step=1,
+                        key=f"interactive_2d_tick_font::{plot_figure}",
+                        help="Adjust the main plot axis tick labels.",
+                    )
+            if plot_figure != fig_type_geo:
+                figure_label_font = st.number_input(
+                    "Label font size (px)", min_value=6, max_value=40, value=14, step=1,
+                    key=f"interactive_2d_label_font::{plot_figure}",
+                    help="Adjust the main plot axis and colorbar labels.",
+                )
+            if plot_figure == fig_type_TS:
+                st.markdown("**Density contours**")
+                show_ts_density_contours = st.checkbox("Show density contours", value=True, help="Show approximate σ0 reference contours.", key="p03_ts_show_density_contours")
+                ts_contour_interval = st.session_state.get("p03_ts_interval_saved", 1.0)
+                if show_ts_density_contours:
+                    intervals = [0.2, 0.5, 1.0]
+                    def save_ts_interval():
+                        st.session_state.p03_ts_interval_saved = st.session_state.p03_ts_contour_interval
+                    ts_contour_interval = st.selectbox(
+                        "Density contour interval (approx. σ0)", options=intervals,
+                        index=intervals.index(ts_contour_interval), format_func=lambda v: f"{v} kg m⁻³",
+                        help="Spacing between approximate σ0 reference contour lines; these are visual guides, not pointwise sample density.",
+                        key="p03_ts_contour_interval", on_change=save_ts_interval,
+                    )
+            elif plot_figure != fig_type_geo:
+                st.markdown("**Regression**")
+                reg_key = "fig_d18O_zoom_regression_line" if plot_figure == fig_type_d18Osal else (f"fig_custom_xy_{custom_x}_{custom_y}_regression_line" if plot_figure == fig_type_custom_xy else "fig_dD_d18O_regression_line")
+                show_regression = st.checkbox("Regression line", value=False, key=reg_key, help=getattr(envgeo_utils, "REGRESSION_HELP_TEXT", "Add a simple least-squares regression line for quick visual reference."))
+                show_regression_d18o = show_regression
+            st.markdown("**Labels**")
+            isotope_style = st.selectbox("Isotope label style", envgeo_utils.ISOTOPE_LABEL_STYLES, key="interactive_2d_isotope_label_style")
+
+    figure_controls = dict(height=figure_height, marker_size=figure_marker_size,
+                           tick_font_size=figure_tick_font, label_font_size=figure_label_font)
 
     # -------------------------------------------------------------------------
     # Cache control / キャッシュ制御
@@ -390,8 +947,6 @@ def main():
     # -------------------------------------------------------------------------
     # Linked scatter-and-map helper / 連動散布図・地図の補助関数
     # -------------------------------------------------------------------------
-    st.divider()
-
     def render_linked_xy_plot(
         x_col,
         y_col,
@@ -408,77 +963,8 @@ def main():
             st.warning("Please choose different X and Y parameters.")
             return
 
-        # ---------------------------------------------------------------------
-        # Plot controls / 描画コントロール
-        # ---------------------------------------------------------------------
-        color_col = None
-        colorscale = None
-        selected_label = "Single color"
-        if allow_single_color:
-            available_colors = available_color_filtered_options(df1)
-            color_options = ["Single color"] + list(available_colors.keys())
-            default_color_choice = (
-                "Water Depth"
-                if "Water Depth" in available_colors
-                else next(iter(available_colors), "Single color")
-            )
-            color_control_col, colormap_control_col = st.columns([1, 1])
-            with color_control_col:
-                color_choice = st.selectbox(
-                    "Color parameter",
-                    color_options,
-                    index=color_options.index(default_color_choice),
-                    key=f"{key_prefix}_color_mode",
-                    help=(
-                        "Use a fixed marker color for a simple 2D plot, or choose "
-                        "a numeric parameter for a 2.5D colorbar."
-                    ),
-                )
-            if color_choice != "Single color":
-                color_col = available_colors[color_choice]
-                selected_label = color_choice
-                colormap_options = envgeo_utils.get_plotly_colormap_options(color_col)
-                colormap_labels = list(colormap_options.keys())
-                default_index = (
-                    colormap_labels.index("EnvGeo variable default")
-                    if "EnvGeo variable default" in colormap_labels
-                    else 0
-                )
-                with colormap_control_col:
-                    selected_colormap_label = st.selectbox(
-                        "Colormap",
-                        colormap_labels,
-                        index=default_index,
-                        key=f"{key_prefix}_colormap",
-                        help=(
-                            "Choose the color palette used for the filtered plot "
-                            "and matching map."
-                        ),
-                    )
-                colorscale = envgeo_utils.get_plotly_colormap(color_col, selected_colormap_label)
-            else:
-                with colormap_control_col:
-                    st.caption("Colormap is used when a color parameter is selected.")
-        else:
-            selected_label, color_col, colorscale = render_color_controls(df1, key_prefix)
-
         regression_stats_text = ""
-        if allow_regression:
-            regression_control_col, regression_stats_col = st.columns([0.9, 2.1])
-            with regression_control_col:
-                show_regression = st.checkbox(
-                    "Regression line",
-                    value=False,
-                    key=f"{key_prefix}_regression_line",
-                    help=getattr(
-                        envgeo_utils,
-                        "REGRESSION_HELP_TEXT",
-                        "Add a simple least-squares regression line for quick visual reference.",
-                    ),
-                )
-        else:
-            show_regression = False
-            regression_stats_col = None
+        regression_stats_col = st.empty()
 
         # ---------------------------------------------------------------------
         # Plot-data preparation / 描画データの準備
@@ -486,22 +972,24 @@ def main():
         required_columns = [x_col, y_col]
         if color_col is not None:
             required_columns.append(color_col)
-        df_plot = df1.dropna(subset=required_columns).reset_index(drop=True)
-        excluded_count = len(df1) - len(df_plot)
-        if excluded_count > 0:
-            st.caption(
-                f":red[{excluded_count:,} rows excluded because selected X, Y, "
-                "or color values were missing.]"
-            )
+        upload_required = [x_col, y_col] if envgeo_user_data.interactive_fixed_upload_color(uploaded_style) or uploaded_style.get('show_uploaded_missing_color', False) else required_columns
+        ref_required = [x_col, y_col] if uploaded_style.get('show_reference_missing_color', False) else required_columns
+        valid = envgeo_user_data.interactive_color_validity(df1, [x_col, y_col], color_col, uploaded_style)
+        show_plot_count(df1, valid)
+        df_plot = df1.loc[valid].reset_index(drop=True)
         if df_plot.empty:
             st.warning("No valid rows remain for the selected plot settings.")
+            show_filtered_plot_tables(df1, required_columns, f'interactive_2d_{key_prefix}', uploaded_required=upload_required, reference_required=ref_required)
             return
 
         # ---------------------------------------------------------------------
         # Scatter plot / 散布図
         # ---------------------------------------------------------------------
+        plot_data = df_plot.copy()
+        for column in dict.fromkeys(required_columns):
+            plot_data[column] = pd.to_numeric(plot_data[column], errors="coerce")
         scatter_kwargs = {
-            "data_frame": df_plot,
+            "data_frame": plot_data,
             "x": x_col,
             "y": y_col,
             "hover_data": {
@@ -521,6 +1009,7 @@ def main():
                     "Cruise",
                     "Station",
                     "reference",
+                    "Dataset",
                 ]
                 if column in df_plot.columns
             },
@@ -540,7 +1029,7 @@ def main():
             fig_xy,
             plot_label(x_col),
             plot_label(y_col),
-            selected_label,
+            plot_label(color_col) if color_col is not None else selected_label,
         )
         fig_xy.update_layout(
             hovermode="closest",
@@ -567,50 +1056,56 @@ def main():
             ),
         )
 
+        apply_interactive_figure_controls(fig_xy, **figure_controls)
+        envgeo_utils.apply_plotly_isotope_labels(fig_xy, isotope_style)
+        uploaded_curve, uploaded_positions = envgeo_user_data.add_interactive_uploaded_overlay(fig_xy, df_plot, uploaded_style)
+        curve_positions = envgeo_user_data.split_missing_color_traces(fig_xy, df_plot, color_col, color_trace_positions(df_plot, 0, uploaded_curve, uploaded_positions), uploaded_style)
+        keep_unselected_points_visible(fig_xy, 0, uploaded_curve)
+        show_selection_tip(not uploaded_df.empty)
         with envgeo_utils.bounded_container(850):
-            selected_points = plotly_events(
+            selection = st.plotly_chart(
                 fig_xy,
-                select_event=True,
-                key=f"{key_prefix}_event",
-                override_height=600,
-                override_width="100%",
+                key=f"{key_prefix}_native_selection",
+                on_select="rerun",
+                selection_mode=("box", "lasso"),
+                config={"scrollZoom": False, "displayModeBar": True},
+                **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
             )
+        selected_points = [
+            {"curveNumber": point.get("curve_number", point.get("curveNumber", 0)),
+             "pointIndex": point.get("point_index", point.get("pointIndex"))}
+            for point in selection.selection.points
+        ]
         st.download_button(
-            "Download interactive HTML",
+            "Download plot as HTML",
             envgeo_utils.figure_to_self_contained_html(fig_xy),
             envgeo_utils.build_figure_filename(f"p03_{key_prefix}_xy", extension="html"),
             "text/html",
             key=f"{key_prefix}_xy_html_dl",
         )
-        show_selection_tip()
 
         # ---------------------------------------------------------------------
         # Linked map / 連動地図
         # ---------------------------------------------------------------------
         selected_indices_key = f"{key_prefix}_selected_indices"
-        selected_indices = selected_point_indices(selected_points, len(df_plot))
+        selected_indices = selected_point_indices(selected_points, len(df_plot), curve_positions=curve_positions)
         if selected_indices:
             st.session_state[selected_indices_key] = selected_indices
-            st.write(f"**Selected points: {len(selected_indices)}**")
         else:
             st.session_state[selected_indices_key] = []
 
         is_selected = len(st.session_state[selected_indices_key]) > 0
+        show_selection_count(len(selected_indices))
         df_map = df_plot.iloc[st.session_state[selected_indices_key]] if is_selected else df_plot
 
-        lat_min, lat_max = df_map["Latitude_degN"].min(), df_map["Latitude_degN"].max()
-        lon_min, lon_max = df_map["Longitude_degE"].min(), df_map["Longitude_degE"].max()
-        center_lat = df_map["Latitude_degN"].mean()
-        center_lon = df_map["Longitude_degE"].mean()
-        lat_diff = max(lat_max - lat_min, 0.1)
-        lon_diff = max(lon_max - lon_min, 0.1)
-        zoom_lon = math.log2((850 * 360) / (lon_diff * 256))
-        zoom_lat = math.log2((600 * 180) / (lat_diff * 256))
-        auto_zoom = min(zoom_lon, zoom_lat) - (0.8 if is_selected else 1.5)
-        auto_zoom = max(1, min(15, auto_zoom))
+        map_points, center_lat, center_lon, auto_zoom = linked_map_data(df_map, is_selected)
+        if color_col is not None:
+            # Retain original CSV values while ensuring numeric-looking upload
+            # columns use the same continuous scale on the linked map.
+            map_points[color_col] = pd.to_numeric(map_points[color_col], errors="coerce")
 
         map_kwargs = {
-            "data_frame": df_map,
+            "data_frame": map_points,
             "lat": "Latitude_degN",
             "lon": "Longitude_degE",
             "mapbox_style": "open-street-map",
@@ -636,6 +1131,8 @@ def main():
         else:
             map_kwargs.update(color_discrete_sequence=["#2563eb"])
         fig_map = px.scatter_mapbox(**map_kwargs)
+        fig_map = apply_fixed_upload_map_style(fig_map, map_points, uploaded_style)
+        fig_map = apply_missing_map_style(fig_map, map_points, color_col, uploaded_style)
         fig_map = unify_plot_layout(fig_map, "Lon", "Lat", selected_label)
         fig_map.update_layout(
             mapbox=dict(center=dict(lat=center_lat, lon=center_lon), zoom=auto_zoom),
@@ -643,7 +1140,7 @@ def main():
             autosize=True,
             height=500,
             coloraxis_colorbar=dict(
-                title=selected_label,
+                title=plot_label(color_col) if color_col is not None else selected_label,
                 x=0.98,
                 xanchor="right",
                 y=0.5,
@@ -653,6 +1150,7 @@ def main():
             ),
         )
 
+        show_linked_map_heading(is_selected, len(map_points), len(df_map))
         with st.popover(
             "Map controls", **envgeo_utils.stretch_width_kwargs(st.popover)
         ):
@@ -670,6 +1168,8 @@ def main():
             )
         st.caption(f"Map style: {map_mode}")
         fig_map = envgeo_utils.apply_map_style(fig_map, map_mode)
+        fig_map = envgeo_utils.standardize_map_colorbars(fig_map)
+        envgeo_utils.apply_plotly_isotope_labels(fig_map, isotope_style)
 
         st.plotly_chart(
             fig_map,
@@ -677,23 +1177,27 @@ def main():
             config={"scrollZoom": True, "displayModeBar": True},
             **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
         )
-        st.download_button(
-            "Download interactive HTML",
+        envgeo_utils.download_map_html_with_help(
+            "Download map as HTML",
             envgeo_utils.figure_to_self_contained_html(fig_map),
             envgeo_utils.build_figure_filename("p03_map", extension="html"),
-            "text/html",
             key=f"{key_prefix}_map_html_dl",
         )
 
-        envgeo_utils.display_isotope_table(df1)
-        envgeo_utils.display_isotope_table(df_map, title="Box/Lasso-selected dataset (CSV)")
+        show_filtered_plot_tables(df1, required_columns, f'interactive_2d_{key_prefix}', uploaded_required=upload_required, reference_required=ref_required)
+        show_selection_csv_heading(is_selected)
+        render_custom_selected_table(df_map, uploaded_df, key_prefix, is_selected)
     
     
     # =============================================================================
     # Temperature–Salinity layout / 水温–塩分レイアウト（T–S図）
     # =============================================================================
     
-    if plot_figure == fig_type_TS:
+    if plot_figure == fig_type_geo:
+        render_coordinate_selection(df1, color_col, colorscale, uploaded_style, isotope_style, ref_data, figure_controls, not uploaded_df.empty)
+
+    elif plot_figure == fig_type_TS:
+
     
 
         # ---------------------------------------------------------------------
@@ -702,44 +1206,24 @@ def main():
         if 'ts_selected_indices' not in st.session_state:
             st.session_state.ts_selected_indices = []
         
-        st.subheader('Temperature-Salinity Diagram')
-
-        sel_col, target_item, c_scale_final = render_color_controls(df1, "fig_TS_zoom")
-
-        # Density-contour controls / 密度等値線の操作
-        ts_contour_interval = st.selectbox(
-            "Density contour interval (approx. σ0)",
-            options=[0.2, 0.5, 1.0],
-            index=2,  # default 1.0 kg m⁻³
-            format_func=lambda v: f"{v} kg m⁻³",
-            help=(
-                "Spacing between approximate σ0 reference contour lines. "
-                "These are visual reference guides, not pointwise sample density."
-            ),
-            key="p03_ts_contour_interval",
-        )
-        show_ts_density_contours = st.checkbox(
-            "Show density contours",
-            value=True,
-            help=(
-                "Show or hide the approximate σ0 reference contours. "
-                "They are visual reference guides, not pointwise sample density."
-            ),
-            key="p03_ts_show_density_contours",
-        )
-
         # ---------------------------------------------------------------------
         # T–S scatter plot / T–S散布図
         # ---------------------------------------------------------------------
         # Keep rows that contain the selected color variable and both T–S axes.
         # 選択した色変数とT–S両軸を持つ行だけを描画対象にする。
-        df_plot_ts = df1.dropna(subset=[target_item, "Salinity", "Temperature_degC"]).reset_index(drop=True)
-    
-    
-        # Report rows excluded from this view / この表示から除外した行数を示す。
-        excluded_count = len(df1) - len(df_plot_ts)
-        if excluded_count > 0:
-            st.caption(f":red[{excluded_count:,} rows excluded because {sel_col}, temperature, or salinity was missing.]")
+        required_ts = [target_item, "Salinity", "Temperature_degC"]
+        upload_required_ts = ['Salinity', 'Temperature_degC'] if envgeo_user_data.interactive_fixed_upload_color(uploaded_style) or uploaded_style.get('show_uploaded_missing_color', False) else required_ts
+        ref_required_ts = ['Salinity', 'Temperature_degC'] if uploaded_style.get('show_reference_missing_color', False) else required_ts
+        valid_ts = envgeo_user_data.interactive_color_validity(df1, ['Salinity', 'Temperature_degC'], target_item, uploaded_style)
+        show_plot_count(df1, valid_ts)
+        df_plot_ts = df1.loc[valid_ts].copy().reset_index(drop=True)
+        df_plot_ts_original = df_plot_ts.copy()
+        if df_plot_ts.empty:
+            st.warning("No valid rows remain for the selected plot settings.")
+            show_filtered_plot_tables(df1, required_ts, 'interactive_2d_ts', uploaded_required=upload_required_ts, reference_required=ref_required_ts)
+            return
+        for column in dict.fromkeys(required_ts):
+            df_plot_ts[column] = pd.to_numeric(df_plot_ts[column], errors="coerce")
     
         fig_fixed_TS = px.scatter(
             df_plot_ts,
@@ -758,7 +1242,8 @@ def main():
                 "Cruise": True,
                 "Station": True,
                 "Depth_m": True,
-                "reference": True
+                "reference": True,
+                "Dataset": True
             }
         )
         
@@ -776,6 +1261,7 @@ def main():
             height=600, 
             margin=dict(l=60, r=90, t=50, b=70, autoexpand=False),
             coloraxis_colorbar=dict(
+                title=plot_label(target_item),
                 x=1.02, 
                 xanchor='left',
                 len=0.8,
@@ -865,14 +1351,25 @@ def main():
         # ---------------------------------------------------------------------
         # Interactive selection and linked map / 選択操作と連動地図
         # ---------------------------------------------------------------------
+        apply_interactive_figure_controls(fig_fixed_TS, **figure_controls, scatter_curve=_ts_scatter_curve)
+        uploaded_curve, uploaded_positions = envgeo_user_data.add_interactive_uploaded_overlay(fig_fixed_TS, df_plot_ts, uploaded_style, _ts_scatter_curve)
+        curve_positions = envgeo_user_data.split_missing_color_traces(fig_fixed_TS, df_plot_ts, target_item, color_trace_positions(df_plot_ts, _ts_scatter_curve, uploaded_curve, uploaded_positions), uploaded_style)
+        keep_unselected_points_visible(fig_fixed_TS, _ts_scatter_curve, uploaded_curve)
+        show_selection_tip(not uploaded_df.empty)
         with envgeo_utils.bounded_container(850):
-            selected_points = plotly_events(
+            selection = st.plotly_chart(
                 fig_fixed_TS,
-                select_event=True,
-                key="ts_zoom_event",
-                override_height=600,
-                override_width="100%",
+                key="ts_native_selection",
+                on_select="rerun",
+                selection_mode=("box", "lasso"),
+                config={"scrollZoom": False, "displayModeBar": True},
+                **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
             )
+        selected_points = [
+            {"curveNumber": point.get("curve_number", point.get("curveNumber", 0)),
+             "pointIndex": point.get("point_index", point.get("pointIndex"))}
+            for point in selection.selection.points
+        ]
         st.caption(
             "Density contour lines are approximate σ0 reference contours "
             "(Practical Salinity ≈ Absolute Salinity; "
@@ -880,64 +1377,45 @@ def main():
             "Not pointwise sample density. Visual reference only."
         )
         st.download_button(
-            "Download interactive HTML",
+            "Download plot as HTML",
             envgeo_utils.figure_to_self_contained_html(fig_fixed_TS),
             envgeo_utils.build_figure_filename("p03_TS", extension="html"),
             "text/html",
             key="p03_TS_html_dl",
         )
-        show_selection_tip()
 
         # Use the current scatter curve so Box/Lasso selection addresses the
         # scatter trace whether or not a contour was prepended.
         # 等値線の有無にかかわらず、Box/Lasso選択が散布図traceを参照するようにする。
         selected_indices = selected_point_indices(
-            selected_points, len(df_plot_ts), scatter_curve_number=_ts_scatter_curve
+            selected_points, len(df_plot_ts), scatter_curve_number=_ts_scatter_curve,
+            uploaded_curve_number=uploaded_curve, uploaded_positions=uploaded_positions, curve_positions=curve_positions
         )
         if selected_indices:
             st.session_state.ts_selected_indices = selected_indices
-            num_selected = len(selected_indices)
-            st.write(f"**Selected points: {num_selected}**")
         else:
             st.session_state.ts_selected_indices = []
 
         # Map data and view extent / 地図データと表示範囲
         is_selected = len(st.session_state.ts_selected_indices) > 0
+        show_selection_count(len(selected_indices))
     
         if is_selected:
             df_ts_map_display = df_plot_ts.iloc[st.session_state.ts_selected_indices]
         else:
             df_ts_map_display = df_plot_ts
-        lat_min, lat_max = df_ts_map_display["Latitude_degN"].min(), df_ts_map_display["Latitude_degN"].max()
-        lon_min, lon_max = df_ts_map_display["Longitude_degE"].min(), df_ts_map_display["Longitude_degE"].max()
-        
-        
-        lat_diff = lat_max - lat_min if lat_max != lat_min else 0.5
-        lon_diff = lon_max - lon_min if lon_max != lon_min else 0.5
-        
-        # Map center / 地図中心
-        center_lat = df_ts_map_display['Latitude_degN'].mean()
-        center_lon = df_ts_map_display['Longitude_degE'].mean()
-        
-        
-        # Calculate zoom from data extent / データ範囲からズームを計算する。
-        map_width_px = 850
-        map_height_px = 600
-        zoom_lon = math.log2((map_width_px * 360) / (lon_diff * 256))
-        zoom_lat = math.log2((map_height_px * 180) / (lat_diff * 256))
-        
-        # Leave a wider view before selection / 未選択時は少し広く表示する。
-        auto_zoom = min(zoom_lon, zoom_lat) - (0.8 if is_selected else 1.5)
-        auto_zoom = max(1, min(15, auto_zoom))
+        map_points, center_lat, center_lon, auto_zoom = linked_map_data(df_ts_map_display, is_selected)
     
         # Render the linked map / 連動地図を描画する。
         fig_ts_map = px.scatter_mapbox(
-            df_ts_map_display, 
+            map_points,
             lat="Latitude_degN", lon="Longitude_degE", 
             color=target_item, color_continuous_scale=c_scale_final,
             mapbox_style="open-street-map",
             hover_data=["d18O",'dD',"Salinity",'Temperature_degC','Year','Month','Day','Cruise','Station','Depth_m','reference'],
         )
+        fig_ts_map = apply_fixed_upload_map_style(fig_ts_map, map_points, uploaded_style)
+        fig_ts_map = apply_missing_map_style(fig_ts_map, map_points, target_item, uploaded_style)
         
         
     
@@ -953,7 +1431,7 @@ def main():
             autosize=True,
             height=500,
             coloraxis_colorbar=dict(
-                title=sel_col,
+                title=plot_label(target_item),
                 x=0.98,
                 xanchor="right",
                 y=0.5,
@@ -967,6 +1445,7 @@ def main():
         
         # Keep map controls compact so the map remains visible after Streamlit reruns.
         # Streamlitの再実行後も地図が見つけやすいよう、地図設定をポップオーバーに集約する。
+        show_linked_map_heading(is_selected, len(map_points), len(df_ts_map_display))
         with st.popover(
             "Map controls", **envgeo_utils.stretch_width_kwargs(st.popover)
         ):
@@ -987,6 +1466,8 @@ def main():
         
         # Apply the selected background style / 選択した背景スタイルを適用する。
         fig_ts_map = envgeo_utils.apply_map_style(fig_ts_map, map_mode_ts)
+        fig_ts_map = envgeo_utils.standardize_map_colorbars(fig_ts_map)
+        envgeo_utils.apply_plotly_isotope_labels(fig_ts_map, isotope_style)
         
 
         
@@ -998,17 +1479,18 @@ def main():
             config={'scrollZoom': True, 'displayModeBar': True},
             **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
         )
-        st.download_button(
-            "Download interactive HTML",
+        envgeo_utils.download_map_html_with_help(
+            "Download map as HTML",
             envgeo_utils.figure_to_self_contained_html(fig_ts_map),
             envgeo_utils.build_figure_filename("p03_TS_map", extension="html"),
-            "text/html",
             key="p03_TS_map_html_dl",
         )
 
         # Export tables / 表を出力する。
-        envgeo_utils.display_isotope_table(df1)
-        envgeo_utils.display_isotope_table(df_ts_map_display,  title="Box/Lasso-selected dataset (CSV)")
+        show_filtered_plot_tables(df1, required_ts, 'interactive_2d_ts', uploaded_required=upload_required_ts, reference_required=ref_required_ts)
+        show_selection_csv_heading(is_selected)
+        original_ts = df_plot_ts_original.iloc[st.session_state.ts_selected_indices] if is_selected else df_plot_ts_original
+        render_custom_selected_table(original_ts, uploaded_df, 'fig_ts_custom_color', is_selected)
         
     
 
@@ -1016,7 +1498,6 @@ def main():
     # δD–δ18O layout / δD–δ18Oレイアウト
     # =============================================================================
     elif plot_figure == fig_type_dD_d18O:
-        st.subheader("δD-δ18O Relationship")
         render_linked_xy_plot(
             "d18O",
             "dD",
@@ -1029,31 +1510,10 @@ def main():
     # Custom 2D/2.5D layout / カスタム2D/2.5Dレイアウト
     # =============================================================================
     elif plot_figure == fig_type_custom_xy:
-        st.subheader("Custom 2D/2.5D Plot beta")
-        numeric_options = available_numeric_plot_columns(df1)
-        if len(numeric_options) < 2:
-            st.warning("At least two numeric parameters are required for a custom 2D plot.")
-            return
-        custom_cols = st.columns(2)
-        with custom_cols[0]:
-            custom_x = st.selectbox(
-                "X axis",
-                numeric_options,
-                index=numeric_options.index("d18O") if "d18O" in numeric_options else 0,
-                key="3d_custom_xy_x",
-            )
-        with custom_cols[1]:
-            y_default = "dD" if "dD" in numeric_options else numeric_options[min(1, len(numeric_options) - 1)]
-            custom_y = st.selectbox(
-                "Y axis",
-                numeric_options,
-                index=numeric_options.index(y_default),
-                key="3d_custom_xy_y",
-            )
         render_linked_xy_plot(
             custom_x,
             custom_y,
-            "Custom 2D/2.5D Plot beta",
+            "Custom 2D/2.5D Plot",
             f"fig_custom_xy_{custom_x}_{custom_y}",
             allow_regression=True,
             allow_single_color=True,
@@ -1072,37 +1532,27 @@ def main():
         if 'd18o_selected_indices' not in st.session_state:
             st.session_state.d18o_selected_indices = []
     
-        st.subheader('Salinity-δ18O Relationship')
-    
-        sel_col_d18o, target_item, c_scale_final = render_color_controls(df1, "fig_d18O_zoom")
-        regression_control_col, regression_stats_col = st.columns([0.9, 2.1])
-        with regression_control_col:
-            show_regression_d18o = st.checkbox(
-                "Regression line",
-                value=False,
-                key="fig_d18O_zoom_regression_line",
-                help=getattr(
-                    envgeo_utils,
-                    "REGRESSION_HELP_TEXT",
-                    "Add a simple least-squares regression line for quick visual reference.",
-                ),
-            )
+        regression_stats_col = st.empty()
         regression_stats_text_d18o = ""
 
-        
-        
         # ---------------------------------------------------------------------
         # Salinity–δ18O scatter plot / 塩分–δ18O散布図
         # ---------------------------------------------------------------------
         # Keep rows that contain the selected color variable and both axes.
         # 選択した色変数と両軸を持つ行だけを描画対象にする。
-        df_plot_d18o = df1.dropna(subset=[target_item, "Salinity", "d18O"]).reset_index(drop=True)
-
-    
-        # Report rows excluded from this view / この表示から除外した行数を示す。
-        excluded_count2 = len(df1) - len(df_plot_d18o)
-        if excluded_count2 > 0:
-            st.caption(f":red[{excluded_count2:,} rows excluded because {sel_col_d18o}, salinity, or d18O was missing.]")
+        required_d18o = [target_item, "Salinity", "d18O"]
+        upload_required_d18o = ['Salinity', 'd18O'] if envgeo_user_data.interactive_fixed_upload_color(uploaded_style) or uploaded_style.get('show_uploaded_missing_color', False) else required_d18o
+        ref_required_d18o = ['Salinity', 'd18O'] if uploaded_style.get('show_reference_missing_color', False) else required_d18o
+        valid_d18o = envgeo_user_data.interactive_color_validity(df1, ['Salinity', 'd18O'], target_item, uploaded_style)
+        show_plot_count(df1, valid_d18o)
+        df_plot_d18o = df1.loc[valid_d18o].copy().reset_index(drop=True)
+        df_plot_d18o_original = df_plot_d18o.copy()
+        if df_plot_d18o.empty:
+            st.warning("No valid rows remain for the selected plot settings.")
+            show_filtered_plot_tables(df1, required_d18o, 'interactive_2d_salinity_d18o', uploaded_required=upload_required_d18o, reference_required=ref_required_d18o)
+            return
+        for column in dict.fromkeys(required_d18o):
+            df_plot_d18o[column] = pd.to_numeric(df_plot_d18o[column], errors="coerce")
     
     
         fig_d18O = px.scatter(
@@ -1122,7 +1572,8 @@ def main():
                 "Cruise": True,
                 "Station": True,
                 "Depth_m": True,
-                "reference": True
+                "reference": True,
+                "Dataset": True
             }
         )
         if show_regression_d18o:
@@ -1136,7 +1587,7 @@ def main():
             if show_regression_d18o:
                 render_regression_stats(regression_stats_text_d18o)
         
-        fig_d18O = unify_plot_layout(fig_d18O, "Salinity", "δ18O (‰)", sel_col_d18o)
+        fig_d18O = unify_plot_layout(fig_d18O, "Salinity", plot_label("d18O"), plot_label(target_item))
         
     
         # Fix the interactive viewing area / 操作時の表示領域を固定する。
@@ -1159,63 +1610,58 @@ def main():
     
     
     
+        apply_interactive_figure_controls(fig_d18O, **figure_controls)
+        uploaded_curve, uploaded_positions = envgeo_user_data.add_interactive_uploaded_overlay(fig_d18O, df_plot_d18o, uploaded_style)
+        curve_positions = envgeo_user_data.split_missing_color_traces(fig_d18O, df_plot_d18o, target_item, color_trace_positions(df_plot_d18o, 0, uploaded_curve, uploaded_positions), uploaded_style)
+        keep_unselected_points_visible(fig_d18O, 0, uploaded_curve)
+        show_selection_tip(not uploaded_df.empty)
         with envgeo_utils.bounded_container(850):
-            selected_points_d18o = plotly_events(
+            selection_d18o = st.plotly_chart(
                 fig_d18O,
-                select_event=True,
-                key="d18o_zoom_event",
-                override_height=600,
-                override_width="100%",
+                key="d18o_native_selection",
+                on_select="rerun",
+                selection_mode=("box", "lasso"),
+                config={"scrollZoom": False, "displayModeBar": True},
+                **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
             )
+        selected_points_d18o = [
+            {"curveNumber": point.get("curve_number", point.get("curveNumber", 0)),
+             "pointIndex": point.get("point_index", point.get("pointIndex"))}
+            for point in selection_d18o.selection.points
+        ]
         st.download_button(
-            "Download interactive HTML",
+            "Download plot as HTML",
             envgeo_utils.figure_to_self_contained_html(fig_d18O),
             envgeo_utils.build_figure_filename("p03_d18O", extension="html"),
             "text/html",
             key="p03_d18O_html_dl",
         )
-        show_selection_tip()
     
             
         # Store the current Box/Lasso selection / 現在のBox/Lasso選択を保存する。
-        selected_indices_d18o = selected_point_indices(selected_points_d18o, len(df_plot_d18o))
+        selected_indices_d18o = selected_point_indices(selected_points_d18o, len(df_plot_d18o), curve_positions=curve_positions)
         if selected_indices_d18o:
             st.session_state.d18o_selected_indices = selected_indices_d18o
-            num_selected_d18o = len(selected_indices_d18o)
-            st.write(f"**Selected points: {num_selected_d18o}**")
         else:
             st.session_state.d18o_selected_indices = []
             
     
         # Map data and view extent / 地図データと表示範囲
         is_selected = len(st.session_state.d18o_selected_indices) > 0
+        show_selection_count(len(selected_indices_d18o))
         df_map_d18o = df_plot_d18o.iloc[st.session_state.d18o_selected_indices] if is_selected else df_plot_d18o
     
-        lat_min, lat_max = df_map_d18o["Latitude_degN"].min(), df_map_d18o["Latitude_degN"].max()
-        lon_min, lon_max = df_map_d18o["Longitude_degE"].min(), df_map_d18o["Longitude_degE"].max()
-        
-        
-        # Map center / 地図中心
-        center_lat = df_map_d18o['Latitude_degN'].mean()
-        center_lon = df_map_d18o['Longitude_degE'].mean()
-        
-        
-        lat_diff = max(lat_max - lat_min, 0.1)
-        lon_diff = max(lon_max - lon_min, 0.1)
-        
-        # Calculate zoom from data extent / データ範囲からズームを計算する。
-        zoom_lon = math.log2((850 * 360) / (lon_diff * 256))
-        zoom_lat = math.log2((600 * 180) / (lat_diff * 256))
-        auto_zoom = min(zoom_lon, zoom_lat) - (0.8 if is_selected else 1.5)
-        auto_zoom = max(1, min(15, auto_zoom))
+        map_points, center_lat, center_lon, auto_zoom = linked_map_data(df_map_d18o, is_selected)
     
         # Render the linked map / 連動地図を描画する。
         fig_map_d18o = px.scatter_mapbox(
-            df_map_d18o, lat="Latitude_degN", lon="Longitude_degE", 
+            map_points, lat="Latitude_degN", lon="Longitude_degE",
             color=target_item, color_continuous_scale=c_scale_final,
             mapbox_style="open-street-map",
             hover_data=["d18O",'dD',"Salinity",'Temperature_degC','Year','Month','Day','Cruise','Station','Depth_m','reference'],
         )
+        fig_map_d18o = apply_fixed_upload_map_style(fig_map_d18o, map_points, uploaded_style)
+        fig_map_d18o = apply_missing_map_style(fig_map_d18o, map_points, target_item, uploaded_style)
         fig_map_d18o = unify_plot_layout(fig_map_d18o, "Lon", "Lat", sel_col_d18o)
         fig_map_d18o.update_layout(
             mapbox=dict(center=dict(lat=center_lat, lon=center_lon), zoom=auto_zoom),
@@ -1223,7 +1669,7 @@ def main():
             autosize=True,
             height=500,
             coloraxis_colorbar=dict(
-                title=sel_col_d18o,
+                title=plot_label(target_item),
                 x=0.98,
                 xanchor="right",
                 y=0.5,
@@ -1237,6 +1683,7 @@ def main():
         
         # Keep map controls compact so the map remains visible after Streamlit reruns.
         # Streamlitの再実行後も地図が見つけやすいよう、地図設定をポップオーバーに集約する。
+        show_linked_map_heading(is_selected, len(map_points), len(df_map_d18o))
         with st.popover(
             "Map controls", **envgeo_utils.stretch_width_kwargs(st.popover)
         ):
@@ -1257,6 +1704,8 @@ def main():
         
         # Apply the selected background style / 選択した背景スタイルを適用する。
         fig_map_d18o = envgeo_utils.apply_map_style(fig_map_d18o, map_mode_d18o)
+        fig_map_d18o = envgeo_utils.standardize_map_colorbars(fig_map_d18o)
+        envgeo_utils.apply_plotly_isotope_labels(fig_map_d18o, isotope_style)
         
         
         
@@ -1268,17 +1717,18 @@ def main():
             config={'scrollZoom': True, 'displayModeBar': True},
             **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
         )
-        st.download_button(
-            "Download interactive HTML",
+        envgeo_utils.download_map_html_with_help(
+            "Download map as HTML",
             envgeo_utils.figure_to_self_contained_html(fig_map_d18o),
             envgeo_utils.build_figure_filename("p03_d18O_map", extension="html"),
-            "text/html",
             key="p03_d18O_map_html_dl",
         )
 
         # Export tables / 表を出力する。
-        envgeo_utils.display_isotope_table(df1)
-        envgeo_utils.display_isotope_table(df_map_d18o,  title="Box/Lasso-selected dataset (CSV)")
+        show_filtered_plot_tables(df1, required_d18o, 'interactive_2d_salinity_d18o', uploaded_required=upload_required_d18o, reference_required=ref_required_d18o)
+        show_selection_csv_heading(is_selected)
+        original_d18o = df_plot_d18o_original.iloc[st.session_state.d18o_selected_indices] if is_selected else df_plot_d18o_original
+        render_custom_selected_table(original_d18o, uploaded_df, 'fig_d18o_custom_color', is_selected)
     
 
     

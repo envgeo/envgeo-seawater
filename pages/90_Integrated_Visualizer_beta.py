@@ -31,7 +31,7 @@ import envgeo_utils
 # =============================================================================
 # Page configuration and embedded-workflow registry / ページ設定と埋込みワークフロー一覧
 # =============================================================================
-version = "1.3.5"
+version = "1.3.6.dev0"
 # Development-clone capability marker used by the focused regression test.
 # 開発Gitクローンで地図操作を有効化したことを示す、限定回帰テスト用の印。
 INTEGRATED_BETA_MAP_CONTROLS_ENABLED = True
@@ -47,17 +47,17 @@ FULL_PAGE_WORKFLOWS = {
     "Custom Parameter Plot": "35_Custom_Parameter_Plot.py",
     "Depth Profile": "37_Depth_Profile.py",
     "Correlation Overview": "80_Correlation_Overview.py",
-    "Vertical Section beta": "53_Vertical_Section_Visualizer.py",
+    "Vertical Section": "53_Vertical_Section_Visualizer.py",
 }
 
 # Pages that render their own upload panel, column mapping, marker style, and
 # frontmost overlay via envgeo_user_data / INTEGRATED_EMBEDDED_PAGE_KEY. Any
-# other page in FULL_PAGE_WORKFLOWS still uses the temporary
-# load_isotope_data() merge fallback below until its own overlay is added.
+# other page in FULL_PAGE_WORKFLOWS runs without an upload overlay.
 # 独自のアップロードパネル・列対応・マーカー設定・最前面オーバーレイを持つページ一覧。
-# ここに無いページは、そのページ固有の重ね描画ができるまで一時的な
-# load_isotope_data() 結合フォールバックを使う。
+# ここに無いページではアップロードデータを重ねない。
 NATIVE_UPLOAD_OVERLAY_PAGES = {
+    "03_[Interactive]_2Dplus_Visualizer.py",
+    "04_[Interactive]_3D_4D_Visualizer.py",
     "31_Salinity-d18O_Relationship.py",
     "32_Isotope_Hydrographic_Mapping.py",
     "34_T-S_diagram.py",
@@ -168,57 +168,9 @@ def _upload_template_csv():
 
 
 def render_upload_panel():
-    uploaded_df = envgeo_utils.get_uploaded_data()
-    with st.sidebar.expander("Uploaded data overlay", expanded=False):
-        st.caption(envgeo_utils.AUTO_APPLY_NOTE)
-        # Browser uploads are not saved to local or server storage; use the
-        # shared note so this page matches the individual upload panels.
-        st.caption(envgeo_user_data.BROWSER_UPLOAD_NOTE)
-        st.download_button(
-            "Download CSV template",
-            data=_upload_template_csv(),
-            file_name="envgeo_seawater_upload_template.csv",
-            mime="text/csv",
-        )
-
-        if not uploaded_df.empty:
-            filename = envgeo_utils.get_uploaded_filename() or "current session"
-            st.success(f"Using {len(uploaded_df):,} shared rows from {filename}.")
-            if st.button(
-                "Clear shared uploaded data",
-                key="integrated_clear_uploaded_data",
-            ):
-                envgeo_utils.clear_uploaded_data()
-                st.session_state["integrated_upload_generation"] = (
-                    st.session_state.get("integrated_upload_generation", 0) + 1
-                )
-                st.rerun()
-
-        upload_generation = st.session_state.get("integrated_upload_generation", 0)
-        uploaded_file = st.file_uploader(
-            "Upload user data",
-            type=["xlsx", "xls", "csv"],
-            key=f"integrated_uploaded_file_{upload_generation}",
-        )
-        st.caption(envgeo_user_data.UPLOAD_COORDINATE_NOTE)
-        if uploaded_file is None:
-            return uploaded_df
-
-        try:
-            uploaded_df = _prepare_uploaded_data(_read_uploaded_table(uploaded_file))
-            envgeo_utils.store_uploaded_data(uploaded_df, uploaded_file.name)
-        except Exception as exc:
-            st.error(f"Could not read uploaded file: {exc}")
-            return pd.DataFrame()
-
-        renamed_columns = uploaded_df.attrs.get("standardized_column_renames", {})
-        if renamed_columns:
-            rename_text = ", ".join(
-                f"{source} -> {target}" for source, target in renamed_columns.items()
-            )
-            st.caption(f"Standardized column names: {rename_text}")
-        st.success(f"Loaded {len(uploaded_df):,} uploaded rows.")
-        return uploaded_df
+    return envgeo_user_data.render_upload_panel(
+        "integrated", "Upload data for the selected visualization workflow."
+    )
 
 
 def render_uploaded_marker_style_controls():
@@ -310,23 +262,6 @@ def render_uploaded_marker_style_controls():
     }
 
 
-def _merge_reference_and_uploaded(reference_df, uploaded_df):
-    """
-    Return an in-memory merged dataframe for plotting only.
-
-    参照データとアップロードデータを、描画用にメモリ上で一時結合します。
-    アップロードファイルや結合結果はローカル/サーバーへ保存しません。
-    """
-    if uploaded_df.empty:
-        return reference_df
-
-    merged = pd.concat([reference_df, uploaded_df], ignore_index=True, sort=False)
-    for col in ["Dataset", "Transect", "reference", "Cruise", "Station", "Date"]:
-        if col in merged.columns:
-            merged[col] = merged[col].fillna("Uploaded data")
-    return merged
-
-
 def render_full_existing_page(uploaded_df):
     """
     Run one original Streamlit page inside this integrated beta page.
@@ -351,13 +286,13 @@ def render_full_existing_page(uploaded_df):
         )
     elif uses_native_upload_overlay:
         st.caption(
-            "Uploaded rows are handled by this page's native overlay. "
-            "Reference-data filters remain separate from uploaded data."
+            "Uploaded rows are handled by the selected page's native workflow "
+            "and its dataset filtering controls."
         )
     else:
         st.caption(
-            "Uploaded rows are temporarily merged into the selected workflow. "
-            "They should appear as `Uploaded data` in the original page filters."
+            "Uploaded data are not included in this workflow. "
+            "Choose another workflow to display uploaded data."
         )
     st.divider()
 
@@ -392,19 +327,7 @@ def render_full_existing_page(uploaded_df):
                     previous_embedded_page
                 )
     elif hasattr(module, "main"):
-        original_loader = envgeo_utils.load_isotope_data
-
-        def load_isotope_data_with_upload(ref_data, sheet_num=0):
-            reference_df = original_loader(ref_data, sheet_num=sheet_num)
-            return _merge_reference_and_uploaded(reference_df, uploaded_df)
-
-        try:
-            envgeo_utils.load_isotope_data = load_isotope_data_with_upload
-            module.envgeo_utils.load_isotope_data = load_isotope_data_with_upload
-            module.main()
-        finally:
-            envgeo_utils.load_isotope_data = original_loader
-            module.envgeo_utils.load_isotope_data = original_loader
+        module.main()
 
 
 # =============================================================================
@@ -545,7 +468,7 @@ def _select_plotly_colormap(color_column, key):
     option_labels = list(colormap_options.keys())
     recommended_label = envgeo_utils.recommended_plotly_colormap_label(color_column)
     default_index = option_labels.index(recommended_label)
-    return st.selectbox(
+    label = st.selectbox(
         "Colormap",
         option_labels,
         index=default_index,
@@ -555,9 +478,11 @@ def _select_plotly_colormap(color_column, key):
             "Use EnvGeo variable default to keep the previous EnvGeo behavior."
         ),
     )
+    reverse = st.checkbox("Reverse colormap", value=False, key=f"{key}_reverse")
+    return label, reverse
 
 
-def _plotly_color_scale_args(df, color_column, colormap_label=None):
+def _plotly_color_scale_args(df, color_column, colormap_label=None, reverse=False):
     """
     Return shared Plotly color-scale settings for numeric color columns.
 
@@ -568,6 +493,7 @@ def _plotly_color_scale_args(df, color_column, colormap_label=None):
             "color_continuous_scale": envgeo_utils.get_plotly_colormap(
                 color_column,
                 colormap_label,
+                reverse=reverse,
             )
         }
     return {}
@@ -591,15 +517,22 @@ def _uploaded_rows_for_view(uploaded_df, required_columns, view_label):
     return uploaded_df.dropna(subset=required_columns).copy()
 
 
-def render_summary(df, quality_df, uploaded_quality_df=None):
-    st.subheader("Filtered Dataset")
+def render_summary(df, quality_df, uploaded_quality_df=None, uploaded_df=None):
+    st.subheader("Reference data summary")
     if uploaded_quality_df is None:
         uploaded_quality_df = pd.DataFrame()
-    metric_cols = st.columns(4)
-    metric_cols[0].metric("Rows", f"{len(df):,}")
-    metric_cols[1].metric("Reference quality flags", f"{len(quality_df):,}")
+    if uploaded_df is None:
+        uploaded_df = pd.DataFrame()
+    # Legacy filtering only applies to reference data.
+    # 旧フィルターは同梱データにのみ適用されるため、件数を分けて表示する。
+    st.caption("Statistics below describe filtered reference data; uploaded rows are not filtered.")
+    metric_cols = st.columns(3)
+    metric_cols[0].metric("Reference rows", f"{len(df):,}")
+    metric_cols[1].metric("Reference flags", f"{len(quality_df):,}")
     metric_cols[2].metric("Datasets", df["Dataset"].nunique() if "Dataset" in df.columns else 0)
-    metric_cols[3].metric("Uploaded quality flags", f"{len(uploaded_quality_df):,}")
+    upload_cols = st.columns(3)
+    upload_cols[0].metric("Uploaded rows", f"{len(uploaded_df):,}")
+    upload_cols[1].metric("Upload flags", f"{len(uploaded_quality_df):,}")
 
     stats_cols = ["d18O", "dD", "d-excess", "Salinity", "Temperature_degC", "Depth_m"]
     available_stats = [column for column in stats_cols if column in df.columns]
@@ -614,6 +547,7 @@ def render_summary(df, quality_df, uploaded_quality_df=None):
             "Workflow": "Integrated Visualizer beta / Shared-filter beta",
             "Reference quality flags": len(quality_df),
             "Uploaded quality flags": len(uploaded_quality_df),
+            "Uploaded rows (unfiltered)": len(uploaded_df),
         },
         key_prefix="integrated_summary",
     )
@@ -640,7 +574,7 @@ def render_map(df, uploaded_df=None, uploaded_style=None):
             with color_controls[0]:
                 color_column = st.selectbox("Color", color_options, index=0)
             with color_controls[1]:
-                colormap_label = _select_plotly_colormap(
+                colormap_label, reverse_colormap = _select_plotly_colormap(
                     color_column,
                     key="integrated_map_colormap",
                 )
@@ -686,7 +620,7 @@ def render_map(df, uploaded_df=None, uploaded_style=None):
         hover_data=_available_hover_columns(clean),
         opacity=0.65,
         height=560,
-        **_plotly_color_scale_args(clean, color_column, colormap_label),
+        **_plotly_color_scale_args(clean, color_column, colormap_label, reverse_colormap),
     )
     if _fell_90_pre:
         st.warning(envgeo_utils.OFFLINE_FALLBACK_WARNING)
@@ -745,7 +679,7 @@ def render_map(df, uploaded_df=None, uploaded_style=None):
                 overlay_style,
                 color_column=color_column if use_colorbar else None,
                 colorscale=(
-                    envgeo_utils.get_plotly_colormap(color_column, colormap_label)
+                    envgeo_utils.get_plotly_colormap(color_column, colormap_label, reverse=reverse_colormap)
                     if use_colorbar and color_range is not None
                     else None
                 ),
@@ -783,7 +717,7 @@ def render_ts_diagram(df, uploaded_df=None, uploaded_style=None):
             key="integrated_ts_color",
         )
     with controls[1]:
-        colormap_label = _select_plotly_colormap(
+        colormap_label, reverse_colormap = _select_plotly_colormap(
             color_column,
             key="integrated_ts_colormap",
         )
@@ -795,7 +729,7 @@ def render_ts_diagram(df, uploaded_df=None, uploaded_style=None):
         hover_data=_available_hover_columns(clean),
         opacity=0.7,
         height=560,
-        **_plotly_color_scale_args(clean, color_column, colormap_label),
+        **_plotly_color_scale_args(clean, color_column, colormap_label, reverse_colormap),
     )
     fig.update_layout(
         xaxis_title="Salinity",
@@ -882,7 +816,7 @@ def render_salinity_d18o(df, uploaded_df=None, uploaded_style=None):
             key="integrated_salinity_d18o_color",
         )
     with controls[1]:
-        colormap_label = _select_plotly_colormap(
+        colormap_label, reverse_colormap = _select_plotly_colormap(
             color_column,
             key="integrated_salinity_d18o_colormap",
         )
@@ -894,7 +828,7 @@ def render_salinity_d18o(df, uploaded_df=None, uploaded_style=None):
         hover_data=_available_hover_columns(clean),
         opacity=0.7,
         height=560,
-        **_plotly_color_scale_args(clean, color_column, colormap_label),
+        **_plotly_color_scale_args(clean, color_column, colormap_label, reverse_colormap),
     )
     fig.update_layout(
         xaxis_title="Salinity",
@@ -968,6 +902,7 @@ def render_uploaded_quality_summary(uploaded_quality_df, download_key):
         return
 
     st.warning(f"{len(uploaded_quality_df):,} uploaded rows have quality flags.")
+    envgeo_utils.render_csv_download_guidance()
     envgeo_utils.display_isotope_table(
         uploaded_quality_df,
         title="Quality-flagged uploaded dataset (CSV)",
@@ -1027,7 +962,7 @@ def render_uploaded_plots(uploaded_df, uploaded_style=None, uploaded_quality_df=
         with controls[2]:
             color_col = st.selectbox("Color", numeric_columns, index=0, key="uploaded_2d_color")
         with controls[3]:
-            colormap_label = _select_plotly_colormap(
+            colormap_label, reverse_colormap = _select_plotly_colormap(
                 color_col,
                 key="uploaded_2d_colormap",
             )
@@ -1050,6 +985,7 @@ def render_uploaded_plots(uploaded_df, uploaded_style=None, uploaded_quality_df=
                 color_continuous_scale=envgeo_utils.get_plotly_colormap(
                     color_col,
                     colormap_label,
+                    reverse=reverse_colormap,
                 ),
             )
         marker_style = dict(
@@ -1082,7 +1018,7 @@ def render_uploaded_plots(uploaded_df, uploaded_style=None, uploaded_quality_df=
     with controls[3]:
         color_col = st.selectbox("Color", numeric_columns, index=0, key="uploaded_3d_color")
     with controls[4]:
-        colormap_label = _select_plotly_colormap(
+        colormap_label, reverse_colormap = _select_plotly_colormap(
             color_col,
             key="uploaded_3d_colormap",
         )
@@ -1106,6 +1042,7 @@ def render_uploaded_plots(uploaded_df, uploaded_style=None, uploaded_quality_df=
             color_continuous_scale=envgeo_utils.get_plotly_colormap(
                 color_col,
                 colormap_label,
+                reverse=reverse_colormap,
             ),
         )
 
@@ -1139,6 +1076,7 @@ def render_quality_table(quality_df, uploaded_quality_df=None):
     if quality_df.empty:
         st.success("No quality-flagged rows in the selected reference filters.")
     else:
+        envgeo_utils.render_csv_download_guidance()
         envgeo_utils.display_isotope_table(
             quality_df,
             title="Quality-flagged reference dataset (CSV)",
@@ -1157,42 +1095,8 @@ def render_quality_table(quality_df, uploaded_quality_df=None):
     )
 
 
-def main():
-    # =============================================================================
-    # Development-only integrated workflow / 開発版専用の統合ワークフロー
-    # =============================================================================
-    st.header(f"Integrated Visualizer beta ({version})")
-    st.caption(f"Shared app version: {envgeo_utils.APP_VERSION_LABEL}")
-    st.caption(
-        "Development workspace: reuse session-only uploaded data while testing "
-        "existing visualization pages."
-    )
-
-    uploaded_df = render_upload_panel()
-
-    # The page remains a permanent development workspace. Its previous
-    # Shared-filter beta duplicates the public User Data Check & Quick
-    # Visualizer, so keep it only as an opt-in compatibility check while the
-    # legacy implementation is retired in small, reversible steps.
-    # このページは恒久的な開発ワークスペースとして残す。一方、旧Shared-filter
-    # betaは公開のUser Data Check & Quick Visualizerと役割が重なるため、旧実装を
-    # 小さく可逆的に整理する間は、互換性確認用の明示的な選択時だけ表示する。
-    with st.sidebar.expander("Legacy shared-filter workflow", expanded=False):
-        st.caption(
-            "For development compatibility checks only. Use User Data Check & "
-            "Quick Visualizer for upload validation, combined filtering, and "
-            "quick 2D--4D exploration."
-        )
-        show_legacy_shared_filter = st.checkbox(
-            "Enable legacy Shared-filter beta",
-            value=False,
-            key="integrated_enable_legacy_shared_filter",
-        )
-
-    if not show_legacy_shared_filter:
-        render_full_existing_page(uploaded_df)
-        return
-
+def render_legacy_shared_filter(uploaded_df):
+    """Render the opt-in legacy workflow / 明示的に有効化した旧ワークフローを表示する。"""
     st.info(
         "Legacy Shared-filter beta is enabled for development compatibility "
         "checks. For normal uploaded-data review, use User Data Check & Quick "
@@ -1225,6 +1129,8 @@ def main():
         st.warning("No data available for the selected source.")
         return
 
+    # Reserve the count above the filter report / 件数をフィルター詳細より上に置く。
+    count_placeholder = st.empty()
     (
         filtered_df,
         sld_year_min,
@@ -1249,8 +1155,16 @@ def main():
         ref_data,
         data_source_ENVGEO,
         data_source_AROUND_JAPAN,
+        show_result_count=False,
     )
 
+    # Uploads are overlays here and bypass the legacy filters.
+    # 旧ワークフローのアップロードはフィルター対象外の重ね描き。
+    count_placeholder.write(
+        f"{len(filtered_df) + len(uploaded_df):,} data available "
+        f"({len(filtered_df):,} filtered reference + "
+        f"{len(uploaded_df):,} uploaded, not filtered)."
+    )
     quality_df = _quality_rows(filtered_df)
     uploaded_quality_df = _quality_rows(uploaded_df)
 
@@ -1270,7 +1184,7 @@ def main():
     )
 
     with tab_summary:
-        render_summary(filtered_df, quality_df, uploaded_quality_df)
+        render_summary(filtered_df, quality_df, uploaded_quality_df, uploaded_df)
 
     with tab_map:
         render_map(filtered_df, uploaded_df, uploaded_style)
@@ -1289,6 +1203,36 @@ def main():
 
     with tab_quality:
         render_quality_table(quality_df, uploaded_quality_df)
+
+
+
+def main():
+    # Keep upload controls above the embedded page's own sidebar controls.
+    # アップロード設定を埋め込みページ固有の設定より上に置く。
+    envgeo_utils.page_heading('Integrated Visualizer beta', version)
+    st.caption(f"Shared app version: {envgeo_utils.APP_VERSION_LABEL}")
+    st.caption(
+        "Development workspace: reuse session-only uploaded data while testing "
+        "existing visualization pages."
+    )
+    uploaded_df = render_upload_panel()
+
+    # Read the existing widget state before rendering the selected workflow;
+    # its checkbox is placed afterward so it is last in the sidebar.
+    # 先に保存済み状態を読み、チェック欄自体はサイドバー末尾へ置く。
+    key = "integrated_enable_legacy_shared_filter"
+    if st.session_state.get(key, False):
+        render_legacy_shared_filter(uploaded_df)
+    else:
+        render_full_existing_page(uploaded_df)
+
+    with st.sidebar.expander("Legacy shared-filter workflow", expanded=False):
+        st.caption(
+            "For development compatibility checks only. Use User Data Check & "
+            "Quick Visualizer for upload validation, combined filtering, and "
+            "quick 2D–4D exploration."
+        )
+        st.checkbox("Enable legacy Shared-filter beta", value=False, key=key)
 
 
 if __name__ == "__main__":

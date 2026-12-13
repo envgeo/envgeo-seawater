@@ -134,7 +134,7 @@ For each page:
       It is not a stable-release acceptance item and is excluded from the
       stable `seawater_map` application and user-facing documentation website.
 - [ ] Decide whether beta pages should be shown publicly, hidden, or documented as experimental.
-- [ ] Confirm no private notes, restricted data, or unpublished datasets are included in public deployment files.
+- [ ] Confirm public deployment files exclude private notes and unpublished or restricted EnvGeo project data. Check third-party records against their documented provenance and applicable publication and reuse conditions.
 
 ## 8. Tests
 

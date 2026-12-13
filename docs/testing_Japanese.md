@@ -1,148 +1,68 @@
-# テスト説明
-
-この文書では、EnvGeo-Seawater の現在の pytest 群が何を確認しているか、また今後どこを拡充すべきかを説明します。
+# テストガイド
 
 [English version](testing.md)
 
-## テストの実行方法
+この文書は、開発用ソースの自動テストの内容と限界を説明します。テストは科学的な検討やブラウザでの目視確認を補助するもので、それらに代わるものではありません。
 
-プロジェクトのルートディレクトリで、全体のテストを実行します。
+## テストの実行
 
-```bash
-pytest
-```
-
-開発中の簡易確認では、共通ユーティリティとリポジトリ健全性テストを先に実行します。
+リポジトリのルートで実行します。
 
 ```bash
-pytest -q test/test_envgeo_utils.py test/test_repository_health.py
+python -m pytest -q test
 ```
 
-## 継続的インテグレーション
+必要なファイルだけを確認する場合は、例えば `python -m pytest -q test/test_depth_profile_grouping.py` と指定します。`test/conftest.py` は、テストからアプリの共通処理を読み込めるようにします。１つのテスト関数を複数条件で実行する場合があるため、関数数とテスト件数は一致しません。
 
-`.github/workflows/ci.yml`は、push、pull request、手動起動時にLinux／Python 3.10と3.12で動作する。
-`requirements-dev.txt`を導入してpytestを実行し、wheelを作成した後、checkout外の別venvへそのwheelを
-導入する。開発／公開前repositoryのsource cloneには、事前検証用のPage 90・91を含む12ページを残す。
-一方、最後のwheel検査では、インストール先、packageに収録するサポート対象の10ページ、診断ツール、
-Page 90・91・99とGEBCO生成scriptの非収録を確認する。
-
-CIの環境構築時にはパッケージindexから宣言済み依存関係を取得する。一方、テストとアプリ確認そのものは
-外部タイル、外部download、実ネットワークサービスを必要としないことを原則とする。ブラウザ上の視覚確認と
-オンライン地図の挙動は、引き続き手動QAで確認する。
+CIではPython 3.10・3.12でテストし、wheelを作成して隔離環境にインストールした結果も確認します。開発用ソースでは、開発用のIntegrated Visualizerと地震情報ページを含む13ページを追跡します。wheelにはサポート対象の11ページと別途診断ツールを含み、ページ90・91とローカル診断用ページ99は含めません。ローカルのキャッシュは配布対象ではありません。
 
 ## テストファイル
 
-### `test/test_basic.py`
+| `test/` 内のファイル | 主な確認内容 |
+| --- | --- |
+| `test_basic.py` | 読み込みとバージョン情報 |
+| `test_coordinate_filter_ranges.py` | 無効な座標、共通フィルター、図・地図・CSV |
+| `test_custom_japanese_labels.py` | 日本語の独自列名、図のレイアウトとPNG出力 |
+| `test_data_integrity.py` | 同梱データの読み込み、列、品質と大まかな値の範囲 |
+| `test_depth_profile_grouping.py` | 観測のグループ化、識別子、プロファイルの境界 |
+| `test_env_check_diagnostic.py` | 環境診断の依存関係、日本語フォント、直接起動 |
+| `test_envgeo_assets.py` | 同梱資産と参照画像の解決 |
+| `test_envgeo_user_data.py` | アップロード点の共通地図表示とホバー情報 |
+| `test_envgeo_utils.py` | 共通フィルター、品質、統計、地図など |
+| `test_interactive_2d3d_upload_views.py` | Interactive 2D・3Dのアップロード、図・地点地図・CSV |
+| `test_interactive_2d_plot_validity.py` | 2D図の描画条件、色の欠損、選択とCSV |
+| `test_integrated_session_isolation.py` | Integratedのアーカイブ表示で共有読み込み関数が置き換わらないことを架空データと同時処理で確認 |
+| `test_mapping_publication.py` | 静的地図・地点地図、コンター、無効値とCSV |
+| `test_matplotlib_concurrency.py` | 共通ロック下で独立したMatplotlib図とPNGを同時に作る確認 |
+| `test_natural_earth_land.py` | 同梱Natural Earth陸域データとマスク |
+| `test_nonfinite_page_inputs.py` | 代表的な図・地図の無限大入力 |
+| `test_offline_map.py` | オフライン地図と共通地図設定 |
+| `test_p03_ts_density_contour.py` | Interactive 2DのT–S密度等値線のソース確認 |
+| `test_packaging_proof.py` | 配布設定、起動コマンド、内部ファイルの除外 |
+| `test_public_surface.py` | 公開ページ、文書、ソース構成 |
+| `test_quick_visualizer.py` | Quick Visualizerの設定、図、データの扱い |
+| `test_repository_health.py` | Python構文、構成、リンク、共通ワークフロー |
+| `test_salinity_plot_map_csv.py` | Salinity–δ¹⁸Oの図・地点地図・CSV |
+| `test_self_contained_html.py` | 保存HTML、表示設定、ファイル名 |
+| `test_ts_density_contour.py` | T–Sページの密度計算と等値線のソース確認 |
+| `test_uploaded_page_overlays.py` | 専用ファイル以外の、複数ページのアップロード・描画・地図・CSV・近似 |
+| `test_custom_plot_concat.py` | Custom図の列結合、値と行順 |
+| `test_figure_title_space.py` | 軸枠の寸法、タイトル余白と長いタイトル |
+| `test_reverse_color_pages.py` | 図・地点地図のカラーマップ反転 |
+| `test_upload_sheet_selection.py` | Excelシート選択、CSV形式の警告、アップロード解除 |
+| `test_uploaded_d_excess.py` | アップロード値と再計算d-excess、CSV再読み込み |
+| `test_vertical_section_visualizer.py` | 測線、補間、海底、表示とCSV |
 
-基本的な import とバージョン確認です。
+## 結果の読み方
 
-このファイルでは、主に次を確認しています。
+テストには、共通関数の確認、ソースコードの記述確認、Streamlitの `AppTest` によるページ実行が含まれます。生成した図やCSVの内容をアプリ内で確認するテストもありますが、実際のブラウザでファイルを保存する操作とは異なります。また、ソースの文字列を確認するテストだけでは、機能の動作を十分に保証できません。
 
-- `envgeo_utils` を import できること。
-- アプリのバージョン値が利用できること。
+必要な環境や資産がない場合にスキップするテストがあります。成功件数だけでなく、スキップと警告も確認してください。Cartopy・Shapelyの処理では警告が出ることがあります。新しい警告や件数の変化は原因と影響を確認します。
 
-### `test/test_envgeo_utils.py`
+ブラウザ操作、Box／Lasso、実際に保存したファイル、見た目、オンライン地図、代表的な科学的条件、大規模データでの速度は引き続き手動確認が必要です。公開する確認結果には架空データを使い、未公表データに結び付く情報や内部用記録を含めないでください。
 
-`envgeo_utils.py` に集約した共通関数のテストです。
+同時処理テストは共通処理と制御した架空のセッション間動作を確認するもので、異なる架空アップロードを使う複数セッションのサーバーテストに代わるものではなく、対応可能な利用者数を保証するものでもありません。
 
-現在は、主に次を確認しています。
+## 今後の整備
 
-- アプリのバージョン情報。
-- 品質フラグの判定基準と、短い品質基準表示文。
-- 図の保存ファイル名の安全な生成。
-- 共通海域プリセットと Data filtering 用のエリアプリセット範囲。
-- EnvGeo、EnvGeo + Around Japan、EnvGeo + Global のデータ読み込み。
-- 必須列の存在と、主要列の数値変換。
-- 表計算ソフト由来の不可視空白を除去した数値変換と、pandasのPyArrow文字列での動作。
-- 常時読み込み用ローカル表の結合、別パス指定、ファイルがない場合の安全な動作。
-- Depth Profile 用の gap row 挿入処理。
-- EnvGeo / cmocean カラーマップ共通ヘルパー。
-- アップロードデータ列名の自動標準化。
-- 海岸線座標の読み込み。
-- d-excess 計算と欠損値の扱い。
-- 抽出データ概要統計と CSV レポート生成。
-
-### `test/test_data_integrity.py`
-
-公開データセットの整合性と広めの健全性チェックです。
-
-現在は、主に次を確認しています。
-
-- 公開データソースが空でない DataFrame として読み込めること。
-- 読み込んだデータに必須列が存在すること。
-- `**` のような欠損プレースホルダーが数値列に残っていないこと。
-- 緯度、経度、水深、塩分などが広めの物理的範囲に収まること。
-- 既知の不適切値が `NaN` に変換され、元の値は品質情報として残ること。
-- 不正なデータソース名では例外ではなく空の DataFrame で安全に戻ること。
-
-### `test/test_repository_health.py`
-
-リポジトリ構成、公開ページ、共通ワークフローを守るためのテストです。
-
-現在は、主に次を確認しています。
-
-- Streamlit ページと補助ツールが Python 構文として壊れていないこと。
-- README 内の画像リンクが実在するファイルを指していること。
-- 公開リリースに必要な基本文書が存在すること。
-- 4D Visualizer の選択データ表に品質情報列が含まれること。
-- Integrated Visualizer beta にアップロードデータ重ね描き機能が残っていること。
-- アップロードデータの重ね描きが WebGL 系 trace として扱われること。
-- 統合ページの地図が共通海域プリセットを使うこと。
-- 抽出データ概要の CSV 書き出しが利用できること。
-- 品質フラグ基準が関連する表の近くに表示されること。
-- Shared-filter beta のタブが読みやすい短いラベルになっていること。
-- 標準地図背景が API key を要求する CARTO ではなく OpenStreetMap であること。
-- Mapping ページが共通カラーマップ関数を使うこと。
-- 独立 uploader が Integrated Visualizer の full-page workflow から除外されていること。
-- ユーザーアップロードファイルをローカル/サーバーへ保存しない方針であること。
-
-### `test/test_public_surface.py`
-
-公開向けの表面と、アクティブなソースツリーを確認するテストです。
-
-現在は、主に次を確認しています。
-
-- README やアプリ更新履歴に、内部的な投稿状況の表現が出ていないこと。
-- `pages/` 直下には、安定ページ、明示的な beta ページ、ローカル開発用ページだけがあること。
-- 退役ページがアクティブな公開ソースツリーに残っていないこと。
-
-## 現在のテスト範囲
-
-現在の pytest 群は、主に次を対象にしています。
-
-- import とバージョン情報。
-- データ読み込みと数値変換。
-- ローカルユーザー表の統合と、表計算データの不可視空白の正規化。
-- データ品質ルール。
-- 共通ユーティリティ関数。
-- カラーマップ、保存ファイル名、海域プリセット、海岸線読み込みなどの作図支援。
-- リポジトリ構成と公開ページの健全性。
-- 開発／公開前repositoryだけで確認する、Page 90 Integrated Visualizerのアップロードデータworkflow。
-  安定版repositoryにはこのページを意図して含めない。
-
-これらのテストは、リファクタリングや公開準備中のよくある破損を検出することを目的としています。
-
-## 現在の限界
-
-現在のテストでは、まだ次を十分に自動化できていません。
-
-- Streamlit のブラウザ操作。
-- 図の見た目の自動比較。
-- Streamlit UI を通したアップロードファイル処理の end-to-end テスト。
-- Box/Lasso 選択などの Plotly インタラクション。
-- すべての図の科学的妥当性検証。
-- 全球データなど大規模選択時のパフォーマンス確認。
-
-そのため、現時点では自動テストに加えて、手動の画面確認と視覚確認も重要です。手動確認項目は `docs/release_checklist.md` にまとめています。
-
-## 今後拡充したいテスト
-
-優先的に拡充したい項目は次の通りです。
-
-- ユーザーデータアップロード処理を `envgeo_utils.py` の共通関数へ移した後のテスト。
-- 品質フラグと品質レポート出力のより詳細なテスト。
-- 参照データとアップロードデータの両方における d-excess の挙動。
-- 代表的なページワークフローの smoke test。
-- Matplotlib 図の生成テスト。
-- 共通サイドバーの Area filter preset の挙動確認。
-- 公開/非公開ページの切り分け確認。
+設定や計算方法の変更に応じて代表的なテストを維持し、確認内容を保ちながらページ起動の重複を減らします。ソース記述に依存するテストは、実際の動作を確認できるか検討します。現在のバージョンを確認するテストは開発版1.3.6.dev0を期待しており、意図的に版を変更する際に合わせて更新します。

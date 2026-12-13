@@ -22,12 +22,13 @@
 - 34 T-S Diagram
 - 35 Custom Parameter Plot
 - 37 Depth Profile
-- 53 Vertical Section Visualizer beta
+- 53 Vertical Section Visualizer
 - 80 Correlation Overview archive
 
 Page 80は、元の手書き探索workflowを残すアーカイブです。見た目の統一だけを理由に、
 過去のコメントを削除したりリファクタリングしたりしません。明確な不具合、互換性、安全性、
-配布要件に必要な修正だけを行います。Page 35と53はbeta workflowであることを明記して残します。
+配布要件に必要な修正だけを行います。Page 35と53にはbeta表記を付けていません。
+断面補間と海底地形に関する科学的な制約は、引き続き利用者向け文書に記載します。
 
 ## 意図して除外するもの
 
@@ -37,9 +38,11 @@ Page 80は、元の手書き探索workflowを残すアーカイブです。見�
 - `pages/90_Integrated_Visualizer_beta.py`と`pages/91_EnvGeo_Earthquake.py`
 - `pages/99_Environment_Check.py`（ローカルでは`envgeo-seawater-check`を使う）
 - `Claude outputs/`、内部reviewメモ、private correspondence、local user-data path
+- 作業フォルダーのToDoとRelease後の保守ログ
 - build directory、wheel file、仮想環境、cache、`.DS_Store`、report、screenshotなどの生成物
 
-CIのwheel確認では、Page 90、91、99が存在しないことを検証します。
+CIでは内部用ToDo・保守ログがwheelと追跡ファイルに含まれないこと、Page 90、91、99がwheelに含まれないことを確認します。
+ignore設定は既に追跡されているファイルを解除しないため、公開用checkoutで追跡済みの内部ファイルがあれば、commit前に対象から外します。
 
 ## データと研究者個人のファイル
 
@@ -48,7 +51,8 @@ CIのwheel確認では、Page 90、91、99が存在しないことを検証し�
 ありません。[データセット再配布根拠の監査](dataset_redistribution_audit_Japanese.md)と
 [同梱資産・データ来歴一覧](provenance_inventory_Japanese.md)を参照してください。
 
-研究者自身の測定値はcommitしません。同梱する`local_data/user_data.xlsx`はゼロ値の公開sampleです。
+非公開・未公表の研究者個人の測定値はcommitしません。公表済みデータも、出典、引用、利用・
+再配布条件を確認したうえで同梱します。同梱する`local_data/user_data.xlsx`はゼロ値の公開sampleです。
 private local dataには`ENVGEO_LOCAL_USER_DATA_PATH`を使い、その値を公開文書、log、screenshot、
 CI出力に残しません。
 

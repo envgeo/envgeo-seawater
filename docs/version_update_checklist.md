@@ -15,8 +15,8 @@ Zenodo version DOI from an older release.
   public-page scope.
 - [ ] Decide whether the repository is a development candidate or a published
   release. Use *release candidate* wording until GitHub Release publication.
-- [ ] List repository-specific exceptions before synchronizing files (for
-  example, private `test2` data and Home differences, or stable-only pages).
+- [ ] Review each repository’s publication scope and documented differences before synchronizing files.
+- [ ] Identify the authoritative source and preserve historical release records.
 
 ## 2. Update version metadata and regression tests
 
@@ -37,8 +37,7 @@ Zenodo version DOI from an older release.
 - [ ] When a bundled workbook changes, update its loader path, overlap/source
   catalogue, provenance inventory, redistribution audit, workbook notes, and
   recorded checksum together.
-- [ ] Keep private or unpublished data outside public repositories. Do not
-  overwrite `test2`-specific data without an explicit comparison and decision.
+- [ ] Keep private and unpublished or restricted EnvGeo project data outside public repositories. For third-party records, verify provenance and applicable publication and reuse conditions; public access alone does not establish redistribution permission. Review repository-specific data differences before any synchronization.
 
 ## 4. Update user-facing documentation
 
@@ -54,14 +53,13 @@ Zenodo version DOI from an older release.
 
 ## 5. Synchronize repositories deliberately
 
-- [ ] Synchronize common code and documentation from the canonical working
-  copy to `envgeo-seawater`, `test2`, and `seawater_map`.
+- [ ] Synchronize reviewed changes from the authoritative source to each intended repository, respecting its publication scope; verify changes before further propagation.
 - [ ] Verify `git status` in every clone. Check that a copied file is tracked;
   do not accidentally introduce GitHub Pages files into repositories that do
   not publish them.
 - [ ] Preserve documented clone-specific differences, especially test-only
   assets and the stable repository's exclusion of development pages.
-- [ ] For `seawater_map`, synchronize the concise bilingual `ROADMAP.md` /
+- [ ] For a stable release, synchronize the concise bilingual `ROADMAP.md` /
   `ROADMAP_Japanese.md` and confirm detailed planning records are not staged
   for the stable release.
 

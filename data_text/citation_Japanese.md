@@ -2,15 +2,22 @@
 
 ## ソフトウェアを引用する
 
-成果で使用したソフトウェアの版を、次のように引用してください。
+アーカイブ済みの安定版v1.3.5を使用した場合は、次のように引用してください。
 
 > Ishimura, T. (2026). *EnvGeo-Seawater: An Interactive Platform for
 > Exploring Seawater Isotope and Hydrographic Data* (Version 1.3.5).
 > Zenodo. https://doi.org/10.5281/zenodo.23428743
 
 上記は固定版v1.3.5のZenodo DOIです。全版共通のconcept DOIは
-<https://doi.org/10.5281/zenodo.23117783>です。使用した版が分かる場合は、
-版ごとのDOIを引用してください。
+<https://doi.org/10.5281/zenodo.23117783>です。実際に使用した版に
+固定版DOIがある場合は、その版のDOIを引用してください。
+
+現在の開発版1.3.6.dev0は、v1.3.5のDOIではアーカイブされていません。
+論文などには、適切であればアーカイブ済みの安定版の使用を推奨します。
+開発版を使用する場合は、全版共通のconcept DOIに加えてリポジトリURLと
+正確なコミットを記録し、未コミットの変更があれば別途保存・公開するなどして
+使用した状態を特定できるようにしてください。concept DOIだけでは、特定の
+開発時点の状態を識別・保存できません。
 
 ## 原典データを引用する
 

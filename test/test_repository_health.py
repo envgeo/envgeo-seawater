@@ -49,8 +49,8 @@ def test_matplotlib_cartopy_pages_use_explicit_figure_and_axes():
     assert "fig.savefig(img, format='png')" in page31_text
     assert "fig.savefig(img, format='png')" in page80_text
     assert "ax.scatter(df_depth_all" in page80_text
-    assert "plt.close(fig)" in page31_text
-    assert "plt.close(fig)" in page80_text
+    assert "envgeo_utils.new_matplotlib_figure(" in page31_text
+    assert "envgeo_utils.new_matplotlib_figure(" in page80_text
 
 
 # Correlation Overview should not flood the Streamlit server log with debug output.
@@ -118,6 +118,7 @@ def test_key_project_documents_exist():
 def test_3d_4d_visualizer_selected_table_includes_quality_columns():
     page_text = (ROOT / "pages" / "04_[Interactive]_3D_4D_Visualizer.py").read_text(encoding="utf-8")
 
+    assert "display_separate_filtered_tables" in page_text
     assert "QUALITY_FLAG_COLUMN" in page_text
     assert "QUALITY_ORIGINAL_VALUE_COLUMN" in page_text
 
@@ -129,8 +130,10 @@ def test_integrated_beta_page_includes_upload_overlay_workflow():
         encoding="utf-8"
     )
 
-    assert "Uploaded data overlay" in page_text
-    assert "st.file_uploader" in page_text
+    shared_upload = (ROOT / "envgeo_user_data.py").read_text(encoding="utf-8")
+    assert "envgeo_user_data.render_upload_panel(" in page_text
+    assert "Uploaded data overlay" in shared_upload
+    assert "st.file_uploader" in shared_upload
     assert "render_uploaded_plots" in page_text
     assert "render_uploaded_marker_style_controls" in page_text
     assert "Marker size multiplier" in page_text
@@ -150,11 +153,11 @@ def test_integrated_beta_page_includes_upload_overlay_workflow():
     # 避けるため廃止したローカルScattermapboxのlayering引数は要求しない。
     assert "envgeo_user_data.add_uploaded_map_overlay(" in page_text
     assert "Fixed marker color" in page_text
-    assert "_merge_reference_and_uploaded" in page_text
-    assert "load_isotope_data_with_upload" in page_text
+    assert "envgeo_utils.load_isotope_data =" not in page_text
+    assert "Uploaded data are not included in this workflow." in page_text
     assert "Correlation Overview" in page_text
     assert "Vertical Section" in page_text
-    assert "Download CSV template" in page_text
+    assert "Download CSV template" in shared_upload
     assert "go.Scattergl" in page_text
     assert "_can_use_current_colorbar" in page_text
     assert "_apply_shared_coloraxis_range" in page_text
@@ -165,11 +168,11 @@ def test_integrated_beta_page_includes_upload_overlay_workflow():
     assert "recommended_plotly_colormap_label" in page_text
     assert "prepare_uploaded_data" in page_text
     assert "read_uploaded_table" in page_text
-    assert "store_uploaded_data" in page_text
-    assert "get_uploaded_data" in page_text
+    assert "store_uploaded_data" in shared_upload
+    assert "get_uploaded_data" in shared_upload
     assert "INTEGRATED_EMBEDDED_PAGE_KEY" in page_text
     assert "uses_native_upload_overlay" in page_text
-    assert "Standardized column names" in page_text
+    assert "Standardized column names" in shared_upload
     assert "Uploaded Data Quality Check" in page_text
     assert "Uploaded quality flags" in page_text
     assert "Download uploaded quality-flagged rows" in page_text
@@ -324,15 +327,8 @@ def test_integrated_beta_excludes_user_data_quick_visualizer_from_full_page_work
     assert "User Data Check & Quick Visualizer" not in workflow_block
 
 
-# NATIVE_UPLOAD_OVERLAY_PAGES must match, page for page, which FULL_PAGE_WORKFLOWS pages
-# actually implement their own upload panel and Integrated-embedding check. A page missing
-# from this set falls back to Integrated's legacy load_isotope_data() merge, which silently
-# mixes uploaded rows into the reference dataset and duplicates the upload UI once that page
-# also renders its own overlay.
-# NATIVE_UPLOAD_OVERLAY_PAGESは、独自のアップロードパネルとIntegrated埋め込み判定を
-# 実際に持つFULL_PAGE_WORKFLOWSページと過不足なく一致していなければならない。ここから
-# 漏れると、Integrated側の旧結合フォールバックがアップロードデータを参照データへ無断で
-# 混入させ、そのページが独自実装を持つ場合はアップロードUIも二重表示される。
+# Native upload support must match each workflow implementation.
+# アップロード対応ページの宣言と実装を一致させる。
 def test_native_upload_overlay_pages_match_actual_page_implementations():
     integrated_text = (ROOT / "pages" / "90_Integrated_Visualizer_beta.py").read_text(
         encoding="utf-8"
@@ -370,15 +366,12 @@ def test_native_upload_overlay_pages_match_actual_page_implementations():
         if implements_native_overlay:
             assert filename in declared_native_pages, (
                 f"{filename} implements its own upload overlay but is missing from "
-                "NATIVE_UPLOAD_OVERLAY_PAGES, so Integrated Visualizer would still merge "
-                "uploaded rows into the reference dataset via the legacy fallback and "
-                "duplicate the upload UI."
+                "NATIVE_UPLOAD_OVERLAY_PAGES, so its upload overlay would not be enabled."
             )
         else:
             assert filename not in declared_native_pages, (
                 f"{filename} is listed in NATIVE_UPLOAD_OVERLAY_PAGES but does not "
-                "implement envgeo_user_data.render_upload_panel / "
-                "INTEGRATED_EMBEDDED_PAGE_KEY yet."
+                "implement embedded upload handling."
             )
 
 
@@ -401,4 +394,8 @@ def test_integrated_beta_uploads_are_memory_only():
     for pattern in forbidden_write_patterns:
         assert pattern not in page_text
 
-    assert "are not saved to local or server storage" in page_text
+    shared_upload = (ROOT / "envgeo_user_data.py").read_text(encoding="utf-8")
+    assert "envgeo_user_data.render_upload_panel(" in page_text
+    assert "saved to local or server storage" in shared_upload
+    for pattern in forbidden_write_patterns:
+        assert pattern not in shared_upload

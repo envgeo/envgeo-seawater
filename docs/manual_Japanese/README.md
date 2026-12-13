@@ -1,8 +1,8 @@
 # EnvGeo-Seawater ユーザーマニュアル
 
-このマニュアルは、安定版として公開するEnvGeo-Seawaterの全体的な使い方と、各ページの操作方法をまとめるものです。
+このマニュアルは、EnvGeo-Seawaterの全体的な使い方と各ページの操作方法をまとめたものです。この作業フォルダーにはv1.3.5以降の未リリースの変更が含まれます。公開済みの版については公開中の利用ガイドを参照してください。
 
-Markdown形式のファイルを、repository文書および今後作成する英日静的ドキュメントサイトの精査済み原稿として使用します。
+Markdown形式のファイルは、リポジトリ文書と日英のGitHub Pagesサイトの原稿です。
 
 ## 安定版の目次
 
@@ -17,7 +17,7 @@ Markdown形式のファイルを、repository文書および今後作成する�
 - [水温–塩分図](34_ts_diagram.md)
 - [カスタムパラメータプロット](35_custom_parameter_plot.md)
 - [深度プロファイル](37_depth_profile.md)
-- [鉛直断面可視化 beta](53_vertical_section.md)
+- [鉛直断面可視化](53_vertical_section.md)
 
 ## アーカイブおよび開発資料
 

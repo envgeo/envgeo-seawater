@@ -86,8 +86,27 @@ def test_package_excludes_local_and_generated_files():
     } <= patterns
     assert "bathymetry/*.py" in patterns
     assert "docs/wheel_proof_report*.md" in patterns
+    assert "docs/post_release_maintenance_log*.md" in patterns
+    assert {"TODO.md", "TODO_Japanese.md"} <= patterns
     assert "**/.DS_Store" in patterns
     assert "**/__pycache__/*" in patterns
+
+
+def test_internal_records_are_ignored_and_excluded_from_source_archive():
+    ignored = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    manifest = (ROOT / "MANIFEST.in").read_text(encoding="utf-8").splitlines()
+    paths = (
+        "TODO.md", "TODO_Japanese.md", "docs/post_release_maintenance_log.md",
+        "docs/post_release_maintenance_log_Japanese.md",
+    )
+    assert all(f"/{path}" in ignored for path in paths)
+    assert all(f"exclude {path}" in manifest for path in paths)
+
+
+def test_source_archive_includes_shared_pytest_configuration():
+    manifest = (ROOT / "MANIFEST.in").read_text(encoding="utf-8").splitlines()
+    assert "include test/conftest.py" in manifest
+    assert (ROOT / "test" / "conftest.py").is_file()
 
 
 def test_installed_launcher_name_is_explicit():

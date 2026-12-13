@@ -2,7 +2,184 @@
 
 Detailed development log for recent EnvGeo-Seawater updates.
 
-## Unreleased (post-v1.3.5; 2026-11-19)
+## 1.3.6.dev0 (unreleased; post-v1.3.5)
+
+- Added Excel sheet selection; the first sheet is read initially, and an empty or unreadable selection clears the previous upload.
+- Quick Visualizer prioritizes uploaded rows when applying its plot-candidate limit; the filtered CSV retains all rows.
+- Salinity–δ¹⁸O can include or exclude uploaded points from regression (on by default), and Mapping offers an optional positioned legend. Vertical Section upload interpolation remains on by default.
+- Dataset selection and CSV distinguish EnvGeo Dataset, Around Japan and uploaded data.
+
+### Recent changes and representative checks
+
+- Isolated static Matplotlib figures and serialized their page processing to prevent overlapping sessions from mixing figures or saved images. Representative simultaneous sessions and PNG exports were checked; concurrent users may wait for other static-figure pages to finish.
+- Removed Integrated Visualizer's process-wide data-loader replacement. Correlation Overview no longer combines uploaded data; workflows with native upload support retain their existing behavior. A synthetic concurrent-session check verified that the shared loader is not replaced.
+
+- Made Depth Profile's below-figure legend measurement compatible with canvases that do not provide a renderer. Checked the displayed figure and downloaded PNG with the legend below the plot.
+- Removed the Vertical Section bathymetry widget's duplicate-default warning while preserving the GEBCO and 250 m defaults and restoring the selected source and fill limit after toggling seafloor display.
+
+- Flag unreadable nonempty uploaded coordinates while preserving their original values in quality details, and flag numeric months and days outside their valid integer ranges. Invalid-month rows excluded by the shared filter can be inspected with their source and quality details and downloaded as CSV; blank coordinates retain their existing missing-value treatment.
+
+- Clarified the required CSV format and warning for a possibly semicolon-delimited header; delimiters and decimal formats are not automatically converted. The upload panel explains that Date is not split into Year, Month and Day. When year values are unavailable, the shared filter shows an explanatory notice and five static-figure pages display `Y:Unknown`; representative synthetic cases were checked on screen.
+
+- Excluded non-finite coordinates and values from Mapping contour interpolation and aligned plot-status CSV checks. Summary statistics now use finite values while retaining filtered input rows; a synthetic case was checked in the app and in a downloaded statistics report.
+- Reorganized page-specific figure, map and section controls in the main page while keeping data upload and filtering in the sidebar. Updated the English and Japanese manuals and clarified the division of controls.
+- Improved uploaded numeric-column selection and coloring in interactive views, with separate missing-color visibility for reference and uploaded data. Fixed-color points are not excluded solely for a missing color value. Clarified plotted and excluded counts and CSV status.
+- Added the selectable **Extract sampling data from map** view and CSV export. Improved linked-map legends, missing-value markers, geographic extents and antimeridian handling. Upload geographic filtering can be disabled while other filters remain active.
+- Refined Depth Profile grouping and display, including source-specific handling, configurable distance, and settings JSON export, review and restore. Grouping information and plot status are included in CSV exports. Inferred profiles and repeated observations require careful interpretation.
+- Improved Vertical Section line selection, including antimeridian-crossing lines and retained intermediate vertices, and clarified interpolation inputs, missing bathymetry, extrapolation and exports. Removed the page's beta label while retaining scientific limitations in the documentation.
+- Consolidated Quick Visualizer controls, clarified candidate counts and quality information, and added color-scale reversal. Updated Data Overlap Check criteria, eligible/excluded counts, candidate descriptions and session-only provisional decisions; recorded decisions do not change source data or the current display.
+- Made interactive HTML exports responsive to browser size and added local timestamps to filenames. Two-dimensional exports preserve the saved figure's aspect ratio; 3D exports use the available browser area.
+- Checked representative plots, maps, CSV and HTML exports using synthetic and bundled data. The user also confirmed selected layouts and resized and color-reversed HTML exports. These checks do not cover all datasets, settings or devices.
+- Remaining work includes interactive selection display and box-update behavior with uploads, large-data performance, resumable overlap decisions, page-wide settings JSON, and review of colormap reversal on other pages.
+
+- Enabled uploaded numeric columns as Custom 2D/2.5D X/Y axes, retaining original values in selected-data exports.
+
+- Interactive 2Dplus Custom selected-data table and CSV now retain original uploaded columns.
+
+- Matched Interactive 2Dplus Plot type and Figure controls styling and placed the controls below the selected plot heading.
+
+- Added optional depth, salinity, temperature, δ18O and δD upload column mappings to Interactive 2Dplus; original columns are retained.
+
+- Clarified the Japanese font dependency in the environment checker and report a usable local fallback when it is the only missing dependency.
+
+- Updated the local environment checker to assess Python version without relying on Anaconda environment names and aligned its required package list with runtime dependencies.
+
+- Removed the beta label from Vertical Section and updated its current manuals, including antimeridian and uploaded-data behavior. Scientific limitations remain documented.
+
+- Preserve the Mapping missing-upload-point visibility setting when switching map regions.
+
+- Added the sidebar upload settings hint to Mapping when data is uploaded.
+
+- Aligned plot counts, upload breakdown, and quality-check placement across Salinity–δ¹⁸O and Mapping.
+
+- Aligned Mapping plotted counts and CSV flags with coordinates, display extent, and uploaded marker settings.
+
+- Added geographic tick count and font size controls for Mapping scatter and contour figures.
+
+- Default Mapping upload-only color ranges to the actual data minimum and maximum, except for constant values.
+
+- Adapt Mapping upload-only color input precision and step to narrow value ranges.
+
+- Display the original uploaded column name in the Mapping missing-value legend.
+
+- Aligned Mapping CSV headings, filter details, and sampling-map controls with the Salinity–δ¹⁸O page.
+
+- Moved Mapping plot counts and exclusion details above the map section.
+
+- Moved the Mapping upload quality check above the map heading.
+
+- Added upload-only numeric-column coloring to Mapping scatter and sampling-location maps, with reference points in a fixed color.
+
+- Placed the Mapping Colors heading above both the mapped parameter and colormap.
+
+- Matched the Salinity–δ¹⁸O figure-control heading weight to Mapping.
+
+- Standardized the font weight of headings in Mapping static map controls.
+
+- Moved the Mapping parameter selector into the static map controls, beside the color settings.
+
+- Placed Mapping map type beside map center at the top of the static map controls.
+
+- Show Mapping upload-specific settings only when data has been uploaded.
+
+- Matched the Mapping map-center heading font size and weight to the Colors heading.
+- Standardized the Mapping map-center label and added help explaining its effect.
+- Added a title visibility toggle to Mapping static maps, enabled by default.
+- Close Mapping land-mask shapefile handles after loading, including on errors.
+- Arranged related Mapping extent and colorbar settings in two columns.
+- Added numeric colorbar length and thickness controls in Mapping and set both EnvGeo and Japan-region default lengths to 50.
+- Replaced Mapping color-range slider with numeric minimum and maximum inputs.
+- Placed Mapping map-center controls first and grouped colormap and color-range settings.
+- Highlighted the Mapping static-map controls and grouped their settings under headings.
+- Moved Mapping static-map controls and isotope label style into a popover above the figure.
+- Adjusted Salinity–δ¹⁸O figure margins and wrapped titles and regression notes for small figures.
+- Arranged Salinity–δ¹⁸O figure visibility controls in two rows.
+- Added independent visibility controls for regression lines and equation statistics on Salinity–δ¹⁸O.
+- Added an option to show or hide Salinity–δ¹⁸O figure titles (shown by default).
+- Moved Salinity–δ¹⁸O regression equations and statistics below the plot to avoid covering data points.
+- Allowed an uploaded depth column with a nonstandard name to be mapped in Salinity–δ¹⁸O.
+- Clarified how to select an uploaded column for color mapping in Salinity–δ¹⁸O.
+- Kept the Salinity–δ¹⁸O map colorbar for upload-only columns inside the map.
+- Fixed missing Japanese characters in figure titles combining Japanese column names with VSMOW subscripts.
+- Prevented duplicate uploaded location markers in Mapping, T–S, Depth Profile, and Vertical Section views.
+- Prevented uploaded locations from being drawn twice on the Salinity–δ¹⁸O map.
+- Restored source-specific default axis ranges when changing the Salinity–δ¹⁸O data source.
+- Combined the automatic-update and scrolling hints in the Salinity–δ¹⁸O figure controls.
+- Moved the Salinity–δ¹⁸O figure heading below plot counts and above its controls.
+- Added a page heading above the downloadable Salinity–δ¹⁸O figure and removed the divider above its sampling map.
+- Added subscripted VSMOW to isotope colorbars on the Salinity–δ¹⁸O figure; map labels remain compact.
+- Added subscripted VSMOW to the standard isotope labels in Custom Parameter Plot.
+- Extended isotope label style choices to mapping, profile, custom, interactive, and section views.
+- Displayed VSMOW as a subscript on the Salinity–δ¹⁸O figure axis.
+- Salinity–δ¹⁸O offers selectable isotope label styles for the figure and map without changing numerical values.
+- Added Japanese font fallback for labels and exports on pages with static figures.
+- Added EnvGeo shallow depth to the shared colormap choices for any color variable on supported pages.
+- Labeled the Salinity–δ¹⁸O filtered-data statistics section with its CSV download option.
+- Added an independently selectable EnvGeo shallow-depth palette to Salinity–δ¹⁸O.
+- Added a shared Colormap selector for the Salinity–δ¹⁸O plot and map.
+- Salinity–δ¹⁸O supports color mapping by a selected uploaded numeric column while retaining reference points in a fixed color.
+- Added a red sidebar-settings hint below Figure controls for uploaded data on the Salinity–δ¹⁸O page.
+- The Salinity–δ¹⁸O sampling map now follows the figure's color parameter and range.
+- Added a heading for the Salinity–δ¹⁸O filtered data tables and CSV downloads.
+- Removed the redundant caption describing the locations of the figure and map controls.
+- Improved the Salinity–δ¹⁸O sampling map's initial view for locations spanning the antimeridian.
+- Grouped Salinity–δ¹⁸O figure settings under clear headings.
+- Salinity–δ¹⁸O color ranges can now be entered using minimum and maximum values.
+- Color-range input precision follows the selected variable: integer year/month, one decimal for depth, and two decimals for other variables.
+- Moved Salinity–δ¹⁸O color settings above marker appearance controls.
+- Mapping reports missing or invalid coordinates separately from missing mapped values when uploaded points are excluded.
+- Normalize alternate uploaded longitude conventions for filtering and mapping while retaining original values.
+- Added a click-to-open hint to the Salinity–δ¹⁸O map controls.
+
+### Salinity axis labels
+
+- Salinity axis labels now use decimal precision appropriate to the selected tick spacing.
+- δ¹⁸O axis labels also adapt their decimal precision while retaining positive signs.
+
+
+
+### Regression counts
+
+- Hide the missing-color setting and explanation when Single color is selected.
+- Placed the missing-color upload switch below Color parameter and explained its effect on regression N.
+- The filtered regression now includes visible uploaded fallback markers and excludes hidden points, consistently with the plotted-row counts and CSV flags.
+- Labeled RMSE and R² with the corresponding regression datasets instead of internal abbreviations.
+
+- Clarified the background and filtered regression labels, including whether uploaded rows contribute to the filtered fit.
+
+- Corrected Salinity–δ¹⁸O regression N labels to reflect the actual rows used in each fit.
+
+
+### Interactive user data
+
+- Preserved reference marker appearance when uploads are emphasized in interactive 2D/3D; adjusted upload defaults to size 50 / outline 1.00 for 2D and size 10 / outline 0.01 for 3D/4D.
+
+- Added reference-style switches for uploaded data in the mapping, profile, section, and static scatter pages.
+
+- Added a reference-style toggle for uploaded points in interactive 2D and 3D/4D.
+
+- Added upload marker controls for shape, size, opacity, outline, and fixed or shared-colorbar color in interactive 2D and 3D/4D plots.
+- Added session uploads and shared filtering to the interactive 2D and 3D/4D pages, with separate filtered reference and upload CSV downloads.
+
+### Vertical section exports
+
+- Export filtered reference and uploaded data separately, with section-plot status and reasons.
+
+### Mapping exports
+
+- Separated filtered reference and uploaded exports and added static-map plot status.
+
+### Depth profile exports
+
+- Separated filtered reference and uploaded data exports and added plot status and exclusion reasons.
+
+### T–S and custom plot exports
+
+- Separated filtered reference and uploaded data exports and added plot status and missing-input reasons.
+
+### Salinity–δ¹⁸O filtered data
+
+- Download filtered reference and uploaded data separately, with scatter-plot status and exclusion reasons.
 
 ### Lower-barrier feedback and contribution guidance
 
@@ -27,7 +204,7 @@ GitHub Release and matching Zenodo archive are public at
   uploads. Its duplicate Shared-filter beta is now an opt-in legacy
   compatibility check; the public User Data Check & Quick Visualizer remains
   the normal route for upload validation, combined filtering, and quick
-  2D--4D exploration.
+  2D–4D exploration.
 - Removed internal overlap-provenance identifiers from Custom Parameter Plot
   and User Data Check & Quick Visualizer axes, preview tables, and
   user-facing downloads. They remain available only to the reversible
@@ -141,9 +318,9 @@ GitHub Release and matching Zenodo archive are public at
 ### Cross-dataset overlap screening (2026-10-05)
 
 - Recorded a read-only initial overlap screen for the bundled NASA GISS,
-  PAGES CoralHydro2k, and Around Japan collections. It found 4,068 NASA--Coral
+  PAGES CoralHydro2k, and Around Japan collections. It found 4,068 NASA–Coral
   candidate pairs at a review threshold (2,463 at a stricter threshold), and
-  139 strict Around Japan--NASA candidate pairs involving 131 rows principally
+  139 strict Around Japan–NASA candidate pairs involving 131 rows principally
   labelled `Yamamoto et al. (2001)` / `PI=KAWAI`.
 - Clarified that candidate-pair counts are not confirmed unique duplicate
   observations and that v1.3.4 removes no source records. This preliminary
@@ -179,7 +356,7 @@ GitHub Release and matching Zenodo archive are public at
   dependency comments to make `python -m pip install envgeo-seawater` the
   standard installation path. The Apple Silicon Conda procedure is now a
   fallback only for a PyProj or Cartopy installation failure.
-- Recorded Apple Silicon MacStudio clean-environment checks: Python 3.10--3.13
+- Recorded Apple Silicon MacStudio clean-environment checks: Python 3.10–3.13
   installed the published v1.3.4 package and started its launcher. Python 3.13
   builds the pinned NumPy and PyProj from source, so installation can take
   several minutes. Python 3.14 remains unsupported by the v1.3.4 fixed
@@ -590,7 +767,7 @@ GitHub Release and matching Zenodo archive are public at
 
 ### Release summary
 
-- From version 1.3 onward, development has substantially adopted AI coding assistants (OpenAI Codex, Anthropic Claude Code) for code review, implementation drafting, refactoring, tests, bug investigation, and documentation; every adopted change is reviewed, edited, and verified by the human author. See `docs/development_notes.md` and the project README for the full policy.
+- From version 1.3 onward, development has substantially adopted AI coding assistants (OpenAI Codex, Anthropic Claude Code) for code review, implementation drafting, refactoring, tests, bug investigation, and documentation; every adopted change is reviewed, edited, and verified by the human author. See the project README for the public-facing policy.
 - Established the shared browser-upload workflow for `User Data Check & Quick Visualizer` and compatible specialist workflows.
 - Made selected `Uploaded data` available through common Data filtering and integrated it into compatible calculations while preserving foreground marker rendering.
 - Improved Vertical Section upload handling and colorbar controls; its interpolation remains an experimental workflow requiring scientific validation.

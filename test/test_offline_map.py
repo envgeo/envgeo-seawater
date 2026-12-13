@@ -34,10 +34,11 @@ def _make_streamlit_stub():
     # cache_data / cache_resource – return identity decorator
     def _noop_deco(*args, **kwargs):
         def _wrap(fn):
+            fn.clear = mock.MagicMock()
             return fn
         # handle both @st.cache_data and @st.cache_data(ttl=…)
         if args and callable(args[0]):
-            return args[0]
+            return _wrap(args[0])
         return _wrap
 
     st.cache_data = _noop_deco

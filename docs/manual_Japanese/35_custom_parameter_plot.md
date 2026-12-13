@@ -24,8 +24,7 @@
 - **Marker transparency**
 - **Show background data**
 - **Show legend**
-- **Regression line** — 有効な X 値が 2 点以上あり、かつ値が異なる場合に、単純最小二乗回帰線、
-  回帰式、相関係数、件数を表示します。
+- **Regression line / Show regression equation and statistics** — 有効なX・Yの組が十分ある場合、単純最小二乗回帰線と、回帰式・RMSE・R²・件数をそれぞれ独立して表示できます。
 - **Axis ranges**
 - **Figure width / height**
 - **Tick font size / Label font size**

@@ -30,7 +30,7 @@ EnvGeo-Seawaterのソース構成を、開発者・レビュー担当者向け�
 | `34_T-S_diagram.py` | T–S図と近似σ0参照等値線。 | 現在の等値線は各点の密度ではない。将来のTEOS-10対応はT–S計画書に従う。 |
 | `35_Custom_Parameter_Plot.py` | 任意パラメータの柔軟な図。 | 共通のアップロード／フィルター挙動を守る。 |
 | `37_Depth_Profile.py` | 深度プロファイル。 | 共通フィルターとアップロードオーバーレイを使う。 |
-| `53_Vertical_Section_Visualizer.py` | A–B鉛直断面と任意の派生GEBCO海底地形。 | beta。Manual A–Bのオフライン縮退と科学的制約を明示し続ける。 |
+| `53_Vertical_Section_Visualizer.py` | A–B鉛直断面と任意の派生GEBCO海底地形。 | Manual A–Bのオフライン縮退と科学的制約を明示し続ける。 |
 | `80_Correlation_Overview.py` | 保持する相関／探索ワークフロー。 | 手書き開発期のアーカイブページ。必要なbug、互換性、安全性、配布上の修正だけを行う。 |
 | `90_Integrated_Visualizer_beta.py` | 開発／公開前版の統合Visualizer。 | 安定版の範囲外とし、標準では機能を増やさない。 |
 | `91_EnvGeo_Earthquake.py` | 専用Earthquakeアプリへの開発／公開前版リダイレクト。 | 別途監査するまでEarthquakeのpackage化を始めず、科学的ロジックをSeawaterへ移さない。 |

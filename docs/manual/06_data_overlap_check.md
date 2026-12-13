@@ -23,11 +23,13 @@ source records remain unchanged.
 ## Basic workflow
 
 1. Select a dataset pair.
-2. Set the Strong and broader Review criteria in the sidebar.
+2. Set the Strong and broader Review criteria in the two-column **Overlap criteria** section below the dataset pair.
 3. Select **Run overlap screen**.
 4. Inspect the exported tables and the side-by-side source-row viewer.
 5. Check the cited source, cruise, station, date, and analytical metadata
    before recording a final decision outside the source workbook.
+
+For each source, **Loaded** is the row count read, **Eligible** is the count with all required comparison fields before matching years and months, and **Excluded** is the count missing one or more required fields. The expandable per-field counts can overlap. The page distinguishes no eligible rows, no shared year/month, and no candidate pairs within the selected criteria.
 
 Bundled comparisons include EnvGeo Dataset [ECS–Japan Sea], Around Japan, NASA GISS
 global, and CoralHydro2k global. The page compares one selected pair at a
@@ -50,13 +52,13 @@ matching requirement in the initial screen.
 - **Provisional one-to-one rounding-compatible match**: a stricter subset of
   Strong candidates. Every comparison is compatible with decimal precision
   inferred from imported numeric values, and each source row is linked at most
-  once within a Year--Month group.
+  once within a Year–Month group.
 
 The provisional list remains a prioritised source-review list, not proof that
 two observations are duplicates. Different source files can contain rounded
 values, incomplete metadata, or nearby but genuinely distinct samples.
 These defaults are transparent initial screening criteria, not universal
-measurement-error thresholds; users can adjust them in the audit sidebar and
+measurement-error thresholds; users can adjust them in the main-page audit controls and
 should report the criteria used for a scientific result.
 
 ## Current bundled-data screening snapshot
@@ -122,6 +124,7 @@ for ordinary screening. It can record **Pending**, **Confirmed duplicate**, or
 remains only in the current browser session until the separate review-decision
 CSV is downloaded. It does not alter a workbook, create a persistent manifest,
 or control the reversible display screens.
+This provisional tool is intended for a small number of candidates; the decision CSV cannot currently be reloaded to resume a review. A recorded display action is not applied to current displays, filters, or source data, even for a confirmed decision.
 
 The audit includes source names, source-row IDs, citation fallbacks, absolute
 and signed differences, strict-threshold flags, and rounding allowances. The

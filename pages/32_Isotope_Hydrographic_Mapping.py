@@ -12,7 +12,7 @@ Last reviewed: 2026-09-30
 # =============================================================================
 # Page configuration / ページ設定
 # =============================================================================
-version = "1.3.5"
+version = "1.3.6.dev0"
 fig_title = "envgeo-seawater-database"
 
 import io
@@ -21,15 +21,21 @@ import math
 import cartopy.crs as ccrs
 import cartopy.io.shapereader as shapereader
 import matplotlib.pyplot as plt
+from matplotlib.ticker import FixedLocator
+from matplotlib.lines import Line2D
 import numpy as np
 import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
 import streamlit as st
 from scipy.interpolate import griddata
 
 import envgeo_assets
 import envgeo_user_data
 import envgeo_utils
+
+UPLOAD_COLOR_COLUMN = "__mapping_upload_color"
+UPLOAD_COLOR_CHOICE = "mapping_upload_color_source"
 
 MAP_PARAMETER_LABELS = {
     "d18O": r"$\delta^{18}$O (VSMOW)",
@@ -46,6 +52,49 @@ MAP_PARAMETER_PLOTLY_LABELS = {
     "Salinity": "Salinity",
     "Temperature_degC": "Temperature (degC)",
 }
+
+
+def add_source_legend(ax, reference_rows, uploaded_rows, uploaded_style,
+                      selected_parameter, show_nodata, show_legend, position,
+                      upload_only_color=False, contour=False):
+    """Describe only point series actually drawn on the static map."""
+    if not show_legend:
+        return
+    handles = []
+    if not reference_rows.empty:
+        handles.append(Line2D([], [], linestyle='none', marker='o', markersize=np.sqrt(2 if contour else 10),
+                              markerfacecolor='#777777', markeredgecolor='none',
+                              label='Reference data'))
+    if not uploaded_rows.empty:
+        style = envgeo_user_data.reference_marker_style(
+            uploaded_style, size=10, marker='o', alpha=0.7, color='#8C8C8C',
+            outline_color='face', outline_width=1.0)
+        use_colors = ((upload_only_color or style['color_mode'] == 'Use current colorbar when possible')
+                      and selected_parameter in uploaded_rows.columns)
+        values = pd.to_numeric(uploaded_rows[selected_parameter], errors='coerce') if use_colors else None
+        has_visible = not use_colors or bool(np.isfinite(values).any()) or show_nodata
+        if has_visible:
+            face = '#777777' if use_colors and np.isfinite(values).any() else style['color']
+            edge = face if style['outline_color'] == 'face' else style['outline_color']
+            handles.append(Line2D([], [], linestyle='none', marker=style['marker'],
+                                  markersize=np.sqrt(style['size']), markerfacecolor=face,
+                                  markeredgecolor=edge,
+                                  markeredgewidth=style['outline_width'],
+                                  alpha=style['alpha'], label='Uploaded data'))
+    if handles:
+        ax.legend(handles=handles, loc=position.lower(), fontsize=10, framealpha=0.85)
+
+def contour_is_narrow_band(drawable_cells):
+    """Heuristically detect a thin contour in display-grid coordinates.
+
+    表示格子上で細長いコンター領域を目安として検出する。
+    """
+    positions = np.argwhere(drawable_cells)
+    if len(positions) < 3:
+        return bool(len(positions))
+    centered = positions.astype(float) - positions.mean(axis=0)
+    lengths = np.linalg.svd(centered, compute_uv=False)
+    return bool(lengths[0] > 0 and lengths[1] / lengths[0] < 0.05)
 
 def safe_cartopy_extent(lon_min, lon_max, lat_min, lat_max, lon_domain_min, lon_domain_max):
     """
@@ -109,6 +158,10 @@ def map_display_preset_bounds(region_label, lon_center):
         return None
 
     lon_min, lon_max, lat_min, lat_max = envgeo_utils.MAP_REGION_PRESETS[region_label]["bounds"]
+    # A full-longitude preset must remain global under either map center.
+    # 全球経度のプリセットは、どちらの地図中心でも全球範囲を保つ。
+    if lon_max - lon_min >= 360:
+        return ((-180.0, 180.0) if lon_center == 0 else (0.0, 360.0)), (float(lat_min), float(lat_max))
     if lon_center == 0:
         if lon_min > 180:
             lon_min -= 360
@@ -123,6 +176,20 @@ def map_display_preset_bounds(region_label, lon_center):
             lon_max += 360
 
     return (float(lon_min), float(lon_max)), (float(lat_min), float(lat_max))
+
+def select_center_for_region_preset():
+    """Avoid splitting a preset at the map seam / 地域範囲が地図の端で分断されるのを防ぐ。"""
+    region = st.session_state.get("mapping_region_preset")
+    preset = envgeo_utils.MAP_REGION_PRESETS.get(region)
+    if not preset:
+        return
+    lon_min, lon_max, _, _ = preset["bounds"]
+    if lon_min < 180 < lon_max:
+        st.session_state["mapping_map_center"] = "Pacific (180°)"
+    elif lon_min < 0 < lon_max and lon_max - lon_min < 360:
+        st.session_state["mapping_map_center"] = "Atlantic (0°)"
+
+
 
 def get_parameter_color_range_defaults(parameter, ref_data, data_source_global):
     """
@@ -146,6 +213,29 @@ def get_parameter_color_range_defaults(parameter, ref_data, data_source_global):
         return -5.0, 45.0, default_range, 0.5
 
     return -20.0, 20.0, (-5.0, 5.0), 0.1
+
+def configure_map_gridlines(ax, longitude_spacing, latitude_spacing, font_size):
+    """Set geographic grid spacing and labels / 経緯度の目盛り間隔と文字を調整する。"""
+    grid = ax.gridlines(draw_labels=True, zorder=4)
+    # Zero retains Cartopy's automatic geographic ticks.
+    # 0の場合はCartopyの自動目盛りをそのまま使う。
+    # Anchor geographic intervals at zero and cover both sides of the date line.
+    # 0度を基準にして、日付変更線の両側に同じ間隔の目盛りを配置する。
+    if longitude_spacing:
+        n = int(math.floor(180.0 / longitude_spacing))
+        grid.xlocator = FixedLocator(np.arange(-n, n + 1) * longitude_spacing)
+    if latitude_spacing:
+        n = int(math.floor(90.0 / latitude_spacing))
+        grid.ylocator = FixedLocator(np.arange(-n, n + 1) * latitude_spacing)
+    grid.xlabel_style = {"size": font_size}
+    grid.ylabel_style = {"size": font_size}
+    return grid
+
+
+def upload_color_input_format(color_range):
+    """Choose input precision from the color span / 色範囲に応じて入力精度を選ぶ。"""
+    return envgeo_utils.upload_color_input_format(color_range)
+
 
 # =============================================================================
 # Bundled Natural Earth land mask / 同梱Natural Earth陸域マスク
@@ -185,7 +275,12 @@ def _load_ne50m_land_geometries():
         return []
     try:
         reader = shapereader.Reader(str(_NE50M_LAND_SHP))
-        return list(reader.geometries())
+        try:
+            return list(reader.geometries())
+        finally:
+            # Close shapefile handles even when geometry loading fails.
+            # 読み込み失敗時もシェープファイルを確実に閉じる。
+            reader.close()
     except Exception as exc:
         st.warning(
             f"Land mask (Natural Earth 50m) could not be loaded: {exc}. "
@@ -193,11 +288,12 @@ def _load_ne50m_land_geometries():
         )
         return []
 
+@envgeo_utils.synchronized_matplotlib_page
 def main():
     # =============================================================================
     # Page header / ページ見出し
     # =============================================================================
-    st.header(f'Isotope & Hydrographic Mapping ({version})')
+    envgeo_utils.page_heading('Isotope & Hydrographic Mapping', version)
     st.caption(
         "Map d18O, dD, d-excess, salinity, temperature, and related seawater parameters."
     )
@@ -257,9 +353,21 @@ def main():
             "Latitude column": "Latitude_degN",
         },
         "iso_map",
+        color_column_key=UPLOAD_COLOR_CHOICE,
+        color_controls_label="Static map controls",
     )
+    # Preserve an upload-only numeric column without changing bundled data.
+    # 同梱データを変更せず、アップロード専用の数値列を保持する。
+    upload_color_source = st.session_state.get(UPLOAD_COLOR_CHOICE, envgeo_user_data.COLUMN_NOT_ASSIGNED)
+    if upload_color_source != envgeo_user_data.COLUMN_NOT_ASSIGNED and upload_color_source in uploaded_df.columns:
+        uploaded_df = uploaded_df.copy()
+        uploaded_df[UPLOAD_COLOR_COLUMN] = pd.to_numeric(uploaded_df[upload_color_source], errors="coerce").replace([np.inf, -np.inf], np.nan)
+    # Keep upload availability and color values before filtering.
+    # アップロードの有無と色分け値はフィルター前に保持する。
+    upload_color_values = uploaded_df[UPLOAD_COLOR_COLUMN].dropna() if UPLOAD_COLOR_COLUMN in uploaded_df else pd.Series(dtype=float)
+    has_uploaded_data = not uploaded_df.empty
     uploaded_style = envgeo_user_data.render_marker_style_controls(
-        uploaded_df, "iso_map"
+        uploaded_df, "iso_map", enable_reference_match=True
     )
 
     # =============================================================================
@@ -282,7 +390,19 @@ def main():
          ref_data, data_source_ENVGEO, data_source_AROUND_JAPAN,
          uploaded_df=uploaded_df, uploaded_filter_key="isotope_mapping",
          uploaded_dataset_label=envgeo_utils.UPLOADED_DATA_LABEL,
+         allow_upload_geographic_bypass=True,
+         details_expander_label="📊 Details and statistics of filtered data (CSV download)",
+         area_preset_key="mapping_filter_area_preset",
      )
+    # Apply a named filter to the static-map initial view once.
+    # 地域フィルターの変更時だけ静的地図の初期表示を連動する。
+    filter_area = st.session_state.get("mapping_filter_area_preset", envgeo_utils.AREA_FILTER_MANUAL)
+    previous_filter_area = st.session_state.get("mapping_last_filter_area_preset")
+    if filter_area != previous_filter_area:
+        if filter_area in envgeo_utils.MAP_REGION_PRESETS:
+            st.session_state["mapping_region_preset"] = filter_area
+            select_center_for_region_preset()
+        st.session_state["mapping_last_filter_area_preset"] = filter_area
     # Use the selected integrated table for map and contour calculations.
     # アップロード行は、選択したマーカー書式で前景に重ね描きするために別途保持する。
     filtered_integrated_df = df1.copy()
@@ -306,240 +426,482 @@ def main():
         st.warning("No mappable isotope or hydrographic parameters are available.")
         return
 
+    # Keep plot counts with the filtering details, before the map section.
+    # 描画件数はフィルター情報とまとめ、地図セクションより上に表示する。
+    parameter_count_slot = st.empty()
+    upload_count_slot = st.empty()
+    # Show upload quality before the map section / 品質確認は地図の見出しより上に表示する。
+    if not uploaded_df.empty:
+        _uploaded_quality_df = envgeo_utils.get_quality_rows(uploaded_df)
+        with st.expander("Uploaded data quality check", expanded=False):
+            envgeo_utils.render_quality_flag_criteria_note()
+            st.write(
+                f"Quality-flagged rows: {len(_uploaded_quality_df):,} / "
+                f"{len(uploaded_df):,}"
+            )
+            if _uploaded_quality_df.empty:
+                st.success("No uploaded rows triggered the current quality rules.")
+            else:
+                st.dataframe(
+                    _uploaded_quality_df,
+                    **envgeo_utils.stretch_width_kwargs(st.dataframe),
+                )
+
+
     # =============================================================================
     # Map parameter and type / 地図パラメーターと種類
     # =============================================================================
-    st.subheader("Map")
-    parameter_col, map_type_col = st.columns([1, 1])
-    with parameter_col:
-        selected_parameter = st.selectbox(
-            "Mapped parameter",
-            map_parameter_options,
-            index=0,
-            help=(
-                "Choose the seawater parameter plotted on the map. "
-                "Rows without values for the selected parameter are excluded from the map."
-            ),
-        )
-    with map_type_col:
-        map_type = st.radio(
-            "Map type",
-            ("Scatter Map", "Contour Map"),
-            horizontal=True,
-        )
-    parameter_label = MAP_PARAMETER_LABELS.get(selected_parameter, selected_parameter)
-    parameter_plotly_label = MAP_PARAMETER_PLOTLY_LABELS.get(selected_parameter, selected_parameter)
-
+    st.subheader("Figure for Publications and Presentations")
     # =============================================================================
     # Map display controls / 地図表示の設定
     # =============================================================================
-    with st.sidebar.container(border=True):
-        st.subheader(getattr(envgeo_utils, "MAP_DISPLAY_SETTINGS_LABEL", "Map display settings"))
-        st.caption(envgeo_utils.AUTO_APPLY_NOTE)
+    # Style only the highlighted static-map control button.
+    # 静的地図設定のボタンだけを淡い青と青い枠で強調する。
+    st.markdown(
+        """<style>
+        button[data-testid="stPopoverButton"]:has(.stMarkdownColoredBackground) {
+            background-color: #e5f1ff;
+            border: 2px solid #2463a8;
+        }
+        button[data-testid="stPopoverButton"] .stMarkdownColoredBackground {
+            background-color: transparent !important;
+        }
+        button[data-testid="stPopoverButton"]:has(.stMarkdownColoredBackground) strong {
+            color: #16477d;
+            font-size: 1.2rem;
+        }
+        /* Match the map-center heading size to the other section headings.
+           地図中心の見出しの文字サイズを他の見出しに揃える。 */
+        /* Use the same bold weight for section headings in the controls.
+           設定内の各見出しの太さを統一する。 */
+        .st-key-mapping_static_controls [data-testid="stMarkdownContainer"] strong {
+            font-weight: 700;
+        }
+        .st-key-mapping_map_center [data-testid="stWidgetLabel"] p,
+        .st-key-mapping_map_type [data-testid="stWidgetLabel"] p {
+            font-size: 1rem;
+            font-weight: 700;
+        }
+        </style>""",
+        unsafe_allow_html=True,
+    )
+    # Static map settings sit above the figure without shifting it when opened.
+    # 静的地図の設定は図の直上にまとめ、開閉時も図を移動させない。
+    with st.popover(
+        ":blue-background[**Static map controls (click to open)**]",
+        **envgeo_utils.stretch_width_kwargs(st.popover),
+    ):
+        with st.container(height=320, border=False, key="mapping_static_controls"):
+            st.caption(":blue[**Changes in this section are applied automatically. Scroll to see all settings.**]")
+            # Keep map type and center together at the top of the controls.
+            # 地図の種類と中心を設定の最上部に横並びで配置する。
+            map_type_col, map_center_col = st.columns(2)
+            with map_type_col:
+                map_type = st.radio(
+                    "Map type",
+                    ("Scatter Map", "Contour Map"),
+                    key="mapping_map_type",
+                    horizontal=True,
+                )
+            with map_center_col:
+                center_option = st.radio(
+                    "**Map center**",
+                    ("Atlantic (0°)", "Pacific (180°)"),
+                    key="mapping_map_center",
+                    horizontal=True,
+                    help=(
+                        "Choose the central longitude of the static map: Atlantic (0°) "
+                        "or Pacific (180°). This changes the map display and longitude "
+                        "range, not the data filtering."
+                    ),
+                )
         
-        center_option = st.radio(
-            ":blue[Map Center:]",
-            ("Atlantic (0°)", "Pacific (180°)"),
-            horizontal=True
-        )
+            lon_center = 0 if "Atlantic" in center_option else 180
+
+            # Group the mapped parameter and colormap under one heading.
+            # 描画項目とカラーマップを共通の見出しの下にまとめる。
+            st.markdown("**Colors**")
+            parameter_col, colors_col = st.columns(2)
+            with parameter_col:
+                # Independent columns are currently supported by scatter maps only.
+                # 独自列は現時点では散布地図のみで選択できる。
+                upload_color_label = f"Uploaded: {upload_color_source}"
+                parameter_options = list(map_parameter_options)
+                if map_type == "Scatter Map" and UPLOAD_COLOR_COLUMN in uploaded_df.columns:
+                    parameter_options.append(upload_color_label)
+                parameter_choice = st.selectbox(
+                    "Mapped parameter",
+                    parameter_options,
+                    index=0,
+                    help=(
+                        "Choose the seawater parameter plotted on the map. "
+                        "The static map requires a value; the sampling location map "
+                        "shows missing reference values in a fixed color."
+                    ),
+                )
+            upload_only_color = parameter_choice == upload_color_label and upload_color_label in parameter_options
+            selected_parameter = UPLOAD_COLOR_COLUMN if upload_only_color else parameter_choice
+            parameter_display = str(upload_color_source) if upload_only_color else selected_parameter
+            if upload_only_color:
+                st.caption("Only uploaded data are color-coded; reference data use a fixed color.")
+            with colors_col:
+                colormap_options = envgeo_utils.get_plotly_colormap_options(parameter_display)
+                selected_colormap_label = st.selectbox(
+                    "Colormap",
+                    list(colormap_options.keys()),
+                    index=list(colormap_options.keys()).index("Jet"),
+                    help=(
+                        "Choose the color palette used for parameter maps. "
+                        "cmocean palettes are designed for oceanographic data."
+                    ),
+                )
+                reverse_colormap = st.checkbox("Reverse colormap", value=False, key="mapping_reverse_colormap")
+            map_plotly_colorscale = envgeo_utils.get_plotly_colormap(
+                parameter_display,
+                selected_colormap_label,
+                reverse=reverse_colormap,
+            )
+            map_matplotlib_colormap = envgeo_utils.get_matplotlib_colormap(
+                parameter_display,
+                selected_colormap_label,
+            )
+
+            if reverse_colormap:
+                map_matplotlib_colormap = map_matplotlib_colormap.reversed()
+
+            # Reserve the color range here; its state key depends on the region below.
+            # 色範囲をここに表示し、状態キーは後方の領域設定から決める。
+            color_range_slot = st.container()
+
+            # Show upload-specific controls only when data has been uploaded.
+            # アップロード専用の設定はデータがある場合だけ表示する。
+            show_nodata_uploaded = True
+            if has_uploaded_data:
+                # Preserve this choice when the map extent or center changes.
+                # 地図範囲や中心を変更しても欠損地点の表示設定を保持する。
+                show_nodata_uploaded = st.checkbox(
+                    f"Show uploaded points without {parameter_display} values",
+                    value=True,
+                    key="mapping_show_nodata_uploaded",
+                    help="Show or hide uploaded points without the selected value in the static map. The sampling location map has its own legend controls.",
+                )
+
+
+            # Re-map longitudes into the visible 360-degree window of the selected map center.
+            # 選択した地図中心で見えている 360 度の範囲に経度を並べ替える。
+            def normalize_lon_to_center(lon, center):
+                return ((np.asarray(lon) - (center - 180)) % 360) + (center - 180)
+
+            # Pacific-centered maps use 0-360 so regional windows such as 120-240E remain selectable.
+            # 太平洋中心では 0-360 を使い、120-240E のような範囲をそのまま選べるようにする。
+            lon_slider_min = -180 if lon_center == 0 else 0
+            lon_slider_max = 180 if lon_center == 0 else 360
         
-        lon_center = 0 if "Atlantic" in center_option else 180
+            # --- 図のスケール設定 (表示は整数、内部計算は微小オフセットあり) ---
+            if ref_data == data_source_ENVGEO:
+                # 地図の描画範囲（日本海）
+                map_lon_default = (120, 145)
+                map_lat_default = (20, 45)
 
-        colormap_options = envgeo_utils.get_plotly_colormap_options(selected_parameter)
-        selected_colormap_label = st.selectbox(
-            "Colormap",
-            list(colormap_options.keys()),
-            index=list(colormap_options.keys()).index("Jet"),
-            help=(
-                "Choose the color palette used for parameter maps. "
-                "cmocean palettes are designed for oceanographic data."
-            ),
-        )
-        map_plotly_colorscale = envgeo_utils.get_plotly_colormap(
-            selected_parameter,
-            selected_colormap_label,
-        )
-        map_matplotlib_colormap = envgeo_utils.get_matplotlib_colormap(
-            selected_parameter,
-            selected_colormap_label,
-        )
-
-        # Re-map longitudes into the visible 360-degree window of the selected map center.
-        # 選択した地図中心で見えている 360 度の範囲に経度を並べ替える。
-        def normalize_lon_to_center(lon, center):
-            return ((np.asarray(lon) - (center - 180)) % 360) + (center - 180)
-
-        # Pacific-centered maps use 0-360 so regional windows such as 120-240E remain selectable.
-        # 太平洋中心では 0-360 を使い、120-240E のような範囲をそのまま選べるようにする。
-        lon_slider_min = -180 if lon_center == 0 else 0
-        lon_slider_max = 180 if lon_center == 0 else 360
-        
-        # --- 図のスケール設定 (表示は整数、内部計算は微小オフセットあり) ---
-        if ref_data == data_source_ENVGEO:
-            # 地図の描画範囲（日本海）
-            map_lon_default = (120, 145)
-            map_lat_default = (20, 45)
-            lat_slider_min, lat_slider_max = 0, 70
-
-        elif ref_data == data_source_AROUND_JAPAN:
-            # 地図の描画範囲（日本周辺）
-            map_lon_default = (120, 180) if lon_center == 0 else (120, 240)
-            map_lat_default = (0, 55)
-            lat_slider_min, lat_slider_max = -70, 70
+            elif ref_data == data_source_AROUND_JAPAN:
+                # 地図の描画範囲（日本周辺）
+                map_lon_default = (120, 180) if lon_center == 0 else (120, 240)
+                map_lat_default = (0, 55)
     
-        else:
-            # 地図の描画範囲（全体）
-            map_lon_default = (-180, 180) if lon_center == 0 else (0, 360)
-            map_lat_default = (-90, 90)
+            else:
+                # 地図の描画範囲（全体）
+                map_lon_default = (-180, 180) if lon_center == 0 else (0, 360)
+                map_lat_default = (-90, 90)
+
+            # The display extent is independent of the selected dataset.
+            # 地図の表示範囲は選択したデータセットに関係なく全球から選べる。
             lat_slider_min, lat_slider_max = -90, 90
 
-        dataset_lon_default = map_lon_default
-        dataset_lat_default = map_lat_default
+            dataset_lon_default = map_lon_default
+            dataset_lat_default = map_lat_default
 
-        region_preset_options = ["Dataset default"] + list(envgeo_utils.MAP_REGION_PRESETS)
-        region_preset = st.selectbox(
-            "Region preset",
-            region_preset_options,
-            index=0,
-            help=(
-                "Set the map display extent from a common ocean-region preset. "
-                "This changes only the figure view, not the sidebar-filtered data."
-            ),
-        )
-        preset_bounds = map_display_preset_bounds(region_preset, lon_center)
-        if preset_bounds is not None:
-            preset_lon_default, preset_lat_default = preset_bounds
-            candidate_lon_default = (
-                max(lon_slider_min, int(math.floor(preset_lon_default[0]))),
-                min(lon_slider_max, int(math.ceil(preset_lon_default[1]))),
-            )
-            candidate_lat_default = (
-                max(lat_slider_min, int(math.floor(preset_lat_default[0]))),
-                min(lat_slider_max, int(math.ceil(preset_lat_default[1]))),
-            )
-            if (
-                candidate_lon_default[0] < candidate_lon_default[1]
-                and candidate_lat_default[0] < candidate_lat_default[1]
-            ):
-                map_lon_default = candidate_lon_default
-                map_lat_default = candidate_lat_default
+            st.markdown("**Map extent**")
+            region_preset_options = ["Dataset default"] + list(envgeo_utils.MAP_REGION_PRESETS)
+            region_col, fit_col = st.columns(2, vertical_alignment="bottom")
+            with region_col:
+                region_preset = st.selectbox(
+                    "Region preset",
+                    region_preset_options,
+                    index=0,
+                    key="mapping_region_preset",
+                    on_change=select_center_for_region_preset,
+                    help=(
+                        "Set the map display extent from a common ocean-region preset. "
+                        "The map center changes automatically when needed to show the region. "
+                        "This changes only the figure view, not the sidebar-filtered data."
+                    ),
+                )
+            preset_bounds = map_display_preset_bounds(region_preset, lon_center)
+            if preset_bounds is not None:
+                preset_lon_default, preset_lat_default = preset_bounds
+                candidate_lon_default = (
+                    max(lon_slider_min, int(math.floor(preset_lon_default[0]))),
+                    min(lon_slider_max, int(math.ceil(preset_lon_default[1]))),
+                )
+                candidate_lat_default = (
+                    max(lat_slider_min, int(math.floor(preset_lat_default[0]))),
+                    min(lat_slider_max, int(math.ceil(preset_lat_default[1]))),
+                )
+                if (
+                    candidate_lon_default[0] < candidate_lon_default[1]
+                    and candidate_lat_default[0] < candidate_lat_default[1]
+                ):
+                    map_lon_default = candidate_lon_default
+                    map_lat_default = candidate_lat_default
+                else:
+                    map_lon_default = dataset_lon_default
+                    map_lat_default = dataset_lat_default
+
+            map_state_key = f"map_display::{ref_data}::{lon_center}::{region_preset}"
+
+            def apply_upload_fit():
+                current_lon = st.session_state.get(f"{map_state_key}::longitude", map_lon_default)
+                current_lat = st.session_state.get(f"{map_state_key}::latitude", map_lat_default)
+                fitted = envgeo_utils.fit_region_and_uploaded_locations(current_lon, current_lat, lon_center, uploaded_df)
+                if fitted is None:
+                    st.session_state["mapping_upload_fit_message"] = "No filtered uploaded locations have valid coordinates."
+                    return
+                fitted_center, fitted_lon, fitted_lat = fitted
+                st.session_state["mapping_map_center"] = (
+                    "Atlantic (0°)" if fitted_center == 0 else "Pacific (180°)"
+                )
+                fitted_key = f"map_display::{ref_data}::{fitted_center}::{region_preset}"
+                st.session_state[f"{fitted_key}::longitude"] = fitted_lon
+                st.session_state[f"{fitted_key}::latitude"] = fitted_lat
+                st.session_state["mapping_upload_fit_message"] = "Map extent fitted to the current region and valid uploaded locations."
+
+            with fit_col:
+                st.button(
+                    "Fit region and uploaded locations",
+                    on_click=apply_upload_fit,
+                    help="Expand the current map extent to include filtered uploaded locations with valid coordinates. You can adjust the extent afterwards.",
+                )
+            if st.session_state.get("mapping_upload_fit_message"):
+                st.caption(st.session_state.pop("mapping_upload_fit_message"))
+
+            if upload_only_color:
+                # Default to the uploaded values, including when filters hide all rows.
+                # フィルターで全行が隠れた場合も元のアップロード値で範囲を決める。
+                color_values = upload_color_values
+                if color_values.empty:
+                    color_range_default = (0.0, 1.0)
+                else:
+                    low, high = float(color_values.min()), float(color_values.max())
+                    if low < high:
+                        color_range_default = (low, high)
+                    else:
+                        # Equal limits cannot define a color scale.
+                        # 全値が同じ場合だけ表示に必要な幅を設ける。
+                        margin = abs(low) * 0.05 if low else 0.01
+                        color_range_default = (low - margin, high + margin)
+                color_range_min, color_range_max = -1e100, 1e100
+                color_input_step, color_input_format = upload_color_input_format(color_range_default)
             else:
-                map_lon_default = dataset_lon_default
-                map_lat_default = dataset_lat_default
+                color_range_min, color_range_max, color_range_default, color_range_step = (
+                    get_parameter_color_range_defaults(selected_parameter, ref_data, data_source_GLOBAL)
+                )
+                color_input_step, color_input_format = 0.01, "%.2f"
 
-        map_state_key = f"map_display::{ref_data}::{lon_center}::{region_preset}"
+            # Pair longitude and latitude controls to reduce scrolling.
+            # 経度・緯度の設定を並べてスクロールを減らす。
+            longitude_col, latitude_col = st.columns(2)
+            with longitude_col:
+                map_lon_raw = st.slider(
+                    "Map Longitude",
+                    lon_slider_min,
+                    lon_slider_max,
+                    map_lon_default,
+                    step=1,
+                    key=f"{map_state_key}::longitude",
+                )
+            with latitude_col:
+                map_lat_raw = st.slider(
+                    "Map Latitude",
+                    lat_slider_min,
+                    lat_slider_max,
+                    map_lat_default,
+                    step=1,
+                    key=f"{map_state_key}::latitude",
+                )
 
-        color_range_min, color_range_max, color_range_default, color_range_step = (
-            get_parameter_color_range_defaults(
-                selected_parameter,
-                ref_data,
-                data_source_GLOBAL,
+            with color_range_slot:
+                color_key_suffix = f"{parameter_choice}::exact" if upload_only_color else parameter_choice
+                # Numeric limits allow precise color-range selection.
+                # 色範囲を数値で正確に指定できるようにする。
+                color_min_col, color_max_col = st.columns(2)
+                with color_min_col:
+                    color_minimum = st.number_input(
+                        "Color minimum", min_value=float(color_range_min),
+                        max_value=float(color_range_max), value=float(color_range_default[0]),
+                        step=color_input_step, format=color_input_format,
+                        key=f"{map_state_key}::color_min::{color_key_suffix}",
+                    )
+                with color_max_col:
+                    color_maximum = st.number_input(
+                        "Color maximum", min_value=float(color_range_min),
+                        max_value=float(color_range_max), value=float(color_range_default[1]),
+                        step=color_input_step, format=color_input_format,
+                        key=f"{map_state_key}::color_max::{color_key_suffix}",
+                    )
+                if color_minimum >= color_maximum:
+                    st.warning("Color minimum must be less than color maximum.")
+                    st.stop()
+                selected_color_range = (color_minimum, color_maximum)
+            st.markdown("**Colorbar and labels**")
+            # Let publication figures omit headings without changing their data.
+            # 図のデータを変えず、タイトルの表示だけを切り替える。
+            show_map_title = st.checkbox(
+                "Show figure title", value=True, key="mapping_show_figure_title",
+                help="Show or hide the static map title; labels remain visible.",
             )
-        )
+            # Pair related label and colorbar controls in two columns.
+            # ラベルとカラーバーの関連設定を２列に並べる。
+            isotope_col, font_col = st.columns(2)
+            with isotope_col:
+                isotope_style = st.selectbox(
+                    "Isotope label style", envgeo_utils.ISOTOPE_LABEL_STYLES,
+                    key="mapping_isotope_label_style",
+                )
+            with font_col:
+                colorbar_font_size = st.number_input(
+                    "Colorbar font size",
+                    min_value=8,
+                    max_value=20,
+                    value=12,
+                    step=1,
+                    key=f"{map_state_key}::colorbar_font_size",
+                    help="Adjust the label and tick font size of the parameter colorbar.",
+                )
+            thickness_col, length_col = st.columns(2)
+            with thickness_col:
+                # Use a shorter default for both Japan-region data sources.
+                # 日本周辺の２種類のデータではカラーバーを短くする。
+                colorbar_thickness_value = st.number_input(
+                    "Colorbar thickness",
+                    min_value=2,
+                    max_value=10,
+                    value=4,
+                    step=1,
+                    key=f"{map_state_key}::colorbar_thickness",
+                    help=(
+                        "Adjust the thickness of the horizontal parameter colorbar "
+                        "in the Matplotlib scatter and contour maps."
+                    ),
+                )
+            with length_col:
+                colorbar_length_value = st.number_input(
+                    "Colorbar length",
+                    min_value=40,
+                    max_value=100,
+                    value=50 if ref_data in (data_source_ENVGEO, data_source_AROUND_JAPAN) else 90,
+                    step=1,
+                    key=f"{map_state_key}::colorbar_length",
+                    help=(
+                        "Adjust the displayed length of the horizontal parameter colorbar. "
+                        "100 uses the full available width."
+                    ),
+                )
 
-        map_lon_raw = st.slider(
-            "Map Longitude",
-            lon_slider_min,
-            lon_slider_max,
-            map_lon_default,
-            step=1,
-            key=f"{map_state_key}::longitude",
-        )
-        map_lat_raw = st.slider(
-            "Map Latitude",
-            lat_slider_min,
-            lat_slider_max,
-            map_lat_default,
-            step=1,
-            key=f"{map_state_key}::latitude",
-        )
+            st.markdown("**Legend**")
+            legend_col, legend_location_col = st.columns(2)
+            with legend_col:
+                show_source_legend = st.checkbox(
+                    'Show data source legend', value=False, key='mapping_show_source_legend',
+                    help='Show which markers represent reference and uploaded data on the static map.')
+            with legend_location_col:
+                source_legend_position = st.selectbox(
+                    'Legend position', ['Upper right', 'Upper left', 'Lower right', 'Lower left'],
+                    key='mapping_source_legend_position', disabled=not show_source_legend)
 
-        selected_color_range = st.slider(
-            label=f"{selected_parameter} range for colorbar",
-            min_value=color_range_min,
-            max_value=color_range_max,
-            value=color_range_default,
-            step=color_range_step,
-            key=f"{map_state_key}::color_range::{selected_parameter}",
-        )
-        colorbar_thickness_value = st.slider(
-            "Colorbar thickness",
-            min_value=2,
-            max_value=10,
-            value=4,
-            step=1,
-            key=f"{map_state_key}::colorbar_thickness",
-            help=(
-                "Adjust the thickness of the horizontal parameter colorbar "
-                "in the Matplotlib scatter and contour maps."
-            ),
-        )
-        colorbar_length_value = st.slider(
-            "Colorbar length",
-            min_value=40,
-            max_value=100,
-            value=90,
-            step=5,
-            key=f"{map_state_key}::colorbar_length",
-            help=(
-                "Adjust the displayed length of the horizontal parameter colorbar. "
-                "100 uses the full available width."
-            ),
-        )
-        colorbar_font_size = st.number_input(
-            "Colorbar font size",
-            min_value=8,
-            max_value=20,
-            value=12,
-            step=1,
-            key=f"{map_state_key}::colorbar_font_size",
-            help="Adjust the label and tick font size of the parameter colorbar.",
-        )
+            # Control geographic grid labels independently from the colorbar.
+            # 経緯度目盛りの表示をカラーバーとは別に調整する。
+            st.markdown("**Map grid and ticks**")
+            longitude_tick_col, latitude_tick_col = st.columns(2)
+            with longitude_tick_col:
+                longitude_tick_spacing = st.number_input(
+                    "Longitude grid spacing (°)", min_value=0.0, max_value=180.0, value=0.0, step=1.0,
+                    key="mapping_longitude_tick_spacing",
+                    help="Spacing in degrees between longitude gridlines; 0 uses automatic spacing.",
+                )
+            with latitude_tick_col:
+                latitude_tick_spacing = st.number_input(
+                    "Latitude grid spacing (°)", min_value=0.0, max_value=90.0, value=0.0, step=1.0,
+                    key="mapping_latitude_tick_spacing",
+                    help="Spacing in degrees between latitude gridlines; 0 uses automatic spacing.",
+                )
+            # Bound grid density to keep small accidental inputs from exhausting memory.
+            # 小さすぎる間隔による過剰な目盛り生成を防ぐ。
+            if any(0 < spacing < 0.1 for spacing in (longitude_tick_spacing, latitude_tick_spacing)):
+                st.error("Grid spacing must be 0 (automatic) or at least 0.1°.")
+                st.stop()
+            grid_tick_font_size = st.number_input(
+                "Map tick font size", min_value=6, max_value=30, value=15, step=1,
+                key="mapping_tick_font_size",
+                help="Font size for longitude and latitude labels on the static map.",
+            )
 
-        # Uploaded points without the mapped value / 色分け値がないアップロード地点
-        show_nodata_uploaded = st.checkbox(
-            f"Show uploaded points without {selected_parameter} values",
-            value=True,
-            key=f"{map_state_key}::show_nodata_uploaded",
-            help="Show or hide uploaded map points that have no value for the mapped parameter.",
-        )
+            parameter_min, parameter_max = selected_color_range
+            colorbar_thickness = colorbar_thickness_value / 100
+            colorbar_length = colorbar_length_value / 100
 
-        parameter_min, parameter_max = selected_color_range
-        colorbar_thickness = colorbar_thickness_value / 100
-        colorbar_length = colorbar_length_value / 100
+            # A small offset keeps full-domain Cartopy extents away from the projection seam.
+            # 微小オフセットにより、Cartopy投影の境界線と完全一致する範囲を避ける。
+            map_lon_min, map_lon_max = map_lon_raw[0] - 0.001, map_lon_raw[1] + 0.001
+            map_lat_min, map_lat_max = map_lat_raw[0] - 0.001, map_lat_raw[1] + 0.001
 
-        # A small offset keeps full-domain Cartopy extents away from the projection seam.
-        # 微小オフセットにより、Cartopy投影の境界線と完全一致する範囲を避ける。
-        map_lon_min, map_lon_max = map_lon_raw[0] - 0.001, map_lon_raw[1] + 0.001
-        map_lat_min, map_lat_max = map_lat_raw[0] - 0.001, map_lat_raw[1] + 0.001
+
+    # Show the sidebar hint whenever a file is loaded, even if filters hide it.
+    # 絞り込み後に対象行がなくても、アップロード時は設定場所を案内する。
+    if has_uploaded_data:
+        st.caption(":red[Uploaded data columns and marker styles can be adjusted in the sidebar.]")
+
+    if upload_only_color:
+        parameter_label = parameter_display
+        parameter_plotly_label = parameter_display
+    elif selected_parameter in ("d18O", "dD", "d-excess"):
+        reference = "VSMOW" if selected_parameter in ("d18O", "dD") else None
+        parameter_label = envgeo_utils.isotope_figure_label(selected_parameter, isotope_style, reference)
+        parameter_plotly_label = envgeo_utils.isotope_figure_label(selected_parameter, isotope_style, reference, plotly=True)
+    else:
+        parameter_label = MAP_PARAMETER_LABELS.get(selected_parameter, selected_parameter)
+        parameter_plotly_label = MAP_PARAMETER_PLOTLY_LABELS.get(selected_parameter, selected_parameter)
+
 
     # =============================================================================
     # Map preparation and drawing / 地図の準備と描画
     # =============================================================================
 
-    st.caption(getattr(envgeo_utils, "MAP_AREA_HELP_TEXT", "Map center, extent, colormap, and figure settings can be adjusted in the sidebar."))
 
     # -----------------------------------------------------------------------------
     # Parameter availability / 選択パラメーターの有効値
     # -----------------------------------------------------------------------------
-    original_len_df1 = len(df1)
-    df1 = df1.dropna(subset=[selected_parameter])
-    removed_len_df1 = original_len_df1 - len(df1)
-    plotted_len_df1 = original_len_df1 - removed_len_df1
+    reference_location_rows = df1.loc[df1['Dataset'].ne(envgeo_utils.UPLOADED_DATA_LABEL)].copy()
+    if not upload_only_color:
+        df1 = df1.dropna(subset=[selected_parameter])
+    # Draw reference and uploaded markers separately.
+    # 同梱地点とアップロード地点を別々に描画する。
+    reference_map_rows = df1.loc[df1['Dataset'].ne(envgeo_utils.UPLOADED_DATA_LABEL)].copy()
 
-    if removed_len_df1 > 0:
-        st.caption(
-            f":red[Note: {plotted_len_df1} samples were plotted and "
-            f"{removed_len_df1} samples were excluded due to no {selected_parameter} data.]"
-        )
-
-    if df1.empty:
-        st.warning(f"No valid {selected_parameter} data are available for the selected conditions.")
-        return
+    # A static parameter map needs at least one finite value with valid
+    # coordinates. Keep all filtered rows for the location map and CSV.
+    _mapped_values = pd.to_numeric(
+        filtered_integrated_df.get(selected_parameter, pd.Series(np.nan, index=filtered_integrated_df.index)),
+        errors="coerce",
+    )
+    _mapped_lon = pd.to_numeric(filtered_integrated_df.get("Longitude_degE", pd.Series(np.nan, index=filtered_integrated_df.index)), errors="coerce")
+    _mapped_lat = pd.to_numeric(filtered_integrated_df.get("Latitude_degN", pd.Series(np.nan, index=filtered_integrated_df.index)), errors="coerce")
+    _mapped_valid = (np.isfinite(_mapped_values) & np.isfinite(_mapped_lon) & np.isfinite(_mapped_lat)
+                     & _mapped_lon.between(-180, 180) & _mapped_lat.between(-90, 90)).fillna(False)
+    static_map_available = bool(_mapped_valid.any())
     # -----------------------------------------------------------------------------
     # Figure title and file name / 図題とファイル名
     # -----------------------------------------------------------------------------
-    main_title = f"{fig_title} - {selected_parameter}"
+    main_title = f"{fig_title} - {parameter_display}"
     
     # Compact month-range text for the figure title. / 月範囲を図題用に短縮する。
     if len(selected_months) == 12:
@@ -561,14 +923,22 @@ def main():
         
         
 
-    sub_title = f"Lon:{sld_lon_min}-{sld_lon_max}, Lat:{sld_lat_min}-{sld_lat_max}, Y:{sld_year_min}-{sld_year_max}, M:{month_display}, S:{sld_sal_min}-{sld_sal_max}, D:{sld_depth_min}-{sld_depth_max}m"
+    sub_title = f"Lon:{sld_lon_min}-{sld_lon_max}, Lat:{sld_lat_min}-{sld_lat_max}, Y:{envgeo_utils.format_year_filter_range(sld_year_min, sld_year_max)}, M:{month_display}, S:{sld_sal_min}-{sld_sal_max}, D:{sld_depth_min}-{sld_depth_max}m"
 
     main_title2 = sub_title
-    title_head = f"{main_title}\n{sub_title}"
+    # A dateline-crossing filter uses the preset, not the disabled longitude slider.
+    # 日付変更線をまたぐ場合は、無効のスライダーではなくプリセット範囲を記載する。
+    title_conditions = sub_title
+    if envgeo_utils.region_preset_crosses_dateline(filter_area):
+        west, east, _, _ = envgeo_utils.MAP_REGION_PRESETS[filter_area]["bounds"]
+        title_conditions = sub_title.replace(
+            f"Lon:{sld_lon_min}-{sld_lon_max}", f"Lon:{west:g}°E–{360 - east:g}°W", 1
+        )
+    title_head = f"{main_title}\nFilter: {title_conditions}"
     title_head2 = title_head.replace('_', ' ')
 
     # File names for downloaded figures / 図保存用のファイル名
-    safe_parameter_name = envgeo_utils.safe_filename_text(selected_parameter)
+    safe_parameter_name = envgeo_utils.safe_filename_text(parameter_display)
 
     # -----------------------------------------------------------------------------
     # Uploaded-data preparation and quality check / アップロードデータの前処理と品質確認
@@ -588,49 +958,10 @@ def main():
             )
             uploaded_map_valid = (
                 _udf.dropna(subset=["Longitude_degE", "Latitude_degN"])
-                .loc[lambda d: d["Latitude_degN"].between(-90, 90)]
+                .loc[lambda d: d["Latitude_degN"].between(-90, 90)
+                     & d["Longitude_degE"].between(-180, 180)]
                 .copy()
             )
-        _u_total = len(uploaded_df)
-        _u_plotted = len(uploaded_map_valid)
-        if (
-            _has_position
-            and uploaded_style["color_mode"] == "Use current colorbar when possible"
-            and selected_parameter in uploaded_map_valid.columns
-            and not show_nodata_uploaded
-        ):
-            _u_plotted = int(
-                pd.to_numeric(
-                    uploaded_map_valid[selected_parameter], errors="coerce"
-                ).notna().sum()
-            )
-        _u_excluded = _u_total - _u_plotted
-        if _has_position:
-            st.caption(
-                f":blue[Uploaded overlay: {_u_plotted:,} / {_u_total:,} samples "
-                f"plotted ({_u_excluded:,} excluded due to missing or invalid "
-                "longitude/latitude).]"
-            )
-        else:
-            st.info(
-                "Uploaded data is not shown because longitude and latitude "
-                "columns are not assigned. "
-                "Use \"Uploaded data columns\" in the sidebar."
-            )
-        _uploaded_quality_df = envgeo_utils.get_quality_rows(uploaded_df)
-        with st.expander("Uploaded data quality check", expanded=False):
-            envgeo_utils.render_quality_flag_criteria_note()
-            st.write(
-                f"Quality-flagged rows: {len(_uploaded_quality_df):,} / "
-                f"{_u_total:,}"
-            )
-            if _uploaded_quality_df.empty:
-                st.success("No uploaded rows triggered the current quality rules.")
-            else:
-                st.dataframe(
-                    _uploaded_quality_df,
-                    **envgeo_utils.stretch_width_kwargs(st.dataframe),
-                )
 
     plt.rcParams["font.size"] = 15
 
@@ -645,14 +976,65 @@ def main():
         lon_slider_max,
     )
 
+    # Use identical visibility rules for counts and the downloadable tables.
+    # 描画件数とCSVの描画状態に同じ表示条件を使う。
+    reference_rows, upload_rows = envgeo_utils.split_uploaded_rows(
+        filtered_integrated_df, envgeo_utils.UPLOADED_DATA_LABEL
+    )
+    upload_needs_parameter = (
+        (upload_only_color or uploaded_style.get('match_reference', False)
+         or uploaded_style['color_mode'] == 'Use current colorbar when possible')
+        and selected_parameter in upload_rows.columns and not show_nodata_uploaded
+    )
+    upload_value_column = upload_color_source if upload_only_color else selected_parameter
+
+    def visible_map_coordinates(frame):
+        lon = pd.to_numeric(frame.get('Longitude_degE', pd.Series(np.nan, index=frame.index)), errors='coerce')
+        lat = pd.to_numeric(frame.get('Latitude_degN', pd.Series(np.nan, index=frame.index)), errors='coerce')
+        wrapped_lon = ((lon - (lon_center - 180)) % 360) + (lon_center - 180)
+        return (np.isfinite(lon) & np.isfinite(lat) & lon.between(-180, 180) & lat.between(-90, 90) &
+                wrapped_lon.between(map_lon_min, map_lon_max) &
+                lat.between(map_lat_min, map_lat_max)).fillna(False)
+
+    def visible_rows(frame, required):
+        valid = visible_map_coordinates(frame)
+        for column in required:
+            values = frame.get(column, pd.Series(np.nan, index=frame.index))
+            valid &= np.isfinite(pd.to_numeric(values, errors='coerce')).fillna(False)
+        return valid
+
+    reference_required = [] if upload_only_color else [selected_parameter]
+    upload_required = [upload_value_column] if upload_needs_parameter else []
+    reference_visible = visible_rows(reference_rows, reference_required)
+    upload_visible = visible_rows(upload_rows, upload_required)
+    if not static_map_available:
+        reference_visible[:] = False
+        upload_visible[:] = False
+    total_rows = len(reference_rows) + len(upload_rows)
+    plotted_rows = int(reference_visible.sum() + upload_visible.sum())
+    parameter_count_slot.caption(
+        f":blue[Filtered plot: {plotted_rows:,} / {total_rows:,} plotted "
+        f"({total_rows - plotted_rows:,} excluded; see filtered datasets for reasons).]"
+    )
+    if not upload_rows.empty:
+        upload_count_slot.caption(
+            f":blue[Uploaded overlay: {int(upload_visible.sum()):,} / {len(upload_rows):,} "
+            f"plotted ({len(upload_rows) - int(upload_visible.sum()):,} excluded).]"
+        )
+
     # =============================================================================
     # Scatter or contour map / 散布図またはコンター地図
     # =============================================================================
-    if map_type == "Scatter Map":
+    if not static_map_available:
+        st.info(
+            f"The static map cannot be drawn: no rows have both a valid {parameter_display} "
+            "value and valid coordinates. See the sampling location map below."
+        )
+    elif map_type == "Scatter Map":
         # -------------------------------------------------------------------------
         # Scatter map / 散布図
         # -------------------------------------------------------------------------
-        fig = plt.figure(figsize=(12, 8), facecolor="white", dpi=150)
+        fig = envgeo_utils.new_matplotlib_figure(figsize=(12, 8), facecolor="white", dpi=150)
         
         ax = fig.add_subplot(
             1, 1, 1,
@@ -683,24 +1065,26 @@ def main():
             color="0.35",
             linewidth=0.6,
         )
-        ax.gridlines(draw_labels=True, zorder=4)
+        configure_map_gridlines(ax, longitude_tick_spacing, latitude_tick_spacing, grid_tick_font_size)
         
         # Plot points in the longitude frame used by the selected map extent.
         # 選択した表示範囲と同じ経度系に変換して観測点を描画する。
-        lon_wrapped = normalize_lon_to_center(df1["Longitude_degE"].values, lon_center)
+        lon_wrapped = normalize_lon_to_center(reference_map_rows["Longitude_degE"].values, lon_center)
         
-        ax_scatter = ax.scatter(
-            lon_wrapped,
-            df1["Latitude_degN"],
-            c=df1[selected_parameter],
-            cmap=map_matplotlib_colormap,
-            s=10,
-            alpha=0.7,
-            vmin=parameter_min,
-            vmax=parameter_max,
-            transform=ccrs.PlateCarree(),
-            zorder=1
-        )
+        if upload_only_color:
+            ax.scatter(lon_wrapped, reference_map_rows["Latitude_degN"], c="#8C8C8C",
+                       s=10, alpha=0.7, transform=ccrs.PlateCarree(), zorder=1)
+            ax_scatter = plt.cm.ScalarMappable(
+                norm=plt.Normalize(vmin=parameter_min, vmax=parameter_max),
+                cmap=map_matplotlib_colormap,
+            )
+        else:
+            ax_scatter = ax.scatter(
+                lon_wrapped, reference_map_rows["Latitude_degN"],
+                c=reference_map_rows[selected_parameter], cmap=map_matplotlib_colormap,
+                s=10, alpha=0.7, vmin=parameter_min, vmax=parameter_max,
+                transform=ccrs.PlateCarree(), zorder=1,
+            )
         
         # Parameter colorbar / パラメーターのカラーバー
         cbar_scatter = fig.colorbar(
@@ -718,31 +1102,33 @@ def main():
 
         # Uploaded overlay, drawn in the foreground / 前景に描くアップロードデータ
         if not uploaded_map_valid.empty:
+            # Match map sample markers / 同梱地点の地図マーカーに合わせる。
+            plot_upload_style = envgeo_user_data.reference_marker_style(uploaded_style, size=10, marker="o", alpha=0.7, color="#8C8C8C", outline_color="face", outline_width=1.0)
             _lon_up_sc = normalize_lon_to_center(
                 uploaded_map_valid["Longitude_degE"].values, lon_center
             )
             _use_color_sc = (
-                uploaded_style["color_mode"] == "Use current colorbar when possible"
+                (upload_only_color or plot_upload_style["color_mode"] == "Use current colorbar when possible")
                 and selected_parameter in uploaded_map_valid.columns
             )
             if _use_color_sc:
                 _up_cv_sc = pd.to_numeric(
                     uploaded_map_valid[selected_parameter], errors="coerce"
                 )
-                _up_valid_sc = _up_cv_sc.notna()
+                _up_valid_sc = np.isfinite(_up_cv_sc).fillna(False)
                 if _up_valid_sc.any():
                     ax.scatter(
                         _lon_up_sc[_up_valid_sc.values],
                         uploaded_map_valid.loc[_up_valid_sc, "Latitude_degN"],
                         c=_up_cv_sc[_up_valid_sc],
                         cmap=map_matplotlib_colormap,
-                        s=uploaded_style["size"],
-                        alpha=uploaded_style["alpha"],
+                        s=plot_upload_style["size"],
+                        alpha=plot_upload_style["alpha"],
                         vmin=parameter_min,
                         vmax=parameter_max,
-                        marker=uploaded_style["marker"],
-                        linewidths=uploaded_style["outline_width"],
-                        edgecolors=uploaded_style["outline_color"],
+                        marker=plot_upload_style["marker"],
+                        linewidths=plot_upload_style["outline_width"],
+                        edgecolors=plot_upload_style["outline_color"],
                         transform=ccrs.PlateCarree(),
                         zorder=10,
                     )
@@ -750,12 +1136,12 @@ def main():
                     ax.scatter(
                         _lon_up_sc[~_up_valid_sc.values],
                         uploaded_map_valid.loc[~_up_valid_sc, "Latitude_degN"],
-                        c=uploaded_style["color"],
-                        s=uploaded_style["size"],
-                        alpha=uploaded_style["alpha"],
-                        marker=uploaded_style["marker"],
-                        linewidths=uploaded_style["outline_width"],
-                        edgecolors=uploaded_style["outline_color"],
+                        c=plot_upload_style["color"],
+                        s=plot_upload_style["size"],
+                        alpha=plot_upload_style["alpha"],
+                        marker=plot_upload_style["marker"],
+                        linewidths=plot_upload_style["outline_width"],
+                        edgecolors=plot_upload_style["outline_color"],
                         transform=ccrs.PlateCarree(),
                         zorder=10,
                     )
@@ -763,18 +1149,28 @@ def main():
                 ax.scatter(
                     _lon_up_sc,
                     uploaded_map_valid["Latitude_degN"],
-                    c=uploaded_style["color"],
-                    s=uploaded_style["size"],
-                    alpha=uploaded_style["alpha"],
-                    marker=uploaded_style["marker"],
-                    linewidths=uploaded_style["outline_width"],
-                    edgecolors=uploaded_style["outline_color"],
+                    c=plot_upload_style["color"],
+                    s=plot_upload_style["size"],
+                    alpha=plot_upload_style["alpha"],
+                    marker=plot_upload_style["marker"],
+                    linewidths=plot_upload_style["outline_width"],
+                    edgecolors=plot_upload_style["outline_color"],
                     transform=ccrs.PlateCarree(),
                     zorder=10,
                 )
 
-        ax.set_title(title_head2,fontsize=15)
+        add_source_legend(ax, reference_map_rows, uploaded_map_valid, uploaded_style,
+                          selected_parameter, show_nodata_uploaded, show_source_legend,
+                          source_legend_position, upload_only_color=upload_only_color)
+        if show_map_title:
+            # Leave room between the title and geographic labels.
+            # タイトルと経度目盛りの間に余白を設ける。
+            ax.set_title(title_head2, fontsize=15, pad=16)
         
+        # Apply Japanese font fallback before display and export.
+        # 画面表示と保存の前に日本語フォントを補完する。
+        if not envgeo_utils.apply_japanese_font_fallback(fig):
+            st.warning("A Japanese font is needed to display Japanese labels in the figure.")
         # PNG保存（Scatter）
         img_scatter = io.BytesIO()
         fig.savefig(img_scatter, format="png", dpi=300, bbox_inches="tight")
@@ -800,14 +1196,16 @@ def main():
         # Uploaded-only selections can legitimately contain fewer points, so
         # fall back to nearest-neighbour interpolation rather than erroring.
         contour_df = df1.loc[:, [
-            "Longitude_degE", "Latitude_degN", selected_parameter
+            "Longitude_degE", "Latitude_degN", selected_parameter, "Dataset"
         ]].copy()
-        for _column in contour_df.columns:
+        for _column in ("Longitude_degE", "Latitude_degN", selected_parameter):
             contour_df[_column] = pd.to_numeric(
                 contour_df[_column], errors="coerce"
             )
-        contour_df = contour_df.dropna().loc[
-            lambda data: data["Latitude_degN"].between(-90, 90)
+        contour_df = contour_df.loc[
+            np.isfinite(contour_df[["Longitude_degE", "Latitude_degN", selected_parameter]]).all(axis=1)
+            & contour_df["Longitude_degE"].between(-180, 180)
+            & contour_df["Latitude_degN"].between(-90, 90)
         ]
         if contour_df.empty:
             st.warning(
@@ -820,9 +1218,8 @@ def main():
         # Interpolation uses the longitude frame of the displayed window.
         # 補間計算にも表示ウィンドウと同じ経度系を用いる。
         lon_for_interp = normalize_lon_to_center(lon_original, lon_center)
-        # Build the interpolation grid in the longitude domain used by the slider.
-        # 補間グリッドもsliderと同じ経度範囲で作る。
-        grid_lon = np.linspace(lon_slider_min, lon_slider_max, 360)
+        # Match grid resolution to the map extent / 補間格子を表示範囲に合わせる。
+        grid_lon = np.linspace(map_lon_min, map_lon_max, 360)
         lat_vals     = contour_df["Latitude_degN"].values
         val          = contour_df[selected_parameter].values
         
@@ -832,6 +1229,7 @@ def main():
         
         # Interpolation / 補間
         Z = None
+        used_nearest = False
         if len(contour_df) >= 3:
             try:
                 Z = griddata(
@@ -841,20 +1239,30 @@ def main():
                 # Collinear or duplicate locations are valid uploads but are
                 # not a valid Delaunay triangulation for linear interpolation.
                 Z = None
-        if Z is None or not np.isfinite(Z).any():
+        if Z is None:
             try:
                 Z = griddata(
                     (lon_for_interp, lat_vals), val, (X, Y), method="nearest"
                 )
+                used_nearest = True
             except Exception:
                 st.warning(
                     "The selected locations could not be interpolated for the contour map."
                 )
                 return
         Z_plot = np.ma.masked_invalid(Z)
+        # Contour polygons need at least three valid corners in a grid cell.
+        # コンターの面には格子セルの３隅以上が有効である必要がある。
+        valid_grid = np.isfinite(Z).astype(np.uint8)
+        cell_corners = (valid_grid[:-1, :-1] + valid_grid[1:, :-1]
+                        + valid_grid[:-1, 1:] + valid_grid[1:, 1:])
+        drawable_cells = cell_corners >= 3
+        contour_has_cells = bool(np.any(drawable_cells))
+        narrow_contour = (not used_nearest and contour_has_cells
+                          and contour_is_narrow_band(drawable_cells))
         lon_plot = grid_lon
         
-        fig_contour = plt.figure(figsize=(12, 8), facecolor="white", dpi=150)
+        fig_contour = envgeo_utils.new_matplotlib_figure(figsize=(12, 8), facecolor="white", dpi=150)
         ax2 = fig_contour.add_subplot(
             1, 1, 1,
             projection=ccrs.PlateCarree(central_longitude=lon_center)
@@ -896,19 +1304,23 @@ def main():
             color="0.35",
             linewidth=0.6,
         )
-        ax2.gridlines(draw_labels=True, zorder=4)
+        configure_map_gridlines(ax2, longitude_tick_spacing, latitude_tick_spacing, grid_tick_font_size)
         
-        lon_wrapped = normalize_lon_to_center(lon_original, lon_center)
+        reference_contour = contour_df.loc[contour_df['Dataset'].ne(envgeo_utils.UPLOADED_DATA_LABEL)]
+        lon_wrapped = normalize_lon_to_center(reference_contour["Longitude_degE"].values, lon_center)
         ax2.scatter(
             lon_wrapped,
-            lat_vals,
+            reference_contour["Latitude_degN"],
             c="black",
             s=2,
             alpha=0.3,
             transform=ccrs.PlateCarree(),
             zorder=5
         )
-        ax2.set_title(title_head2,fontsize=15)
+        if show_map_title:
+            # Match the title spacing used on the scatter map.
+            # 散布地図と同じタイトル間隔にする。
+            ax2.set_title(title_head2, fontsize=15, pad=16)
         
         num_ticks = 6
         raw_ticks = np.linspace(parameter_min, parameter_max, num_ticks)
@@ -930,31 +1342,33 @@ def main():
 
         # Uploaded overlay, drawn in the foreground / 前景に描くアップロードデータ
         if not uploaded_map_valid.empty:
+            # Match map sample markers / 同梱地点の地図マーカーに合わせる。
+            plot_upload_style = envgeo_user_data.reference_marker_style(uploaded_style, size=10, marker="o", alpha=0.7, color="#8C8C8C", outline_color="face", outline_width=1.0)
             _lon_up_ct = normalize_lon_to_center(
                 uploaded_map_valid["Longitude_degE"].values, lon_center
             )
             _use_color_ct = (
-                uploaded_style["color_mode"] == "Use current colorbar when possible"
+                plot_upload_style["color_mode"] == "Use current colorbar when possible"
                 and selected_parameter in uploaded_map_valid.columns
             )
             if _use_color_ct:
                 _up_cv_ct = pd.to_numeric(
                     uploaded_map_valid[selected_parameter], errors="coerce"
                 )
-                _up_valid_ct = _up_cv_ct.notna()
+                _up_valid_ct = np.isfinite(_up_cv_ct).fillna(False)
                 if _up_valid_ct.any():
                     ax2.scatter(
                         _lon_up_ct[_up_valid_ct.values],
                         uploaded_map_valid.loc[_up_valid_ct, "Latitude_degN"],
                         c=_up_cv_ct[_up_valid_ct],
                         cmap=map_matplotlib_colormap,
-                        s=uploaded_style["size"],
-                        alpha=uploaded_style["alpha"],
+                        s=plot_upload_style["size"],
+                        alpha=plot_upload_style["alpha"],
                         vmin=parameter_min,
                         vmax=parameter_max,
-                        marker=uploaded_style["marker"],
-                        linewidths=uploaded_style["outline_width"],
-                        edgecolors=uploaded_style["outline_color"],
+                        marker=plot_upload_style["marker"],
+                        linewidths=plot_upload_style["outline_width"],
+                        edgecolors=plot_upload_style["outline_color"],
                         transform=ccrs.PlateCarree(),
                         zorder=10,
                     )
@@ -962,12 +1376,12 @@ def main():
                     ax2.scatter(
                         _lon_up_ct[~_up_valid_ct.values],
                         uploaded_map_valid.loc[~_up_valid_ct, "Latitude_degN"],
-                        c=uploaded_style["color"],
-                        s=uploaded_style["size"],
-                        alpha=uploaded_style["alpha"],
-                        marker=uploaded_style["marker"],
-                        linewidths=uploaded_style["outline_width"],
-                        edgecolors=uploaded_style["outline_color"],
+                        c=plot_upload_style["color"],
+                        s=plot_upload_style["size"],
+                        alpha=plot_upload_style["alpha"],
+                        marker=plot_upload_style["marker"],
+                        linewidths=plot_upload_style["outline_width"],
+                        edgecolors=plot_upload_style["outline_color"],
                         transform=ccrs.PlateCarree(),
                         zorder=10,
                     )
@@ -975,20 +1389,47 @@ def main():
                 ax2.scatter(
                     _lon_up_ct,
                     uploaded_map_valid["Latitude_degN"],
-                    c=uploaded_style["color"],
-                    s=uploaded_style["size"],
-                    alpha=uploaded_style["alpha"],
-                    marker=uploaded_style["marker"],
-                    linewidths=uploaded_style["outline_width"],
-                    edgecolors=uploaded_style["outline_color"],
+                    c=plot_upload_style["color"],
+                    s=plot_upload_style["size"],
+                    alpha=plot_upload_style["alpha"],
+                    marker=plot_upload_style["marker"],
+                    linewidths=plot_upload_style["outline_width"],
+                    edgecolors=plot_upload_style["outline_color"],
                     transform=ccrs.PlateCarree(),
                     zorder=10,
                 )
 
+        add_source_legend(ax2, reference_contour, uploaded_map_valid, uploaded_style,
+                          selected_parameter, show_nodata_uploaded, show_source_legend,
+                          source_legend_position, contour=True)
+        # Apply the same fallback to the contour map / 等値線図にも日本語フォントを補完する。
+        if not envgeo_utils.apply_japanese_font_fallback(fig_contour):
+            st.warning("A Japanese font is needed to display Japanese labels in the figure.")
         img_contour = io.BytesIO()
         fig_contour.savefig(img_contour, format="png", dpi=300, bbox_inches="tight")
         img_contour.seek(0)
 
+        # Explain interpolation outside the exported figure / 補間の注意を図の外に表示する。
+        st.info(
+            "Contour colors are interpolated between sampling locations. "
+            "Interpret areas with sparse observations with caution."
+        )
+        if used_nearest:
+            st.warning(
+                "Nearest-neighbor interpolation is used because linear interpolation "
+                "is not available. Colors may extend beyond the sampled area."
+            )
+        if not contour_has_cells:
+            st.warning(
+                "No contour area could be drawn in this map extent. "
+                "The sampling locations may be too sparse or too close to a line "
+                "for the current grid resolution. Try changing the map extent."
+            )
+        elif narrow_contour:
+            st.warning(
+                "The interpolated area is a narrow band because of the sampling "
+                "locations. Interpret it with caution; a scatter map may be more informative."
+            )
         st.pyplot(fig_contour)
         
         st.download_button(
@@ -1005,13 +1446,12 @@ def main():
     # =============================================================================
     # Sampling-location map / 採取地点の地図
     # =============================================================================
-    st.divider()
     st.subheader('Sampling Location Map')
 
     # Keep map controls compact so the map remains visible after Streamlit reruns.
     # Streamlitの再実行後も地図が見つけやすいよう、地図設定をポップオーバーに集約する。
     with st.popover(
-        "Map controls", **envgeo_utils.stretch_width_kwargs(st.popover)
+        "Map controls (click to open)", **envgeo_utils.stretch_width_kwargs(st.popover)
     ):
         map_mode = st.radio(
             "Map style",
@@ -1022,51 +1462,27 @@ def main():
             help=getattr(envgeo_utils, "MAP_STYLE_HELP_TEXT", "Choose the background map style for the sampling-location map."),
         )
     st.caption(f"Map style: {map_mode}")
+    st.caption("The location map shows filtered points with valid coordinates; use its legend to hide points independently. CSV Plotted describes the static map above.")
 
     # -----------------------------------------------------------------------------
     # Automatic map extent / 地図範囲の自動計算
     # -----------------------------------------------------------------------------
-    _map_extent_srcs = [df1[["Longitude_degE", "Latitude_degN"]]]
-    if not uploaded_map_valid.empty:
+    map_coordinates = reference_location_rows[["Longitude_degE", "Latitude_degN"]].apply(pd.to_numeric, errors="coerce")
+    valid_map_coordinates = (np.isfinite(map_coordinates).fillna(False).all(axis=1)
+                             & map_coordinates["Latitude_degN"].between(-90, 90)
+                             & map_coordinates["Longitude_degE"].between(-180, 180)).fillna(False)
+    _map_extent_srcs = [map_coordinates.loc[valid_map_coordinates]]
+    extent_upload = uploaded_map_valid
+    if not extent_upload.empty:
         _map_extent_srcs.append(
-            uploaded_map_valid[["Longitude_degE", "Latitude_degN"]]
+            extent_upload[["Longitude_degE", "Latitude_degN"]]
         )
     _map_extent_df = pd.concat(_map_extent_srcs, ignore_index=True)
-    lat_min, lat_max = (
-        _map_extent_df["Latitude_degN"].min(),
-        _map_extent_df["Latitude_degN"].max(),
-    )
-    lon_min, lon_max = (
-        _map_extent_df["Longitude_degE"].min(),
-        _map_extent_df["Longitude_degE"].max(),
-    )
-
-    # Japan-centered fallback when no valid coordinates exist. / 有効座標がない場合の日本中心設定。
-    default_lat, default_lon, default_zoom = 36.0, 138.0, 4.0
-
-    if pd.isna(lat_min) or pd.isna(lon_min):
-        center_lat, center_lon, auto_zoom = default_lat, default_lon, default_zoom
-    else:
-        center_lat = (lat_min + lat_max) / 2
-        center_lon = (lon_min + lon_max) / 2
-        
-        lat_diff = max(lat_max - lat_min, 0.1)
-        lon_diff = max(lon_max - lon_min, 0.1)
-        
-        # Pixel dimensions estimate a zoom level that includes the data extent.
-        # ピクセル寸法を用いて、データ範囲を収めるズームを見積もる。
-        map_width_px, map_height_px = 1200, 700
-        zoom_lon = math.log2((map_width_px * 360) / (lon_diff * 256))
-        zoom_lat = math.log2((map_height_px * 180) / (lat_diff * 256))
-        
-        # Leave margin around the selected extent. / 選択範囲の周囲に余白を確保する。
-        auto_zoom = min(zoom_lon, zoom_lat) - 2.0
-        auto_zoom = max(1, min(15, auto_zoom))
-
-        # Use a wide Japan-centered view for near-global longitude spans.
-        # 経度範囲がほぼ全球の場合は、日本中心の広域表示にする。
-        if lon_diff > 100:
-            center_lat, center_lon, auto_zoom = default_lat, default_lon, 1.5
+    # Use the shortest longitude arc for both sources, including the dateline.
+    # The extra zoom level accounts for Mapbox's 512-pixel tiles and narrow views.
+    center_lat, center_lon, auto_zoom = envgeo_utils.sampling_map_view(_map_extent_df, filter_area)
+    if not _map_extent_df.empty:
+        auto_zoom = max(0.0, auto_zoom - 1.0)
 
     hover_columns = [
         "Latitude_degN",
@@ -1089,16 +1505,36 @@ def main():
     # -----------------------------------------------------------------------------
     # Plotly location map / Plotly採取地点地図
     # -----------------------------------------------------------------------------
-    fig_map = px.scatter_mapbox(
-        df1,
-        lat="Latitude_degN",
-        lon="Longitude_degE",
-        color=selected_parameter,
-        color_continuous_scale=map_plotly_colorscale,
-        hover_data=hover_data,
-        opacity=0.6,
-        height=500,
-    )
+    location_rows = reference_location_rows.loc[valid_map_coordinates.fillna(False)].copy()
+    missing_location_rows = location_rows.iloc[0:0].copy()
+    if not upload_only_color:
+        color_values = pd.to_numeric(location_rows[selected_parameter], errors='coerce')
+        valid_color = np.isfinite(color_values).fillna(False)
+        missing_location_rows = location_rows.loc[~valid_color]
+        location_rows = location_rows.loc[valid_color]
+    if location_rows.empty:
+        fig_map = go.Figure()
+    else:
+        fig_map = px.scatter_mapbox(
+            location_rows, lat="Latitude_degN", lon="Longitude_degE",
+            color=None if upload_only_color else selected_parameter,
+            color_continuous_scale=map_plotly_colorscale,
+            hover_data=hover_data, opacity=0.6, height=500,
+        )
+    # Explicit legend entries are retained when Plotly Express has one trace.
+    # Plotly Expressの単一系列でも凡例を表示する。
+    for trace in fig_map.data:
+        trace.name = "Reference data"
+        trace.showlegend = bool(len(location_rows))
+    if not missing_location_rows.empty:
+        fig_map.add_trace(go.Scattermapbox(
+            lat=missing_location_rows['Latitude_degN'],
+            lon=missing_location_rows['Longitude_degE'], mode='markers',
+            marker={'color': '#888888', 'size': 7, 'opacity': 0.85},
+            name='Reference data (no color value)',
+        ))
+    if upload_only_color:
+        fig_map.update_traces(marker_color="#8C8C8C", name="Reference data", showlegend=True)
 
     # Apply the selected background style. / 選択した背景スタイルを適用する。
     fig_map = envgeo_utils.apply_map_style(fig_map, map_mode)
@@ -1109,15 +1545,35 @@ def main():
         if parameter_min < parameter_max
         else None
     )
+    map_upload_style = uploaded_style
+    if upload_only_color or (uploaded_style.get('match_reference', False) and location_rows.empty):
+        # With no normal reference layer, still honor the missing-value toggle.
+        map_upload_style = {**uploaded_style, 'match_reference': False,
+                            'color_mode': 'Use current colorbar when possible'}
     fig_map, _uploaded_plotly_count = envgeo_user_data.add_uploaded_map_overlay(
         fig_map,
         uploaded_map_valid,
-        uploaded_style,
+        map_upload_style,
         color_column=selected_parameter,
         colorscale=map_plotly_colorscale,
         color_range=_plotly_color_range,
-        show_nodata=show_nodata_uploaded,
+        show_nodata=True,
+        match_missing_fixed=True,
+        show_colorbar=upload_only_color or location_rows.empty,
+        colorbar_title=parameter_plotly_label,
     )
+    # Keep an uploaded-only colorbar within the map.
+    # アップロード独自列のカラーバーを地図内に収める。
+    for trace in fig_map.data:
+        if trace.name == "Uploaded data" and trace.marker.showscale:
+            trace.marker.colorbar.update(x=0.98, xanchor="right", y=0.5, len=0.7,
+                                         bgcolor="rgba(255,255,255,0.75)")
+    # Show the original column name in the missing-value legend.
+    # 欠損値の凡例には内部名ではなく元の列名を表示する。
+    if upload_only_color:
+        for trace in fig_map.data:
+            if trace.name == f"Uploaded data (no {UPLOAD_COLOR_COLUMN})":
+                trace.name = f"Uploaded data (no {parameter_display})"
     if not uploaded_df.empty:
         if _uploaded_plotly_count:
             st.caption(
@@ -1126,20 +1582,26 @@ def main():
             )
         else:
             st.caption(
-                ":gray[Uploaded locations are not shown on the sampling location "
-                "map because valid longitude and latitude columns are unavailable.]"
+                ":gray[No uploaded locations are shown. Check coordinate values.]"
             )
 
     # Keep the colorbar and legend inside the map, preserving map width.
     # カラーバーと凡例を地図内に置き、外側余白による圧縮を避ける。
+    has_colored_locations = any(
+        trace.type == 'scattermapbox' and trace.mode == 'markers'
+        and (trace.marker.coloraxis is not None or bool(trace.marker.showscale))
+        for trace in fig_map.data
+    )
     fig_map.update_layout(
         mapbox=dict(
             center=dict(lat=center_lat, lon=center_lon),
             zoom=auto_zoom,
+            uirevision=f"mapping_sampling::{filter_area}",
             domain=dict(x=[0.0, 1.0], y=[0.0, 1.0]),
         ),
         margin=dict(l=0, r=0, t=0, b=0, autoexpand=False),
         autosize=True,
+        showlegend=True,
         coloraxis_colorbar=dict(
             title=parameter_plotly_label,
             x=0.98,
@@ -1161,22 +1623,42 @@ def main():
         ),
         coloraxis_cmin=parameter_min,
         coloraxis_cmax=parameter_max,
+        coloraxis_showscale=has_colored_locations,
     )
     
 
     # The unique key prevents Streamlit element-ID collisions; wheel zoom is enabled.
     # 一意のkeyでStreamlit要素IDの重複を避け、ホイールズームを有効にする。
-    st.plotly_chart(
-        fig_map,
-        key=f"parameter_map_{selected_parameter}",
-        config={'scrollZoom': True, 'displayModeBar': True},
-        **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
-    )
+    fig_map = envgeo_user_data.standardize_sampling_map_legend(fig_map)
+    fig_map = envgeo_utils.standardize_map_colorbars(fig_map)
+    if location_rows.empty and missing_location_rows.empty and not _uploaded_plotly_count:
+        st.info("No locations can be shown. Check coordinate values.")
+    else:
+        st.plotly_chart(
+            fig_map,
+            key=f"parameter_map_{selected_parameter}",
+            config={'scrollZoom': True, 'displayModeBar': True},
+            **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
+        )
 
     # =============================================================================
     # Filtered-data table / 絞り込みデータ表
     # =============================================================================
-    envgeo_utils.display_isotope_table(df1)
+    # Identify the downloadable tables / ダウンロード可能なデータ表の見出し。
+    st.subheader("Filtered Datasets (CSV Download)")
+    envgeo_utils.display_separate_filtered_tables(
+        reference_rows.drop(columns=[UPLOAD_COLOR_COLUMN], errors='ignore'),
+        upload_rows.drop(columns=[UPLOAD_COLOR_COLUMN], errors='ignore'),
+        ['Longitude_degE', 'Latitude_degN'] if upload_only_color else ['Longitude_degE', 'Latitude_degN', selected_parameter],
+        'isotope_hydrographic_map',
+        uploaded_required_columns=['Longitude_degE', 'Latitude_degN'],
+        uploaded_extra_required=[upload_color_source if upload_only_color else selected_parameter] if upload_needs_parameter else [],
+        require_finite=True,
+        reference_condition=visible_map_coordinates if static_map_available else lambda frame: pd.Series(False, index=frame.index),
+        uploaded_condition=visible_map_coordinates if static_map_available else lambda frame: pd.Series(False, index=frame.index),
+        condition_reason=('Invalid coordinates or outside the displayed map extent' if static_map_available
+                          else f'No valid {parameter_display} values with valid coordinates for the static map'),
+    )
     
   
     

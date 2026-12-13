@@ -16,6 +16,8 @@ Last reviewed: 2026-09-30
 
 import importlib
 import importlib.metadata
+import ast
+import html
 import inspect
 import io
 import platform
@@ -39,10 +41,11 @@ st.set_page_config(page_title="Environment Check")
 # Diagnostic scope and package inventory / 診断対象とパッケージ一覧
 # =============================================================================
 APP_ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_ENV_NAMES = [
-    "envgeo_st142_py310_plotly5",
-    "envgeo_streamlit134",
-]
+# Streamlit adds the script's tools directory to sys.path when launched
+# directly. Also expose the application root, as the installed launcher does.
+# 直接起動でも、アプリ本体の共通フォント判定を利用できるようにする。
+if str(APP_ROOT) not in sys.path:
+    sys.path.insert(0, str(APP_ROOT))
 PDF_FONT_CANDIDATES = [
     Path("/System/Library/Fonts/Hiragino Sans GB.ttc"),
     Path("/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc"),
@@ -94,6 +97,12 @@ PACKAGES = [
         "required": True,
     },
     {
+        "name": "japanize-matplotlib",
+        "import_name": "japanize_matplotlib",
+        "package_name": "japanize-matplotlib",
+        "required": True,
+    },
+    {
         "name": "SciPy",
         "import_name": "scipy",
         "package_name": "scipy",
@@ -124,6 +133,12 @@ PACKAGES = [
         "required": True,
     },
     {
+        "name": "pyproj",
+        "import_name": "pyproj",
+        "package_name": "pyproj",
+        "required": True,
+    },
+    {
         "name": "cmocean",
         "import_name": "cmocean",
         "package_name": "cmocean",
@@ -133,19 +148,19 @@ PACKAGES = [
         "name": "Folium",
         "import_name": "folium",
         "package_name": "folium",
-        "required": False,
+        "required": True,
     },
     {
         "name": "streamlit-folium",
         "import_name": "streamlit_folium",
         "package_name": "streamlit-folium",
-        "required": False,
+        "required": True,
     },
     {
         "name": "streamlit-plotly-events",
         "import_name": "streamlit_plotly_events",
         "package_name": "streamlit-plotly-events",
-        "required": False,
+        "required": True,
     },
     {
         "name": "statsmodels",
@@ -183,20 +198,12 @@ def check_package(package):
 
 
 def expected_environment_status():
-    executable = str(sys.executable)
-    matched_env = next((name for name in EXPECTED_ENV_NAMES if name in executable), None)
-
-    if matched_env:
-        return "OK", f"Running in the expected Anaconda environment: {matched_env}"
-    if "homebrew" in executable.lower():
-        return (
-            "Warning",
-            "Homebrew-managed Python is active. Anaconda packages may not be available.",
-        )
-    return (
-        "Warning",
-        "The active Python executable does not match the expected EnvGeo Anaconda environment.",
-    )
+    version = sys.version_info[:2]
+    if version < (3, 10) or version >= (3, 14):
+        return "Warning", "This Python version is outside the supported range for the current dependencies."
+    if version == (3, 13):
+        return "Warning", "Python 3.13 is conditionally supported; some dependencies may require a native build. Python 3.12 is recommended."
+    return "OK", "Python meets the minimum version requirement. Check package availability below; Python 3.12 is recommended."
 
 
 def get_environment_rows():
@@ -355,6 +362,12 @@ def render_environment_summary():
 
 def render_package_table():
     st.header("2. Package Check")
+    st.caption(
+        "japanize-matplotlib supplies a Japanese font for distributed and cloud "
+        "environments. On a local computer, the app can use a supported installed "
+        "Japanese font instead. It is included in the standard installation; "
+        "the app can still run without it, but Japanese figure text needs a supported font."
+    )
 
     result_df = get_package_check_df()
     st.dataframe(
@@ -367,7 +380,27 @@ def render_package_table():
     if missing_required.empty:
         st.success("All required packages can be imported.")
     else:
-        st.error("Some required packages could not be imported.")
+        # Use the same font selection as the figure renderer, without changing
+        # the declared dependency or claiming every Japanese glyph was tested.
+        missing_names = set(missing_required["Package"])
+        local_font_available = False
+        if "japanize-matplotlib" in missing_names:
+            try:
+                import envgeo_utils
+                sample = Figure()
+                sample.text(0.1, 0.5, "日本語")
+                local_font_available = envgeo_utils.apply_japanese_font_fallback(sample)
+            except Exception:
+                local_font_available = False
+        if missing_names == {"japanize-matplotlib"} and local_font_available:
+            st.warning(
+                "japanize-matplotlib is not installed, but a supported local Japanese "
+                "font is available for figures. The standard installation includes this package."
+            )
+        else:
+            st.error("Some packages in the standard installation could not be imported.")
+            if "japanize-matplotlib" in missing_names and not local_font_available:
+                st.warning("Japanese text in static figures may not display correctly without a supported Japanese font.")
         st.dataframe(
             missing_required,
             hide_index=True,
@@ -443,7 +476,22 @@ def main():
     # =============================================================================
     # Local diagnostic interface / ローカル診断画面
     # =============================================================================
-    st.title("Environment Diagnostic Tool")
+    # Read version metadata without importing application dependencies: this
+    # diagnostic must remain usable when one of those dependencies is missing.
+    try:
+        tree = ast.parse((APP_ROOT / "__init__.py").read_text(encoding="utf-8"))
+        app_version = next(
+            ast.literal_eval(node.value)
+            for node in tree.body
+            if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "__version__" for target in node.targets)
+        )
+    except (OSError, SyntaxError, StopIteration, ValueError):
+        app_version = "unknown"
+    st.markdown(
+        f'## Environment Diagnostic Tool <span style="font-size:0.55em; font-weight:normal">({html.escape(str(app_version))})</span>',
+        unsafe_allow_html=True,
+    )
     st.caption("Checks the active Python environment and EnvGeo-Seawater dependencies.")
 
     environment_df, environment_message = render_environment_summary()

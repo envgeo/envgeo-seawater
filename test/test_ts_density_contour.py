@@ -133,9 +133,9 @@ class TestDomainClipping:
     def test_guard_against_degenerate_grid(self):
         """Source must guard that T_lo < T_hi and S_lo < S_hi before gridding."""
         assert re.search(
-            r"if\s+_T_lo\s*<\s*_T_hi\s+and\s+_S_lo\s*<\s*_S_hi",
+            r"if\s+contour_interval\s*>\s*0\s+and\s+_T_lo\s*<\s*_T_hi\s+and\s+_S_lo\s*<\s*_S_hi\s*:",
             self._src,
-        ), "Degenerate-range guard 'if _T_lo < _T_hi and _S_lo < _S_hi' not found."
+        ), "Density contours must be enabled and both grid ranges non-degenerate."
 
 
 # ===========================================================================
@@ -163,16 +163,13 @@ class TestContourIntervalControl:
             "st.selectbox not found in 34_T-S_diagram.py."
         )
 
-    def test_default_interval_is_0_5(self):
-        """Default selection must be 0.5 kg m⁻³ (index=1 among [0.2, 0.5, 1.0])."""
+    def test_default_interval_is_1_0(self):
+        """Default is 1.0 kg m⁻³; 0 disables the density contours."""
         assert re.search(
-            r"options\s*=\s*\[\s*0\.2\s*,\s*0\.5\s*,\s*1\.0\s*\]",
+            r'"Density contour interval \(approx\. σ0\)"\s*,\s*'
+            r"options\s*=\s*\[\s*0\.2\s*,\s*0\.5\s*,\s*1\.0\s*,\s*2\.0\s*,\s*0\.0\s*\]\s*,\s*index\s*=\s*2",
             self._src,
-        ), "options=[0.2, 0.5, 1.0] not found for the contour interval selectbox."
-        assert re.search(
-            r"index\s*=\s*1",
-            self._src,
-        ), "index=1 (default 0.5) not found for the contour interval selectbox."
+        ), "Density contour interval options or 1.0 default do not match the current settings."
 
     def test_explicit_contour_levels_used(self):
         """ax.contour must use contour_levels (not a plain integer)."""

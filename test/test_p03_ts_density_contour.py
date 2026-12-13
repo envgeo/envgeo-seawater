@@ -148,12 +148,8 @@ class TestSelectbox:
         assert "1.0" in _src, "Contour interval option 1.0 not found"
 
     def test_selectbox_default_index_2(self):
-        # index=2 must appear in the selectbox call block that also contains
-        # p03_ts_contour_interval. Search in either order (index may come before key).
-        assert re.search(r"index\s*=\s*2[\s\S]*?p03_ts_contour_interval|"
-                         r"p03_ts_contour_interval[\s\S]*?index\s*=\s*2", _src), (
-            "Selectbox for p03_ts_contour_interval does not set index=2 (default 1.0)"
-        )
+        assert 'st.session_state.get("p03_ts_interval_saved", 1.0)' in _src
+        assert 'index=intervals.index(ts_contour_interval)' in _src
 
     def test_selectbox_options_list(self):
         # options=[0.2, 0.5, 1.0]
@@ -306,7 +302,7 @@ class TestApproximationCaption:
     def test_caption_precedes_interactive_html_download(self):
         """The scientific note belongs before the figure-download action."""
         caption_index = _src.index("Density contour lines are approximate σ0")
-        download_index = _src.index('"Download interactive HTML"', caption_index)
+        download_index = _src.index('"Download plot as HTML"', caption_index)
         assert caption_index < download_index, (
             "The density-contour note must appear before the interactive HTML download."
         )

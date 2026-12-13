@@ -92,7 +92,8 @@ class TestFigureToSelfContainedHtmlRuntime:
     """Import envgeo_utils and run figure_to_self_contained_html on a trivial fig."""
 
     @pytest.fixture(scope="class")
-    def html_bytes(self):
+    @staticmethod
+    def html_bytes():
         import sys, types, importlib
 
         # Minimal stubs so envgeo_utils can be imported without a full env
@@ -128,8 +129,16 @@ class TestFigureToSelfContainedHtmlRuntime:
             spec.loader.exec_module(eu)
 
         import plotly.graph_objects as go
-        fig = go.Figure(go.Scatter(x=[1, 2], y=[3, 4]))
+        fig = go.Figure(go.Scatter(x=[1, 2], y=[3, 4], name="Samples"))
+        fig.update_layout(width=700, height=600, xaxis={"scaleanchor": "y"}, legend={"x": 0.1, "y": 0.9}, coloraxis={"colorbar": {"title": {"text": "Temperature"}}})
         result = eu.figure_to_self_contained_html(fig)
+        assert fig.layout.width == 700 and fig.layout.height == 600
+        fig3d = go.Figure(go.Scatter3d(x=[1], y=[2], z=[3]))
+        fig3d.update_layout(width=700, height=600, scene={"aspectmode": "manual", "aspectratio": {"x": 1, "y": 1, "z": 0.5}})
+        html3d = eu.figure_to_self_contained_html(fig3d).decode("utf-8")
+        assert "body > div { width: 100%; height: 100%; flex: none; }" in html3d
+        assert '"aspectmode":"manual"' in html3d
+        assert fig3d.layout.width == 700 and fig3d.layout.height == 600
 
         # Cleanup stubs
         for name in inserted:
@@ -140,6 +149,15 @@ class TestFigureToSelfContainedHtmlRuntime:
     def test_returns_bytes(self, html_bytes):
         assert isinstance(html_bytes, bytes), \
             "figure_to_self_contained_html must return bytes"
+
+    def test_viewport_sizing(self, html_bytes):
+        html = html_bytes.decode("utf-8")
+        assert "height:100%; width:100%;" in html
+        assert "width: min(100vw, 116.666666667vh)" in html
+        assert "aspect-ratio: 700 / 600" in html
+        assert '"scaleanchor":"y"' in html and '"name":"Samples"' in html
+        assert '"legend":{"x":0.1,"y":0.9}' in html
+        assert '"colorbar":{"title":{"text":"Temperature"}}' in html
 
     def test_html_is_substantial(self, html_bytes):
         # Plotly.js embedded inline is ~4–5 MB; even a tiny figure should be > 1 MB
@@ -225,8 +243,8 @@ class TestPage03DownloadButtons:
 
     def test_download_button_label(self):
         src = _read(PAGE_03)
-        assert "Download interactive HTML" in src, \
-            "page 03 has no 'Download interactive HTML' button label"
+        assert "Download plot as HTML" in src
+        assert "Download map as HTML" in src
 
     def test_no_cdn_reference(self):
         src = _read(PAGE_03)
@@ -303,8 +321,8 @@ class TestPage04DownloadButtons:
 
     def test_download_button_label(self):
         src = _read(PAGE_04)
-        assert "Download interactive HTML" in src, \
-            "page 04 has no 'Download interactive HTML' button label"
+        assert "Download 3D figure HTML" in src
+        assert "Download location map HTML" in src
 
     def test_no_cdn_reference(self):
         src = _read(PAGE_04)

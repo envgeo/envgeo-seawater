@@ -17,6 +17,21 @@ import pytest
 import envgeo_assets
 
 
+def test_reference_images_resolve_from_document_and_render_in_app(monkeypatch):
+    import re
+    import home
+
+    document = envgeo_assets.application_root() / 'data_text' / 'main_references.md'
+    paths = re.findall(r'!\[[^]]*\]\(([^)]+)\)', document.read_text(encoding='utf-8'))
+    expected = [(document.parent / path).resolve() for path in paths]
+    assert len(expected) == 2 and all(path.is_file() for path in expected)
+    rendered = []
+    monkeypatch.setattr(home.st, 'image', lambda path, **kwargs: rendered.append(Path(path)))
+    monkeypatch.setattr(home.st, 'markdown', lambda *args, **kwargs: None)
+    home.render_markdown_file(document)
+    assert rendered == expected
+
+
 # ---------------------------------------------------------------------------
 # application_root() / アプリケーションroot
 # ---------------------------------------------------------------------------

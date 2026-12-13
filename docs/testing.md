@@ -1,153 +1,68 @@
 # Testing Guide
 
-This document explains the current pytest suite for EnvGeo-Seawater, what it checks, and what still needs to be expanded as the software matures.
-
 [日本語版](testing_Japanese.md)
 
-## How To Run Tests
+This guide describes the automated checks in the development source tree and their limits. Tests support, but do not replace, scientific review and browser-based visual inspection.
 
-Run the full test suite from the project root:
+## Running the tests
 
-```bash
-pytest
-```
-
-For a quick check during development, run the core utility and repository-health tests:
+Run from the repository root:
 
 ```bash
-pytest -q test/test_envgeo_utils.py test/test_repository_health.py
+python -m pytest -q test
 ```
 
-## Continuous Integration
+For a focused check, specify the relevant file, for example `python -m pytest -q test/test_depth_profile_grouping.py`. `test/conftest.py` makes the app root available to tests. An individual test can produce multiple cases through parameterization; the number of cases therefore differs from the number of functions.
 
-`.github/workflows/ci.yml` runs on Linux with Python 3.10 and 3.12 for pushes,
-pull requests, and manual dispatch. It installs `requirements-dev.txt`, runs
-the pytest suite, builds a wheel, then installs that wheel in a separate venv
-from outside the checkout. The development source clone retains 12 pages,
-including Pages 90 and 91 for pre-release work. The final wheel check verifies
-the installed package location, the 10 supported packaged pages, the diagnostic
-tool, and the absence of Pages 90, 91, 99, and the GEBCO-generation script.
+CI runs the suite on Python 3.10 and 3.12, builds a wheel and checks an isolated installation. The development source tree has 13 tracked pages, including the development Integrated Visualizer and the earthquake information page. The wheel includes 11 supported pages and the separate diagnostic tool; pages 90, 91 and the local diagnostic page 99 are excluded. Local generated caches are not release files.
 
-Dependency installation necessarily uses the package index during CI setup.
-The test and application checks themselves must not require external tiles,
-downloads, or live network services. Browser-based visual checks and online
-map behaviour remain manual QA.
+## Test files
 
-## Test Files
+| File in `test/` | Main scope |
+| --- | --- |
+| `test_basic.py` | Imports and version metadata. |
+| `test_coordinate_filter_ranges.py` | Invalid coordinates, shared filters, plots, maps and CSV. |
+| `test_custom_japanese_labels.py` | Japanese custom labels, figure layout and PNG output. |
+| `test_data_integrity.py` | Bundled data loading, columns, quality and broad value ranges. |
+| `test_depth_profile_grouping.py` | Observation grouping, identifiers and profile boundaries. |
+| `test_env_check_diagnostic.py` | Diagnostic dependencies, Japanese font fallback and direct launch. |
+| `test_envgeo_assets.py` | Bundled asset resolution and reference images. |
+| `test_envgeo_user_data.py` | Shared uploaded-point map overlays and hover information. |
+| `test_envgeo_utils.py` | Shared filters, quality, statistics, maps and other utilities. |
+| `test_interactive_2d3d_upload_views.py` | Interactive 2D/3D upload, plot, location map and CSV. |
+| `test_interactive_2d_plot_validity.py` | 2D plot validity, missing colors, selections and CSV. |
+| `test_integrated_session_isolation.py` | Synthetic concurrent check that the Integrated archived workflow does not replace the shared loader. |
+| `test_mapping_publication.py` | Static and location maps, contours, invalid inputs and CSV. |
+| `test_matplotlib_concurrency.py` | Concurrent isolated Matplotlib figures and PNGs under the shared page lock. |
+| `test_natural_earth_land.py` | Bundled Natural Earth land data and masking. |
+| `test_nonfinite_page_inputs.py` | Non-finite values in representative plot and map inputs. |
+| `test_offline_map.py` | Offline map mode and shared map controls. |
+| `test_p03_ts_density_contour.py` | Source-level checks of Interactive 2D T–S density contours. |
+| `test_packaging_proof.py` | Package configuration, launchers and internal-file exclusions. |
+| `test_public_surface.py` | Public pages, documentation and source-tree checks. |
+| `test_quick_visualizer.py` | Quick Visualizer controls, plots and data handling. |
+| `test_repository_health.py` | Python syntax, source structure, links and shared workflows. |
+| `test_salinity_plot_map_csv.py` | Salinity–δ¹⁸O figure, location map and CSV. |
+| `test_self_contained_html.py` | Saved interactive HTML, layout and filename behavior. |
+| `test_ts_density_contour.py` | T–S page density calculation and contour source checks. |
+| `test_uploaded_page_overlays.py` | Cross-page upload, display, map, CSV and regression behavior not covered by the dedicated files. |
+| `test_custom_plot_concat.py` | Custom plot column combination, data values and row order. |
+| `test_figure_title_space.py` | Axes dimensions, title spacing and long-title layout. |
+| `test_reverse_color_pages.py` | Colormap reversal in figures and location maps. |
+| `test_upload_sheet_selection.py` | Excel sheet selection, CSV format warnings and upload clearing. |
+| `test_uploaded_d_excess.py` | Uploaded and recalculated d-excess values and CSV reimport. |
+| `test_vertical_section_visualizer.py` | Section geometry, interpolation, seafloor, display and CSV. |
 
-### `test/test_basic.py`
+## Interpreting results
 
-Basic import and version checks.
+Tests use a mixture of shared-function checks, source-level assertions and Streamlit `AppTest` page runs. Some page tests capture generated figures or CSV bytes inside the app; this is useful for checking their contents but is not the same as saving a file in a real browser. A source-level assertion can also depend on implementation wording and cannot alone prove that a feature works.
 
-This file confirms that:
+Tests that require optional resources may skip when those resources are unavailable. Review skips and warnings, not just the pass count. Some Cartopy/Shapely operations can emit warnings; investigate new or changed warnings and assess their effect before release.
 
-- `envgeo_utils` can be imported.
-- The app version value is available.
+Manual checks remain necessary for actual browser interactions, Box/Lasso behavior, downloaded files, visual layout, online maps, representative scientific cases and large-data performance. Use synthetic data for checks shared publicly, and keep identifiable unpublished data and internal review notes out of public artifacts.
 
-### `test/test_envgeo_utils.py`
+The concurrency tests exercise shared helpers and a controlled synthetic session interaction; they do not replace a multi-session server test with distinct synthetic uploads or establish a maximum supported user count.
 
-Core utility tests for reusable functions in `envgeo_utils.py`.
+## Further work
 
-This file currently checks:
-
-- App version metadata.
-- Quality-flag rules and compact quality criteria text.
-- Safe figure filename generation.
-- Shared map-region presets and Data filtering area-preset bounds.
-- Dataset loading for EnvGeo, EnvGeo + Around Japan, and EnvGeo + Global data choices.
-- Required dataset columns and numeric column conversion.
-- Numeric conversion after removing invisible spreadsheet whitespace, including
-  the pandas PyArrow string backend.
-- Always-loaded local user-table merging, custom paths, and safe missing-file behavior.
-- Gap-row insertion for grouped depth-profile plotting.
-- Shared EnvGeo and cmocean colormap helpers.
-- Uploaded-data column-name standardization.
-- Coastline coordinate loading.
-- d-excess calculation and missing-value handling.
-- Filtered-data summary statistics and CSV report generation.
-
-### `test/test_data_integrity.py`
-
-Data integrity and broad sanity checks for public datasets.
-
-This file currently checks:
-
-- All public data-source choices load as non-empty dataframes.
-- Required columns exist in loaded datasets.
-- Placeholder strings such as `**` are removed from numeric columns.
-- Geographic and hydrographic values remain within broad physical sanity ranges.
-- Known invalid values are converted to `NaN` while original values remain visible through quality information.
-- Invalid data-source names fail safely by returning an empty dataframe.
-
-### `test/test_repository_health.py`
-
-Repository-level tests that protect the public app structure and common workflows.
-
-This file currently checks:
-
-- Streamlit page files and support tools compile as valid Python.
-- README image links point to existing files.
-- Key project documents exist.
-- 4D Visualizer selected-data tables include quality information.
-- Integrated Visualizer beta keeps upload-overlay support.
-- Uploaded-data overlays use WebGL-compatible traces where needed.
-- Integrated map views use shared ocean-region presets.
-- Filtered-data summary CSV export is available.
-- Quality-flag criteria are shown near relevant tables.
-- Shared-filter beta tabs use readable compact labels.
-- Standard map style avoids CARTO tiles that require API keys.
-- Mapping pages use shared colormap helpers.
-- The standalone uploader is excluded from Integrated Visualizer full-page workflows.
-- Uploaded user files are handled in memory during the Streamlit session.
-
-### `test/test_public_surface.py`
-
-Public-facing surface and source-tree cleanup tests.
-
-This file currently checks:
-
-- README and app update text do not include internal submission-status wording.
-- The `pages/` directory contains only stable pages or explicitly named beta/local-development pages.
-- Retired pages are not kept in the active public source tree.
-
-## Current Scope
-
-The current pytest suite focuses on:
-
-- Importability and version metadata.
-- Dataset loading and numeric conversion.
-- Local user-table integration and spreadsheet whitespace normalization.
-- Data-quality rules.
-- Common utility functions.
-- Shared plotting support such as colormaps, filenames, map presets, and coastline loading.
-- Repository structure and public-facing page hygiene.
-- Page 90 Integrated Visualizer upload-workflow checks in the
-  development/pre-release repository only; the stable repository intentionally
-  omits that page.
-
-These tests are intended to catch common breakage during refactoring and release preparation.
-
-## Current Limitations
-
-The current suite does not yet fully automate:
-
-- Streamlit browser interactions.
-- Visual regression testing of figures.
-- End-to-end uploaded-file workflows through the Streamlit UI.
-- Plotly selection workflows such as Box/Lasso selection.
-- Scientific validation of every plotted relationship.
-- Performance checks for large global selections.
-
-For now, visual inspection and manual smoke tests remain important. The release checklist in `docs/release_checklist.md` records those manual checks.
-
-## Planned Test Expansion
-
-Priority areas for future test expansion:
-
-- User-data upload utilities after they are moved into shared `envgeo_utils.py` functions.
-- More detailed quality-flag tests, including exported quality reports.
-- d-excess behavior across uploaded and reference datasets.
-- Smoke tests for representative page workflows.
-- Figure-generation tests for Matplotlib outputs.
-- Additional tests for Area filter preset behavior in common sidebar filtering.
-- Tests for public/private page inclusion before deployment.
+Maintain representative tests when controls or algorithms change, reduce repeated page launches without losing coverage, and review source-based tests for opportunities to verify behavior directly. Keep the version expectations aligned with an intentional version change; the current version tests expect the development version 1.3.6.dev0.

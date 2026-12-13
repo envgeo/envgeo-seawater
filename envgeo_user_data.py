@@ -10,8 +10,14 @@ this module to local or server storage.
 """
 
 import math
+import copy
+import hashlib
+import csv
+from io import BytesIO
+from pathlib import Path
 
 import pandas as pd
+import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
@@ -30,6 +36,175 @@ MARKER_OPTIONS = {
     "Star": "*",
     "X": "X",
 }
+
+
+def interactive_fixed_upload_color(style):
+    """Whether uploads use a fixed color independent of the color parameter."""
+    return not style.get('match_reference', False) and style.get('color_mode') == 'Fixed marker color'
+
+
+def interactive_color_validity(frame, axis_columns, color_column, style, show_reference_missing=False, show_uploaded_missing=False):
+    """Require a color value only for points actually colored by that value."""
+    def finite(columns):
+        valid = pd.Series(True, index=frame.index)
+        for column in dict.fromkeys(columns):
+            values = pd.to_numeric(frame[column], errors='coerce') if column in frame else pd.Series(np.nan, index=frame.index)
+            valid &= np.isfinite(values)
+        return valid
+
+    axes_valid = finite(axis_columns)
+    if color_column is None:
+        return axes_valid
+    color_valid = finite([color_column])
+    uploaded = frame['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL).fillna(False) if 'Dataset' in frame else pd.Series(False, index=frame.index)
+    if interactive_fixed_upload_color(style) or show_uploaded_missing or style.get('show_uploaded_missing_color', False):
+        color_valid |= uploaded
+    if show_reference_missing or style.get('show_reference_missing_color', False):
+        color_valid |= ~uploaded
+    return axes_valid & color_valid
+
+
+def split_missing_color_traces(fig, frame, color_column, curve_positions, style):
+    """Move missing-color points to grey traces and retain original row positions."""
+    if color_column is None or frame.empty:
+        return curve_positions
+    numeric = pd.to_numeric(frame.get(color_column, pd.Series(np.nan, index=frame.index)), errors='coerce')
+    missing = ~np.isfinite(numeric.to_numpy(dtype=float, na_value=np.nan))
+    uploaded = frame['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL).fillna(False).to_numpy() if 'Dataset' in frame else np.zeros(len(frame), dtype=bool)
+    result = dict(curve_positions)
+
+    def subset(trace, positions, total):
+        for name in ('x', 'y', 'z', 'lat', 'lon', 'customdata', 'text', 'hovertext', 'ids'):
+            values = getattr(trace, name, None)
+            if values is not None and not isinstance(values, str) and len(values) == total:
+                chosen = np.asarray(values)[positions]
+                if name == 'customdata':
+                    chosen = np.where(pd.isna(chosen), None, chosen)
+                    trace.customdata = None
+                setattr(trace, name, chosen.tolist())
+        for name in ('color', 'size', 'symbol', 'opacity'):
+            values = getattr(trace.marker, name, None)
+            if values is not None and not isinstance(values, str) and hasattr(values, '__len__') and len(values) == total:
+                setattr(trace.marker, name, np.asarray(values)[positions].tolist())
+
+    for curve, positions in list(curve_positions.items()):
+        positions = np.asarray(positions, dtype=int)
+        for is_upload in (False, True):
+            if is_upload and interactive_fixed_upload_color(style):
+                continue
+            chosen = missing[positions] & (uploaded[positions] == is_upload)
+            if not chosen.any():
+                continue
+            trace = fig.data[curve]
+            grey = copy.deepcopy(trace)
+            subset(grey, np.flatnonzero(chosen), len(positions))
+            subset(trace, np.flatnonzero(~chosen), len(positions))
+            grey.marker.coloraxis = None
+            grey.marker.color = '#999999'
+            grey.marker.showscale = False
+            grey.name = ('Uploaded data' if is_upload else 'Reference data') + ' (no color value)'
+            grey.showlegend = True
+            fig.add_trace(grey)
+            result[len(fig.data) - 1] = positions[chosen].tolist()
+            positions = positions[~chosen]
+            result[curve] = positions.tolist()
+    return result
+
+
+def standardize_reference_missing_map_markers(fig):
+    """Unify reference missing-color markers in both Mapbox and coordinate maps."""
+    for trace in fig.data:
+        name = (trace.name or '').lower()
+        if name.startswith('reference data') and '(no ' in name:
+            trace.marker.color = '#888888'
+            trace.marker.opacity = 0.85
+            if trace.opacity is not None:
+                trace.opacity = 1.0
+    return fig
+
+
+def standardize_sampling_map_legend(fig):
+    """Keep source and missing-value map entries independently clickable.
+
+    Upload outlines are recreated for each marker trace so a legend click
+    hides precisely the matching fill and outline, including duplicate sites.
+    """
+    standardize_reference_missing_map_markers(fig)
+    outlines = [t for t in fig.data if t.type == 'scattermapbox' and (t.name or '') == 'Uploaded data outline']
+    outline_template = copy.deepcopy(outlines[0]) if outlines else None
+    traces = []
+    for trace in fig.data:
+        if trace.type != 'scattermapbox' or (trace.name or '') == 'Uploaded data outline':
+            if (trace.name or '') != 'Uploaded data outline':
+                traces.append(trace)
+            continue
+        name = trace.name or ''
+        if name.startswith('Reference data'):
+            source, key = 'Reference data', 'reference'
+        elif name.startswith('Uploaded data'):
+            source, key = 'Uploaded data', 'uploaded'
+        else:
+            traces.append(trace)
+            continue
+        missing = '(no ' in name.lower()
+        group = f'{key}_missing_color' if missing else f'{key}_data'
+        trace.name = source + (' (no color value)' if missing else '')
+        trace.legendgroup = group
+        trace.showlegend = bool(trace.lat is not None and len(trace.lat))
+        if key == 'uploaded' and outline_template is not None and trace.showlegend:
+            outline = copy.deepcopy(outline_template)
+            outline.lat, outline.lon = trace.lat, trace.lon
+            outline.legendgroup = group
+            outline.showlegend = False
+            traces.append(outline)
+        traces.append(trace)
+    fig.data = ()
+    fig.add_traces(traces)
+    fig.update_layout(showlegend=True, legend=dict(x=0.01, y=0.01, xanchor='left', yanchor='bottom',
+                      bgcolor='rgba(255,255,255,0.85)', bordercolor='rgba(150,150,150,0.5)',
+                      borderwidth=1, groupclick='togglegroup'))
+    return fig
+
+
+def split_interactive_map_sources(fig, points, curve_positions):
+    """Separate the combined Plotly Express marker trace by source."""
+    if not curve_positions or 'Dataset' not in points:
+        return fig
+    uploaded = points['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL).fillna(False).to_numpy()
+    for curve, positions in list(curve_positions.items()):
+        positions = np.asarray(positions, dtype=int)
+        if not len(positions):
+            continue
+        trace = fig.data[curve]
+        if '(no color value)' in (trace.name or ''):
+            continue
+        is_upload = uploaded[positions]
+        if not is_upload.any():
+            trace.name, trace.showlegend = 'Reference data', True
+            continue
+        if is_upload.all():
+            trace.name, trace.showlegend = 'Uploaded data', True
+            continue
+        upload = copy.deepcopy(trace)
+        for name in ('lon', 'lat', 'customdata', 'text', 'hovertext', 'ids'):
+            values = getattr(trace, name, None)
+            if values is not None and not isinstance(values, str) and len(values) == len(positions):
+                arr = np.asarray(values)
+                if name == 'customdata':
+                    arr = np.where(pd.isna(arr), None, arr)
+                    trace.customdata = None
+                    upload.customdata = None
+                setattr(upload, name, arr[is_upload].tolist())
+                setattr(trace, name, arr[~is_upload].tolist())
+        values = trace.marker.color
+        if values is not None and not isinstance(values, str) and hasattr(values, '__len__') and len(values) == len(positions):
+            arr = np.asarray(values)
+            upload.marker.color = arr[is_upload].tolist()
+            trace.marker.color = arr[~is_upload].tolist()
+        trace.name, trace.showlegend = 'Reference data', True
+        upload.name, upload.showlegend = 'Uploaded data', True
+        fig.add_trace(upload)
+    return fig
 LINE_STYLE_OPTIONS = {
     "Dotted": ":",
     "Dashed": "--",
@@ -41,13 +216,26 @@ MAX_MAP_HOVER_VALUE_LENGTH = 120
 UPLOAD_COORDINATE_NOTE = (
     "Coordinates: enter latitude and longitude as decimal degrees "
     "(e.g., Latitude 35.6812, Longitude 139.7671), not degrees–minutes–seconds "
-    "(e.g., 35°40′52″). Latitude: −90.000 to +90.000; Longitude: −180.000 to +180.000."
+    "(e.g., 35°40′52″). Latitude: −90 to +90; longitude: −180 to +180 or 0 to 360. "
+    "Alternative longitudes are converted to −180 to <180; original values are retained in Longitude_original_degE."
 )
 BROWSER_UPLOAD_NOTE = (
     "Browser uploads are used only in the current Streamlit session and are not "
     "saved to local or server storage.  \n"
     "See Home → Show README → User Data Integration for details."
 )
+CSV_FORMAT_NOTE = "CSV format: UTF-8 (with or without BOM), comma-separated, with a period as the decimal separator."
+
+
+def possibly_semicolon_delimited(file_bytes):
+    """Detect a semicolon-separated header without interpreting quoted text."""
+    try:
+        first_line = next((line.decode("utf-8-sig") for line in BytesIO(file_bytes) if line.strip()), "")
+        comma_fields = next(csv.reader([first_line], delimiter=","), [])
+        semicolon_fields = next(csv.reader([first_line], delimiter=";"), [])
+        return len(comma_fields) == 1 and len(semicolon_fields) > 1
+    except (UnicodeDecodeError, csv.Error):
+        return False
 
 
 # =============================================================================
@@ -71,25 +259,16 @@ def render_upload_panel(page_key, requirement_text):
             key=f"{page_key}_upload_template",
         )
 
+        shared_status = st.empty()
         if not uploaded_df.empty:
             filename = envgeo_utils.get_uploaded_filename() or "current session"
-            st.success(
+            shared_status.success(
                 f"Browser upload: using {len(uploaded_df):,} shared rows from {filename}."
             )
-            if st.button(
-                "Clear shared uploaded data",
-                key=f"{page_key}_clear_uploaded_data",
-            ):
-                envgeo_utils.clear_uploaded_data()
-                for key in list(st.session_state):
-                    if key.startswith(f"{page_key}_uploaded_column_"):
-                        st.session_state.pop(key, None)
-                generation_key = f"{page_key}_upload_generation"
-                st.session_state[generation_key] = (
-                    st.session_state.get(generation_key, 0) + 1
-                )
-                st.rerun()
 
+        # Reserve a location above the file widget, but decide visibility after
+        # the widget has returned so the button appears on the first upload.
+        clear_slot = st.empty()
         generation_key = f"{page_key}_upload_generation"
         upload_generation = st.session_state.get(generation_key, 0)
         uploaded_file = st.file_uploader(
@@ -101,16 +280,83 @@ def render_upload_panel(page_key, requirement_text):
                 + " Common English and unambiguous Japanese column names are recognized."
             ),
         )
+        current_upload_key = f"{page_key}_uploaded_file_{upload_generation}"
+
+        def discard_shared_upload():
+            envgeo_utils.clear_uploaded_data()
+            # Prevent an older upload widget on another page from restoring
+            # stale shared data when the user changes pages.
+            for key in list(st.session_state):
+                if "_uploaded_file_" in key and key != current_upload_key:
+                    st.session_state.pop(key, None)
+
+        if uploaded_file is not None or not uploaded_df.empty:
+            if clear_slot.button("Clear shared uploaded data", key=f"{page_key}_clear_uploaded_data"):
+                discard_shared_upload()
+                for key in list(st.session_state):
+                    if key.startswith(f"{page_key}_uploaded_column_"):
+                        st.session_state.pop(key, None)
+                st.session_state[generation_key] = upload_generation + 1
+                st.session_state.pop(f"{page_key}_upload_issue", None)
+                st.rerun()
+
+        st.caption(CSV_FORMAT_NOTE)
+        st.caption("Date values are not automatically split into Year, Month, and Day. Provide separate columns to filter by year or month.")
         st.caption(UPLOAD_COORDINATE_NOTE)
-        if uploaded_file is not None:
+        issue_key = f"{page_key}_upload_issue"
+        if uploaded_file is None:
+            st.session_state.pop(issue_key, None)
+        else:
             try:
-                uploaded_df = envgeo_utils.prepare_uploaded_data(
-                    envgeo_utils.read_uploaded_table(uploaded_file)
+                file_bytes = uploaded_file.getvalue()
+                if not file_bytes:
+                    raise pd.errors.EmptyDataError("Empty file")
+                suffix = Path(uploaded_file.name).suffix.lower()
+                if suffix == ".csv" and possibly_semicolon_delimited(file_bytes):
+                    st.warning(
+                        "This CSV may use semicolons as delimiters and may not be read correctly. "
+                        "Check the columns and save it as a comma-separated UTF-8 CSV with decimal points."
+                    )
+                sheet_name = 0
+                if suffix in {".xlsx", ".xls"}:
+                    with pd.ExcelFile(BytesIO(file_bytes)) as workbook:
+                        sheet_names = workbook.sheet_names
+                    fingerprint = hashlib.sha256(file_bytes).hexdigest()[:16]
+                    if len(sheet_names) > 1:
+                        sheet_name = st.selectbox(
+                            "Excel sheet", sheet_names,
+                            key=f"{page_key}_upload_sheet_{fingerprint}",
+                            help="Select the sheet containing your data. The first sheet is selected initially.",
+                        )
+                    else:
+                        sheet_name = sheet_names[0]
+                        st.caption(f"Excel sheet: {sheet_name}")
+                table = BytesIO(file_bytes)
+                table.name = uploaded_file.name
+                prepared = envgeo_utils.prepare_uploaded_data(
+                    envgeo_utils.read_uploaded_table(table, sheet_name=sheet_name)
                 )
+                if prepared.empty:
+                    st.session_state[issue_key] = "no_rows"
+                    st.warning("The selected file or sheet has no data rows. Check the sheet and add data below the column headers.")
+                    discard_shared_upload()
+                    shared_status.empty()
+                    st.caption("No uploaded data are currently in use.")
+                    return pd.DataFrame()
+                uploaded_df = prepared
                 envgeo_utils.store_uploaded_data(uploaded_df, uploaded_file.name)
+                shared_status.empty()
+                st.session_state.pop(issue_key, None)
             except Exception as exc:
-                st.error(f"Could not read uploaded file: {exc}")
-                return envgeo_utils.get_uploaded_data()
+                st.session_state[issue_key] = "read_error"
+                if isinstance(exc, pd.errors.EmptyDataError):
+                    st.error("The uploaded file is empty or has no readable columns. Choose a file containing column headers and data.")
+                else:
+                    st.error(f"Could not read uploaded file: {exc}")
+                discard_shared_upload()
+                shared_status.empty()
+                st.caption("No uploaded data are currently in use.")
+                return pd.DataFrame()
 
             renamed_columns = uploaded_df.attrs.get("standardized_column_renames", {})
             if renamed_columns:
@@ -119,7 +365,8 @@ def render_upload_panel(page_key, requirement_text):
                     for source, target in renamed_columns.items()
                 )
                 st.caption(f"Standardized column names: {rename_text}")
-            st.success(f"Loaded {len(uploaded_df):,} uploaded rows.")
+            sheet_note = f" from sheet ‘{sheet_name}’" if suffix in {".xlsx", ".xls"} else ""
+            st.success(f"Loaded {len(uploaded_df):,} uploaded rows{sheet_note}.")
 
     return uploaded_df
 
@@ -129,6 +376,9 @@ def render_column_controls(
     required_roles,
     page_key,
     optional_roles=None,
+    color_column_key=None,
+    color_controls_label="Figure controls",
+    numeric_columns_hint=False,
 ):
     """Render editable assignments for required and optional plot roles.
 
@@ -147,6 +397,10 @@ def render_column_controls(
             "Recognized labels are selected automatically. Choose the source "
             "column manually when a label is unknown."
         )
+        if numeric_columns_hint:
+            # Custom plots expose numeric upload columns directly in figure controls.
+            # 任意パラメーター図では数値列を図の設定から直接選択できる。
+            st.caption("Uploaded numeric columns can be selected directly for X axis, Y axis, Color by, and Size by in Figure controls.")
         if uploaded_df.empty:
             st.caption("Upload or reuse session data to enable column selection.")
             return uploaded_df
@@ -198,6 +452,22 @@ def render_column_controls(
                 )
                 st.caption(f"{target_column}: {status}")
 
+        if color_column_key is not None:
+            # This is a separate upload-only color choice, not a mapped role.
+            # 色分け専用の選択であり、標準列の対応付けや同梱値は変更しない。
+            numeric_columns = [
+                column for column in source_columns
+                if not str(column).startswith("__")
+                and pd.to_numeric(uploaded_df[column], errors="coerce").notna().any()
+            ]
+            color_options = [COLUMN_NOT_ASSIGNED] + numeric_columns
+            if st.session_state.get(color_column_key) not in color_options:
+                st.session_state[color_column_key] = COLUMN_NOT_ASSIGNED
+            st.selectbox("Uploaded column for color mapping", color_options, key=color_column_key,
+                         help="Choose an uploaded numeric column for upload-only color mapping.")
+            # Explain where the selected column is applied / 列の使用場所を案内する。
+            st.caption(f"Select a column from your uploaded data, then choose it in {color_controls_label} to color the points.")
+
         selected_sources = list(selected_mapping.values())
         if len(selected_sources) != len(set(selected_sources)):
             st.error("Each assigned role must use a different source column.")
@@ -209,10 +479,7 @@ def render_column_controls(
             st.warning("Assign all required columns to enable the uploaded overlay.")
             return _without_required_roles(uploaded_df, required_roles.values())
 
-        return envgeo_utils.apply_uploaded_column_mapping(
-            uploaded_df,
-            selected_mapping,
-        )
+        return envgeo_utils.apply_uploaded_column_mapping(uploaded_df, selected_mapping)
 
 
 def _without_required_roles(uploaded_df, required_columns):
@@ -237,6 +504,9 @@ def uploaded_map_hover_text(uploaded_df):
     excluded_columns = {
         envgeo_utils.QUALITY_FLAG_COLUMN,
         envgeo_utils.QUALITY_ORIGINAL_VALUE_COLUMN,
+        "reference_full",
+        "Dataset citation",
+        "__sal_d18o_upload_color",
     }
     coordinate_columns = {"Longitude_degE", "Latitude_degN"}
     hover_columns = [
@@ -275,6 +545,12 @@ def render_marker_style_controls(
     marker_size_default=140,
     marker_size_min=10,
     marker_size_step=10,
+    marker_options=None,
+    enable_reference_match=False,
+    outline_width_default=1.2,
+    outline_width_step=0.1,
+    marker_shape_default=None,
+    marker_opacity_default=0.95,
 ):
     """Render common uploaded-marker controls and optional line controls.
 
@@ -286,11 +562,23 @@ def render_marker_style_controls(
         if controls_disabled:
             st.caption("Upload or reuse session data to enable these controls.")
 
+        # The interactive plots can use their original trace unchanged.
+        # 対話型グラフでは元の描画をそのまま使い、参照点と同じ表示にする。
+        match_reference = False
+        if enable_reference_match:
+            match_reference = st.checkbox(
+                "Match reference data appearance",
+                value=False,
+                key=f"{page_key}_uploaded_match_reference",
+                disabled=controls_disabled,
+                help="Show uploaded points using the same marker style as reference data.",
+            )
+
         color_mode = st.selectbox(
             "Marker color mode",
             ["Use current colorbar when possible", "Fixed marker color"],
             key=f"{page_key}_uploaded_color_mode",
-            disabled=controls_disabled,
+            disabled=controls_disabled or match_reference,
             help=(
                 "The current colorbar is used only when the selected color "
                 "parameter also exists in the uploaded data."
@@ -300,15 +588,16 @@ def render_marker_style_controls(
             "Fixed marker color",
             value="#D4D4D4",
             key=f"{page_key}_uploaded_marker_color",
-            disabled=controls_disabled,
+            disabled=controls_disabled or match_reference,
             help="Also used when a shared color value is missing.",
         )
+        available_markers = marker_options or list(MARKER_OPTIONS)
         marker_label = st.selectbox(
             "Marker shape",
-            list(MARKER_OPTIONS),
-            index=0,
+            available_markers,
+            index=available_markers.index(marker_shape_default) if marker_shape_default in available_markers else 0,
             key=f"{page_key}_uploaded_marker_shape",
-            disabled=controls_disabled,
+            disabled=controls_disabled or match_reference,
         )
         marker_col1, marker_col2 = st.columns(2)
         with marker_col1:
@@ -319,32 +608,32 @@ def render_marker_style_controls(
                 value=marker_size_default,
                 step=marker_size_step,
                 key=f"{page_key}_uploaded_marker_size",
-                disabled=controls_disabled,
+                disabled=controls_disabled or match_reference,
             )
             outline_width = st.number_input(
                 "Outline width",
                 min_value=0.0,
                 max_value=5.0,
-                value=1.2,
-                step=0.1,
+                value=outline_width_default,
+                step=outline_width_step,
                 key=f"{page_key}_uploaded_outline_width",
-                disabled=controls_disabled,
+                disabled=controls_disabled or match_reference,
             )
         with marker_col2:
             marker_alpha = st.slider(
                 "Opacity",
                 min_value=0.1,
                 max_value=1.0,
-                value=0.95,
+                value=marker_opacity_default,
                 step=0.05,
                 key=f"{page_key}_uploaded_marker_opacity",
-                disabled=controls_disabled,
+                disabled=controls_disabled or match_reference,
             )
             outline_color = st.color_picker(
                 "Outline color",
                 value="#111111",
                 key=f"{page_key}_uploaded_outline_color",
-                disabled=controls_disabled,
+                disabled=controls_disabled or match_reference,
             )
 
         line_width = 2.0
@@ -359,7 +648,7 @@ def render_marker_style_controls(
                     value=2.0,
                     step=0.1,
                     key=f"{page_key}_uploaded_line_width",
-                    disabled=controls_disabled,
+                    disabled=controls_disabled or match_reference,
                     help="Line width used to connect uploaded profile samples.",
                 )
             with line_col2:
@@ -367,12 +656,13 @@ def render_marker_style_controls(
                     "Line style",
                     list(LINE_STYLE_OPTIONS),
                     key=f"{page_key}_uploaded_line_style",
-                    disabled=controls_disabled,
+                    disabled=controls_disabled or match_reference,
                     help="Line style used to connect uploaded profile samples.",
                 )
                 line_style = LINE_STYLE_OPTIONS[line_style_label]
 
     return {
+        "match_reference": match_reference,
         "color_mode": color_mode,
         "color": marker_color,
         "marker": MARKER_OPTIONS[marker_label],
@@ -385,6 +675,74 @@ def render_marker_style_controls(
     }
 
 
+def reference_marker_style(style, *, size, marker, alpha, color, outline_color, outline_width, line_width=None, line_style=None):
+    """Use a plot's reference settings in match mode / 同梱点の設定を一致モードに反映する。"""
+    if not style.get("match_reference", False):
+        return style
+    result = dict(style, size=size, marker=marker, alpha=alpha, color=color,
+                  outline_color=outline_color, outline_width=outline_width,
+                  color_mode="Use current colorbar when possible")
+    if line_width is not None:
+        result["line_width"] = line_width
+    if line_style is not None:
+        result["line_style"] = line_style
+    return result
+
+
+def add_interactive_uploaded_overlay(fig, frame, style, scatter_index=0):
+    """Highlight uploads in a separate trace, or keep the shared reference style.
+
+    アップロード点を別の描画で強調、または参照点と同じ表示にする。
+    """
+    if style.get('match_reference', False):
+        return None, []
+    positions = np.flatnonzero(frame['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL).to_numpy())
+    if not len(positions):
+        return None, []
+    base = fig.data[scatter_index]
+    overlay = copy.deepcopy(base)
+    total = len(frame)
+    reference_positions = np.flatnonzero(~frame['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL).to_numpy())
+    # Split the traces without changing reference marker styling or scalar sizes.
+    # 点を分割し、同梱データのマーカー設定と単一サイズを保持する。
+    def subset_trace(trace, row_positions):
+        for name in ('x', 'y', 'z', 'customdata', 'text', 'hovertext', 'ids'):
+            values = getattr(trace, name, None)
+            if values is not None and not isinstance(values, str) and len(values) == total:
+                selected = np.asarray(values)[row_positions]
+                if name == 'customdata':
+                    # Plotly compares old and new values; pd.NA has no truth value.
+                    # Plotlyの比較で欠損値がエラーにならないようNoneに変換する。
+                    selected = np.where(pd.isna(selected), None, selected)
+                    trace.customdata = None
+                setattr(trace, name, selected.tolist())
+        for name in ('color', 'size', 'symbol', 'opacity'):
+            values = getattr(trace.marker, name, None)
+            if values is not None and not isinstance(values, str) and hasattr(values, '__len__') and len(values) == total:
+                setattr(trace.marker, name, np.asarray(values)[row_positions].tolist())
+
+    subset_trace(overlay, positions)
+    subset_trace(base, reference_positions)
+    if style['color_mode'] == 'Fixed marker color':
+        overlay.marker.coloraxis = None
+        overlay.marker.color = style['color']
+        overlay.marker.showscale = False
+    symbols = {'D': 'diamond', 'o': 'circle', 's': 'square', '^': 'triangle-up', '*': 'star', 'X': 'x'}
+    # Scatter3d supports a smaller symbol vocabulary than 2D scatter.
+    symbol = symbols.get(style['marker'], 'diamond')
+    if base.type == 'scatter3d' and symbol not in {'circle', 'square', 'diamond', 'cross', 'x'}:
+        symbol = 'diamond'
+    overlay.marker.symbol = symbol
+    overlay.marker.size = max(2.0, math.sqrt(float(style['size'])))
+    overlay.marker.opacity = float(style['alpha'])
+    overlay.marker.line.width = float(style['outline_width'])
+    overlay.marker.line.color = style['outline_color']
+    overlay.name = 'Uploaded data'
+    overlay.showlegend = True
+    fig.add_trace(overlay)
+    return len(fig.data) - 1, positions.tolist()
+
+
 def add_uploaded_map_overlay(
     fig,
     uploaded_df,
@@ -395,6 +753,7 @@ def add_uploaded_map_overlay(
     show_nodata=True,
     show_colorbar=False,
     colorbar_title=None,
+    match_missing_fixed=False,
 ):
     """Add uploaded locations as frontmost outlined Scattermapbox traces.
 
@@ -412,9 +771,62 @@ def add_uploaded_map_overlay(
         map_df["Latitude_degN"], errors="coerce"
     )
     map_df = map_df.dropna(subset=["Longitude_degE", "Latitude_degN"])
-    map_df = map_df.loc[map_df["Latitude_degN"].between(-90, 90)].copy()
+    # Do not draw invalid coordinates / 無効な座標は地図に描画しない。
+    map_df = map_df.loc[
+        map_df["Latitude_degN"].between(-90, 90)
+        & map_df["Longitude_degE"].between(-180, 180)
+    ].copy()
     if map_df.empty:
         return fig, 0
+
+    # Copy the map's reference marker, including its active color scale.
+    # 地図の同梱地点のマーカーと色尺度を、アップロード地点にも使う。
+    if style.get("match_reference", False):
+        references = [trace for trace in fig.data
+                      if trace.type == "scattermapbox" and trace.mode == "markers"
+                      and not (trace.name or "").startswith("Uploaded")]
+        if references:
+            # A missing-color reference layer may be last. Match the normal
+            # layer when available so uploads keep its color scale.
+            reference = next((trace for trace in references
+                              if '(no ' not in (trace.name or '').lower()), references[-1])
+            marker = copy.deepcopy(reference.marker)
+            values = marker.color
+            # Keep missing map values visible when requested by the page.
+            # 要求された場合、色分け値が欠損した地点も固定色で表示する。
+            if (match_missing_fixed and values is not None and not isinstance(values, str)
+                    and hasattr(values, "__len__") and color_column in map_df):
+                map_values = pd.to_numeric(map_df[color_column], errors="coerce")
+                for valid in (True, False):
+                    subset = map_df.loc[map_values.notna() == valid]
+                    if subset.empty:
+                        continue
+                    subset_marker = copy.deepcopy(marker)
+                    subset_marker.showscale = False
+                    if valid:
+                        subset_marker.color = map_values.loc[subset.index]
+                    else:
+                        subset_marker.color = style.get("color", "#8C8C8C")
+                        subset_marker.coloraxis = None
+                    fig.add_trace(go.Scattermapbox(
+                        lon=subset["Longitude_degE"], lat=subset["Latitude_degN"],
+                        mode="markers", marker=subset_marker, name="Uploaded data" if valid else "Uploaded data (no color value)",
+                        text=uploaded_map_hover_text(subset), hovertemplate="%{text}<extra></extra>",
+                    ))
+                return fig, len(map_df)
+            if values is not None and not isinstance(values, str) and hasattr(values, "__len__"):
+                if color_column and color_column in map_df:
+                    marker.color = pd.to_numeric(map_df[color_column], errors="coerce")
+                else:
+                    marker.color = "#8C8C8C"
+                    marker.coloraxis = None
+            marker.showscale = False
+            fig.add_trace(go.Scattermapbox(
+                lon=map_df["Longitude_degE"], lat=map_df["Latitude_degN"],
+                mode="markers", marker=marker, name="Uploaded data",
+                text=uploaded_map_hover_text(map_df), hovertemplate="%{text}<extra></extra>",
+            ))
+            return fig, len(map_df)
 
     marker_size = max(6.0, math.sqrt(float(style["size"])))
     outline_size = marker_size + 2.0 * float(style["outline_width"])

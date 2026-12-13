@@ -11,7 +11,8 @@ review済みstable commit、GitHub Release、意図したarchive状態が揃う�
 
 - [ ] 対象版、候補日、対象repository、公開ページ範囲を記録する。
 - [ ] 開発候補か公開済みreleaseかを区別する。GitHub Release公開前は「リリース候補」と表現する。
-- [ ] 同期前にrepository固有の例外を列挙する（privateな`test2`のデータ・Home差分、安定版だけのページ範囲など）。
+- [ ] 同期前に各repositoryの公開範囲と文書化された固有差分を確認する。
+- [ ] 変更の正本を明確にし、過去のリリース記録を保持する。
 
 ## 2. 版メタデータと回帰テストを更新する
 
@@ -27,7 +28,7 @@ review済みstable commit、GitHub Release、意図したarchive状態が揃う�
 
 - [ ] loaderが選ぶ全workbookが対象repositoryに存在し、意図したファイル名であることを確認する。
 - [ ] 同梱workbookを変更する場合、loader path、重複・出典catalogue、来歴inventory、再配布監査、workbook notes、checksum記録を一体で更新する。
-- [ ] privateまたは未公開データを公開repositoryへ入れない。`test2`固有データは、比較・判断なしに置き換えない。
+- [ ] 非公開資料およびEnvGeoプロジェクト独自の未公表・利用制限付きデータを公開repositoryへ入れない。第三者データは出典と公開・利用条件を確認し、公開アクセスだけで再配布許可が得られたとはみなさない。同期前にrepository固有のデータ差分を確認する。
 
 ## 4. 利用者向け文書を更新する
 
@@ -39,10 +40,10 @@ review済みstable commit、GitHub Release、意図したarchive状態が揃う�
 
 ## 5. repositoryを意図的に同期する
 
-- [ ] 正規作業フォルダから、共通コード・文書を`envgeo-seawater`、`test2`、`seawater_map`へ同期する。
+- [ ] 確認済みの変更を正本から対象repositoryへ同期し、それぞれの公開範囲を守る。さらに展開する前に変更を検証する。
 - [ ] 各cloneで`git status`を確認する。コピーしたファイルが追跡対象か確認し、GitHub Pagesを公開しないrepositoryへ入口ファイルを誤って追加しない。
 - [ ] テスト専用asset、安定版で除外する開発ページなど、文書化したclone固有差分を保持する。
-- [ ] `seawater_map`では、簡潔な英日`ROADMAP.md` / `ROADMAP_Japanese.md`を同期し、
+- [ ] 安定版では、簡潔な英日`ROADMAP.md` / `ROADMAP_Japanese.md`を同期し、
   詳細な計画記録が安定版releaseにstageされていないことを確認する。
 
 ## 6. 候補を検証する

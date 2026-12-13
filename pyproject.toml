@@ -11,11 +11,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "envgeo-seawater"
-version = "1.3.5"
+version = "1.3.6.dev0"
 description = "Interactive seawater isotope and hydrographic data visualization"
 readme = "README.md"
 requires-python = ">=3.10"
-license = {text = "MIT"}
+license = "MIT"
 dynamic = ["dependencies"]
 
 [project.scripts]
@@ -66,5 +66,8 @@ envgeo_seawater = [
   "bathymetry/*.py",
   "Claude outputs/**",
   "docs/wheel_proof_report*.md",
+  "docs/post_release_maintenance_log*.md",
+  "TODO.md",
+  "TODO_Japanese.md",
   "vertical_section_review_log_*.md",
 ]

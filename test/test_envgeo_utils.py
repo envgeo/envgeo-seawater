@@ -21,6 +21,34 @@ from pandas.api.types import is_numeric_dtype
 import envgeo_utils
 
 
+def test_map_colorbar_style_applies_to_shared_and_upload_scales():
+    fig = go.Figure(go.Scattermapbox(lat=[35], lon=[135],
+        marker=dict(color=[1], showscale=True, colorbar=dict(title='Upload'))))
+    fig.update_layout(coloraxis=dict(colorbar=dict(title='Reference')))
+    envgeo_utils.standardize_map_colorbars(fig)
+    for bar in (fig.layout.coloraxis.colorbar, fig.data[0].marker.colorbar):
+        assert bar.bgcolor == 'rgba(255,255,255,0.75)'
+        assert bar.x == 0.98 and bar.xanchor == 'right'
+        assert bar.title.text in ('Upload', 'Reference')
+
+
+def test_sampling_map_view_includes_region_and_remote_location():
+    coords = pd.DataFrame({'Longitude_degE': [-65.0], 'Latitude_degN': [40.0]})
+    lat, lon, zoom = envgeo_utils.sampling_map_view(coords, 'Bering Sea')
+    # The smallest containing arc runs east from 160 E through 198 E to 295 E.
+    assert lon == pytest.approx(-132.5)
+    assert 40 < lat < 66
+    assert 1 <= zoom <= 15
+
+
+def test_sampling_map_view_preserves_wide_region_and_manual_behavior():
+    coords = pd.DataFrame({'Longitude_degE': [135.0], 'Latitude_degN': [35.0]})
+    _, lon, _ = envgeo_utils.sampling_map_view(coords, 'Indo-Pacific')
+    assert lon == pytest.approx(155.0)
+    assert envgeo_utils.sampling_map_view(coords, envgeo_utils.AREA_FILTER_MANUAL) == envgeo_utils.sampling_map_view(coords)
+    assert envgeo_utils.sampling_map_view(coords, 'Global')[1] == pytest.approx(0.0)
+
+
 REQUIRED_COLUMNS = {
     "Dataset",
     "Latitude_degN",
@@ -34,10 +62,10 @@ REQUIRED_COLUMNS = {
 # Verifies that app version metadata is kept in one reusable place.
 # アプリのバージョン情報が、使い回せる共通定数として管理されていることを確認する。
 def test_app_version_metadata_is_available():
-    assert envgeo_utils.APP_VERSION == "1.3.5"
+    assert envgeo_utils.APP_VERSION == "1.3.6.dev0"
     assert envgeo_utils.APP_VERSION_DATE == "2026-10-16"
     assert envgeo_utils.APP_VERSION in envgeo_utils.APP_VERSION_LABEL
-    assert envgeo_utils.APP_VERSION_DATE in envgeo_utils.APP_VERSION_LABEL
+    assert "development version" in envgeo_utils.APP_VERSION_LABEL
     assert envgeo_utils.version == envgeo_utils.APP_VERSION
 
 
@@ -97,6 +125,20 @@ def test_build_figure_filename_removes_unsafe_characters():
 # 空のタイトルでも保存可能なファイル名が作られることを確認する。
 def test_build_figure_filename_uses_fallback_for_empty_text():
     assert envgeo_utils.build_figure_filename("", "", "png") == "figure.png"
+
+
+def test_html_filename_includes_local_timestamp(monkeypatch):
+    from datetime import datetime
+
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 11, 20, 30, 45)
+
+    monkeypatch.setattr(envgeo_utils, "datetime", FixedDatetime)
+    assert envgeo_utils.build_figure_filename("p04_3d4d", extension="html") == "p04_3d4d_20261211_203045.html"
+    assert envgeo_utils.build_figure_filename("plot", "selected", "HTML") == "plot_selected_20261211_203045.html"
+    assert envgeo_utils.build_figure_filename("plot", extension="csv") == "plot.csv"
 
 
 # Verifies reusable map-region presets for integrated and future pages.
@@ -168,6 +210,39 @@ def test_normalize_longitude_deg_handles_both_conventions():
     assert list(normalized.round(1)) == [160.0, -160.0, -30.0]
 
 
+def test_normalize_longitude_preserves_exact_in_range_values_and_boundaries():
+    import numpy as np
+    values = pd.Series([135.4, 135.6, -180.0, 179.999999, 180.0, 181.0, 220.1, np.nan],
+                       index=list("abcdefgh"))
+    result = envgeo_utils.normalize_longitude_deg(values)
+    assert result.index.equals(values.index)
+    assert result.loc["a"] == values.loc["a"]
+    assert result.loc["b"] == values.loc["b"]
+    assert result.loc["c"] == -180.0
+    assert result.loc["d"] == values.loc["d"]
+    assert result.loc["e"] == -180.0
+    assert result.loc["f"] == -179.0
+    assert result.loc["g"] == pytest.approx(-139.9)
+    assert pd.isna(result.loc["h"])
+    assert envgeo_utils.normalize_longitude_deg(135.4) == 135.4
+    assert envgeo_utils.normalize_longitude_deg(180.0) == -180.0
+    assert envgeo_utils.normalize_longitude_deg(np.array([135.4, 180.0])).tolist() == [135.4, -180.0]
+    assert pd.Series([envgeo_utils.normalize_longitude_deg(135.4)]).between(135.4, 135.6).iloc[0]
+    mask = envgeo_utils.region_preset_longitude_mask(pd.Series([179.0, 180.0, -179.0, 140.0]), "Bering Sea")
+    assert mask.tolist() == [True, True, True, False]
+
+
+def test_uploaded_longitude_conventions_preserve_source():
+    """Normalize equivalent locations and preserve source / 経度の元値を保持する。"""
+    source = pd.DataFrame({"Longitude_degE": [190.0, -170.0, 180.0, -181.0, 500.0]})
+    result = envgeo_utils.prepare_uploaded_data(source)
+    assert result["Longitude_degE"].tolist() == pytest.approx([-170, -170, -180, 179, 500])
+    assert result["Longitude_original_degE"].tolist() == pytest.approx([190, -170, 180, -181, 500])
+    assert source["Longitude_degE"].tolist() == [190, -170, 180, -181, 500]
+    repeated = envgeo_utils.prepare_uploaded_data(result)
+    assert repeated["Longitude_original_degE"].tolist() == pytest.approx([190, -170, 180, -181, 500])
+
+
 # Verifies which area-filter presets are flagged as antimeridian-crossing.
 # どのエリアプリセットが日付変更線をまたぐと判定されるかを確認する。
 def test_region_preset_crosses_dateline_flags_only_wrap_around_presets():
@@ -219,12 +294,41 @@ def test_bering_sea_longitude_mask_uses_or_condition_across_conventions(
     )
 
 
+@pytest.mark.parametrize(('region', 'expected'), [
+    ('Western North Pacific', [False, True, True, True, False]),
+    ('Global', [True, True, True, True, True]),
+    ('Indo-Pacific', [False, True, True, True, True]),
+])
+def test_region_preset_longitude_mask_boundaries(region, expected):
+    """Handle ±180 and global extents / 180度の端点と全球範囲を扱う。"""
+    values = pd.Series([0.0, 120.0, 179.0, 180.0, -100.0])
+    assert envgeo_utils.region_preset_longitude_mask(values, region).tolist() == expected
+
+
 # Verifies that the EnvGeo core dataset can be loaded successfully and is not empty.
 # 日本海データセットが正常に読み込まれ、空でないことを確認する。
 def test_load_isotope_data_envgeo_not_empty():
     df = envgeo_utils.load_isotope_data(envgeo_utils.data_source_ENVGEO)
     assert isinstance(df, pd.DataFrame)
     assert not df.empty
+
+
+def test_bundled_dataset_labels_preserve_source_and_counts():
+    """The core and regional sources stay separately selectable and exportable."""
+    core = envgeo_utils.load_isotope_data(envgeo_utils.data_source_ENVGEO)
+    combined = envgeo_utils.load_isotope_data(envgeo_utils.data_source_AROUND_JAPAN)
+    source = envgeo_utils.OVERLAP_SOURCE_COLUMN
+    core_label = "EnvGeo Dataset"
+    assert set(core["Dataset"]) == {core_label}
+    assert set(combined["Dataset"]) >= {core_label, "Around Japan"}
+    for label in (core_label, "Around Japan"):
+        rows = combined.loc[combined["Dataset"].eq(label)]
+        assert not rows.empty
+        expected_source = "EnvGeo Dataset [ECS–Japan Sea]" if label == core_label else label
+        assert set(rows[source]) == {expected_source}
+    assert len(combined.loc[combined["Dataset"].eq(core_label)]) == len(core)
+    exported = pd.read_csv(io.StringIO(combined[["Dataset"]].to_csv(index=False)))
+    assert exported["Dataset"].value_counts().to_dict() == combined["Dataset"].value_counts().to_dict()
 
 
 # Verifies that the global dataset can be loaded successfully and is not empty.
@@ -406,6 +510,76 @@ def test_get_matplotlib_colormap_supports_jet():
     colormap = envgeo_utils.get_matplotlib_colormap("d18O", "Jet")
 
     assert colormap.name == "jet"
+
+
+def test_japanese_font_fallback_renders_without_changing_english_text():
+    """Render Japanese labels / 日本語を描画し英語のフォント設定を維持する。"""
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots()
+    ax.set_xlabel("d18O 確定")
+    ax.set_ylabel("Salinity")
+    before = ax.yaxis.label.get_fontfamily()
+    if not envgeo_utils.apply_japanese_font_fallback(fig):
+        plt.close(fig)
+        pytest.skip("No Japanese font available")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        fig.savefig(io.BytesIO(), format="png")
+    plt.close(fig)
+    assert not any("Glyph" in str(item.message) and "missing from font" in str(item.message) for item in caught)
+    assert ax.yaxis.label.get_fontfamily() == before
+
+
+def test_japanese_and_mathtext_render_in_canvas_and_saved_png(caplog):
+    """Render mixed Japanese and math without missing glyphs / 日本語と下付き数式を両方描く。"""
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots()
+    title = fig.suptitle(r'd18O 確定 x δD$_{\mathrm{VSMOW}}$ (‰)')
+    ax.set_xlabel('d18O 確定')
+    if not envgeo_utils.apply_japanese_font_fallback(fig):
+        plt.close(fig)
+        pytest.skip('No Japanese font available')
+    with caplog.at_level('WARNING', logger='matplotlib'):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            fig.canvas.draw()
+            output = io.BytesIO()
+            fig.savefig(output, format='png')
+    assert output.getvalue().startswith(b'\x89PNG')
+    assert r'$_{\mathrm{VSMOW}}$' in title.get_text()
+    assert not any('glyph' in record.message.lower() and ('missing' in record.message.lower() or 'does not have' in record.message.lower()) for record in caplog.records)
+    assert not any('glyph' in str(item.message).lower() and 'missing' in str(item.message).lower() for item in caught)
+    plt.close(fig)
+
+
+def test_shallow_depth_palette_is_shared_for_non_depth_variables():
+    """Use the depth palette on any variable / 任意の項目で浅層用配色を使う。"""
+    import numpy as np
+    expected = envgeo_utils.get_custom_colorscale("Depth_m")
+    for variable in ("Salinity", "d18O", "Depth_m"):
+        assert envgeo_utils.get_plotly_colormap(variable, "EnvGeo shallow depth") == expected
+        actual = envgeo_utils.get_matplotlib_colormap(variable, "EnvGeo shallow depth")
+        depth = envgeo_utils.get_matplotlib_colormap("Depth_m", "EnvGeo variable default")
+        assert np.allclose(actual(np.linspace(0, 1, 21)), depth(np.linspace(0, 1, 21)))
+
+
+def test_isotope_figure_label_formats_reference_for_both_backends():
+    """Use subscript notation without inventing a reference / 既知の基準だけを右下に示す。"""
+    assert envgeo_utils.isotope_figure_label('d18O', '/ ‰', reference='VSMOW') == r'δ¹⁸O$_{\mathrm{VSMOW}}$ / ‰'
+    assert envgeo_utils.isotope_figure_label('dD', '×1000', reference='VSMOW', plotly=True) == '10³ × δD<sub>VSMOW</sub>'
+    assert envgeo_utils.isotope_figure_label('d-excess', '(‰)') == 'd-excess (‰)'
+    assert envgeo_utils.isotope_figure_label('温度', '×1000') == '温度'
+
+
+def test_plotly_isotope_labels_preserve_data_and_custom_columns():
+    """Change only known figure labels / 既知の図ラベルだけを変える。"""
+    fig = go.Figure(go.Scatter3d(x=[1], y=[2], z=[3], marker={"color": [4], "colorbar": {"title": "d-excess"}}))
+    fig.update_layout(scene={"xaxis_title": "d18O", "yaxis_title": "d18O 確定", "zaxis_title": "Depth_m"})
+    envgeo_utils.apply_plotly_isotope_labels(fig, '/ ‰')
+    assert fig.layout.scene.xaxis.title.text == 'δ¹⁸O / ‰'
+    assert fig.layout.scene.yaxis.title.text == 'd18O 確定'
+    assert fig.data[0].marker.colorbar.title.text == 'd-excess / ‰'
+    assert list(fig.data[0].x) == [1]
 
 
 # Verifies that common uploaded-data labels can be mapped to standard EnvGeo columns.
@@ -825,6 +999,21 @@ def test_reference_loader_skips_empty_user_excel_without_future_warning(tmp_path
         envgeo_utils.load_isotope_data.clear()
 
 
+def test_local_user_data_cache_token_changes_when_same_file_is_updated(
+    tmp_path, monkeypatch
+):
+    local_file = tmp_path / "user_data.csv"
+    local_file.write_text("d18O\n0.1\n", encoding="utf-8")
+    monkeypatch.delenv(envgeo_utils.LOCAL_USER_DATA_DISABLE_ENV, raising=False)
+    monkeypatch.setenv(envgeo_utils.LOCAL_USER_DATA_PATH_ENV, str(local_file))
+
+    first_token = envgeo_utils._local_user_data_cache_token()
+    local_file.write_text("d18O\n0.2\n0.3\n", encoding="utf-8")
+    second_token = envgeo_utils._local_user_data_cache_token()
+
+    assert first_token != second_token
+
+
 # Verifies that coastline loading returns valid longitude and latitude lists of equal length.
 # 海岸線データ読み込み結果として、有効な経度・緯度リストが同じ長さで返ることを確認する。
 def test_load_coastline_data_returns_same_length_coordinate_lists():
@@ -926,6 +1115,21 @@ def test_summarize_filtered_data_includes_core_statistics_and_quality_count():
 
 # Verifies CSV export data for sidebar-filtered reports.
 # サイドバー抽出データの概要レポートをCSVとして書き出せることを確認する。
+def test_filtered_statistics_exclude_nonfinite_without_changing_rows():
+    import numpy as np
+
+    frame = pd.DataFrame({'d18O': [-0.2, -0.4, np.inf, -np.inf],
+                          'dD': [np.inf, -np.inf, None, None]})
+    before = frame.copy(deep=True)
+    summary = envgeo_utils.summarize_filtered_data(frame)
+    assert summary['row_count'] == 4
+    assert summary['statistics']['d18O']['count'] == 2
+    assert summary['statistics']['d18O']['mean'] == pytest.approx(-0.3)
+    assert summary['statistics']['dD']['count'] == 0
+    assert np.isnan(summary['statistics']['dD']['mean'])
+    pd.testing.assert_frame_equal(frame, before)
+
+
 def test_build_filtered_report_csv_includes_filters_and_statistics():
     df = pd.DataFrame(
         {
@@ -1119,6 +1323,19 @@ def test_overlap_screening_requires_valid_matching_year_and_month():
     assert envgeo_utils.screen_dataset_pair_for_overlaps(left, different_month, "A", "B").empty
 
 
+def test_overlap_input_summary_matches_required_field_screening():
+    frame = pd.DataFrame({"Latitude_degN": [30, 31, 32, 33], "Longitude_degE": [130, 131, 132, 133],
+                          "Year": [2020, 2020, None, 2020], "Month": [1, 13, None, 2],
+                          "Depth_m": [10, 20, 30, 40], "Salinity": [34, 34, None, 34], "d18O": [0, 0, 0, 0]})
+    summary = envgeo_utils.overlap_input_summary(frame)
+    assert (summary["total"], summary["eligible"], summary["excluded"]) == (4, 2, 2)
+    assert summary["missing_by_field"]["Month"] == 2
+    assert summary["missing_by_field"]["Year"] == 1
+    assert summary["missing_by_field"]["Salinity"] == 1
+    assert summary["periods"] == {(2020, 1), (2020, 2)}
+    assert envgeo_utils.overlap_input_summary(frame.iloc[:0])["eligible"] == 0
+
+
 def test_overlap_screening_uses_separate_coordinate_differences_and_wraps_dateline():
     left = pd.DataFrame({
         "Latitude_degN": [10.0], "Longitude_degE": [179.95], "Year": [2020], "Month": [1],
@@ -1197,3 +1414,33 @@ def test_overlap_criteria_text_describes_review_not_automatic_deletion():
     assert "longitude" in text
     assert "not automatically removed" in text
     assert "5 m depth" in text
+
+
+@pytest.mark.parametrize('label', ['EnvGeo variable default', 'Viridis', 'RdYlBu'])
+def test_reverse_plotly_colormap_preserves_endpoints_and_default(label):
+    from plotly.colors import get_colorscale
+    original = envgeo_utils.get_plotly_colormap('Depth_m', label)
+    normal = get_colorscale(original) if isinstance(original, str) else original
+    reversed_scale = envgeo_utils.get_plotly_colormap('Depth_m', label, reverse=True)
+    if isinstance(normal[0], str):
+        assert reversed_scale == list(reversed(normal))
+    else:
+        assert [entry[1] for entry in reversed_scale] == [entry[1] for entry in reversed(normal)]
+        assert [entry[0] for entry in reversed_scale] == pytest.approx([1-float(entry[0]) for entry in reversed(normal)])
+    assert envgeo_utils.get_plotly_colormap('Depth_m', label) == original
+
+
+def test_year_range_reports_unknown_only_when_years_are_unavailable(monkeypatch):
+    monkeypatch.setattr(envgeo_utils.st, "session_state", {"_envgeo_year_filter_unavailable": True})
+    assert envgeo_utils.format_year_filter_range(0, 0) == "Unknown"
+    monkeypatch.setattr(envgeo_utils.st, "session_state", {"_envgeo_year_filter_unavailable": False})
+    assert envgeo_utils.format_year_filter_range(2015, 2021) == "2015-2021"
+
+
+def test_page_heading_keeps_title_and_renders_smaller_version(monkeypatch):
+    calls = []
+    monkeypatch.setattr(envgeo_utils.st, "markdown", lambda body, **kwargs: calls.append((body, kwargs)))
+    envgeo_utils.page_heading("Data overlap check", "1.3.6.dev0")
+    assert calls[0][0].startswith("## Data overlap check ")
+    assert 'font-size:0.55em' in calls[0][0]
+    assert "(1.3.6.dev0)" in calls[0][0]

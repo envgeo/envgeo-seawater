@@ -8,7 +8,7 @@ shown together.
 
 ## Basic Workflow
 
-1. Select reference data and a **Profile parameter**.
+1. Select reference data, then choose a **Profile parameter** in Figure controls.
 2. Optionally upload a CSV, XLSX, or XLS file. The selected parameter and
    `Depth_m` are required for a profile; coordinates are optional for the map.
 3. Set the sidebar filters and select **Apply settings** to update the view.
@@ -19,13 +19,22 @@ shown together.
 ## Main Controls
 
 - **Show background data**
+- **Show figure title**
+- **Show legend**
+- **Legend font size / Legend position**
 - **Profile parameter**
-- **Depth range**
-- **Axis scale**
+- **Color parameter / Colormap** — retain three-month colors, use a single color, or color profiles by a numeric mean or a category. Longitude uses a circular mean.
+- **Depth minimum / maximum**
+- **X-axis minimum / maximum**
+- **Show points without connecting lines**
+- **Profile distance limit (m)** — maximum distance from the first sample for inferred groups without an explicit profile ID; default 100 m. Time differences do not automatically split a profile.
+- **Line width / Line style / Transparency (Filtered Plot)** — adjust filtered reference profiles.
+- **Point size / Show markers on profile lines** — set point size and optionally mark each connected measurement. The upload match setting follows these profile styles.
+- **Show inferred profiles (Around Japan and Global)**
 - **Figure width / height**
 - **Tick font size / Label font size**
 - **X tick count / Y tick count**
-- **Map controls / Map style**
+- **Map controls / Map style** — map colors follow the profile-line color setting. Numeric colors use the profile mean and the same color scale; missing or conflicting color values are gray. Fixed upload colors remain fixed.
 - **Show uploaded data without Month information** — controls whether upload rows
   without a valid month remain visible in the profile.
 - **Uploaded data quality check** — lists uploaded rows that trigger the current
@@ -34,19 +43,21 @@ shown together.
 ## Outputs
 
 - Depth profile plot
-- Sampling-location map when valid longitude and latitude are available
+- Sampling-location map showing one shallowest valid-coordinate sample per displayed filtered profile line, plus unconnected points when enabled. If the shallowest sample has no valid coordinates, the next shallowest sample with valid coordinates is used; profiles with no valid coordinates are omitted. Background profiles are not mapped.
 - Downloadable PNG figure
 - Expandable table for the filtered data used by the current view
+- Reference and uploaded CSVs with group IDs, methods and plot status; a settings JSON can be downloaded and reviewed before restoration via **Restore profile settings (JSON)** in the sidebar.
 
 ## Notes And Limitations
 
 - The selected parameter and depth must both be valid numeric values. dD and
   d-excess may have many missing values; excluded-row counts are reported.
-- Gap rows are inserted so lines do not connect unrelated station/date groups.
-- Uploaded profiles are grouped by rounded coordinates when coordinates are
-  available. With Month values, they are coloured by four month bands (1–3, 4–6,
-  7–9, and 10–12); rows without a valid month use the selected upload style when
-  **Show uploaded data without Month information** is enabled.
+- Lines use profile/cast IDs or observation-based grouping; some bundled
+  sources can use inferred lines based on adjacent rows. Separate casts may
+  still be connected, so check the source data before scientific interpretation.
+- Retain the original ordered inputs and matching code with the settings JSON: group IDs can change when inputs, order, settings or code change. The JSON does not contain original data and can contain sensitive source metadata or fingerprints.
+- See [Depth Profile grouping and display notes](../Depth_Profile_Grouping_Method.md)
+  for the criteria, missing-data handling and limitations.
 - Browser uploads exist only for the current browser session. They do not modify
   reference datasets or persistent **User Excel data**.
 - Long filter-condition titles are wrapped in downloaded images.

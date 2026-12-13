@@ -5,7 +5,7 @@
 EnvGeo-Seawater is an interactive application for exploring seawater isotope
 and hydrographic datasets.
 
-It supports maps, temperature-salinity diagrams, salinity--d18O relationships,
+It supports maps, temperature-salinity diagrams, salinity–d18O relationships,
 depth profiles, and 2D/3D/4D visualizations.
 
 The current collection includes the **EnvGeo Dataset [ECS–Japan Sea]** core
@@ -15,6 +15,8 @@ GISS and PAGES CoralHydro2k. It contains approximately 50,000 records. Cite
 the original sources shown in **Data Sources** and **Filtered dataset** when
 using results.
 
+The EnvGeo Dataset is centered on seawater stable-isotope measurements made by Toyoho Ishimura of the EnvGeo Laboratory, Kyoto University, using consistent analytical procedures. The analyses were performed using a Picarro L2130-i at the National Institute of Technology, Ibaraki College and Kyoto University. Hydrographic variables and other reference datasets have their own sources.
+
 ## Target Users
 
 - Marine geochemistry researchers
@@ -22,6 +24,11 @@ using results.
 - Users who want to compare local seawater data with curated reference datasets
 
 ## Local Installation
+
+The standard installation includes `japanize-matplotlib` for Japanese text in
+Matplotlib figures. A supported local Japanese font can also be used when
+running from source without that package. Without either, the app can still
+run, but Japanese text in static figures may not display correctly.
 
 Install and start the published local app without cloning the source
 repository:
@@ -47,6 +54,10 @@ generation run without relying on a hosted EnvGeo-Seawater web service. This is
 useful when a stable local workflow is needed. Online basemap tiles and external
 documentation or source links still require a network connection; without one,
 use the offline map option where available.
+
+## Where To Find Controls
+
+The sidebar contains dataset selection, file upload and column mapping, upload marker settings, and data filters. After selecting the data, use the main page for page-specific settings: open **Figure controls** near a plot for its appearance, **Map controls** near a map for its display, or **Section controls** for section selection. Available controls and their locations vary by page.
 
 ## Basic Workflow
 
@@ -83,12 +94,10 @@ use the offline map option where available.
 - Very large global selections may make 3D/4D visualizations slow.
 - Browser-uploaded data remain in memory for the current Streamlit session and
   are not saved by the app. Uploads are supported by **User Data Check & Quick
-  Visualizer** and the salinity--d18O, mapping, T--S, custom-parameter,
-  depth-profile, and vertical-section pages. The 2Dplus and 3D/4D pages do not
-  currently accept browser uploads.
+  Visualizer** and the salinity–d18O, mapping, T–S, custom-parameter,
+  depth-profile, vertical-section, 2Dplus, and 3D/4D pages.
 - `User Excel data` is a persistent local dataset loaded from an external path;
   it is separate from session-only `Uploaded data`.
-- Vertical Section interpolation remains experimental; inspect observed points,
+- Vertical Section interpolation requires careful interpretation; inspect observed points,
   settings, and data coverage before using a section as an analysis result.
-- Custom Parameter Plot and Vertical Section are beta workflows. Correlation
-  Overview is a retained exploratory archive and does not receive new features.
+- Correlation Overview retains the exploratory workflow developed entirely by hand through version 1.2; it is an archive and receives only essential compatibility updates.

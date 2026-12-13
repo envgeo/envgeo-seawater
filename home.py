@@ -48,6 +48,15 @@ st.set_page_config(
 # =============================================================================
 # Markdown and bundled-file rendering / Markdownと同梱ファイルの表示
 # =============================================================================
+def readme_links_for_app(md_text: str) -> str:
+    """Refer to local documents displayed with the README in the app."""
+    paths = ("docs/manual/06_data_overlap_check.md", "docs/testing.md",
+             "docs/manual_Japanese/06_data_overlap_check.md", "docs/testing_Japanese.md")
+    for path in paths:
+        md_text = re.sub(r"\[([^]]+)\]\(" + re.escape(path) + r"\)", r"**\1**", md_text)
+    return md_text
+
+
 def render_markdown_streamlit(md_text: str, base_dir: Path | None = None) -> None:
     """Render Markdown, resolving standalone local-image lines when available.
 
@@ -85,6 +94,20 @@ def render_markdown_streamlit(md_text: str, base_dir: Path | None = None) -> Non
         st.markdown("\n".join(buffer), unsafe_allow_html=True)
 
 
+def render_testing_guide(language_key: str, default_index: int) -> None:
+    """Choose the language of the locally bundled testing guide in the app."""
+    language = st.radio("Language / 言語", ["English", "日本語"], index=default_index,
+                        horizontal=True, key=language_key)
+    filename = "testing.md" if language == "English" else "testing_Japanese.md"
+    path = resolve_path("docs", filename)
+    if not path.exists():
+        st.info(f"{filename} is unavailable.")
+        return
+    content = read_text_file(path)
+    content = re.sub(r"^\[(?:日本語版|English version)\]\(testing(?:_Japanese)?\.md\)\s*$", "", content, flags=re.MULTILINE)
+    render_markdown_streamlit(content, base_dir=path.parent)
+
+
 def resolve_path(*parts: str) -> Path:
     """Resolve a path relative to the application root via ``envgeo_assets``.
 
@@ -108,7 +131,7 @@ def render_markdown_file(file_path: Path, not_found_message: str | None = None) 
         return
 
     try:
-        render_markdown_streamlit(read_text_file(file_path), base_dir=BASE_DIR)
+        render_markdown_streamlit(read_text_file(file_path), base_dir=file_path.parent)
     except Exception:
         st.error(f"Could not load {file_path.name}.")
 
@@ -212,6 +235,28 @@ def render_update_history() -> None:
     """Render the concise public update history. / 簡潔な公開更新履歴を表示する。"""
     st.markdown(
         """
+### 1.3.6.dev0 (unreleased; post-v1.3.5)
+
+- Consolidated data upload and filtering in the shared sidebar and moved page-specific figure, map and section settings into the main page to make the workflow easier to follow.
+- Improved uploaded-data coloring and missing-value handling, and clarified figure, map and CSV counts.
+- Added an interactive sampling-location extraction view, improved geographic and vertical-section views, and added Depth Profile settings export and restore.
+- Improved Quick Visualizer and Data Overlap Check guidance, output and controls; added responsive, timestamped HTML exports and updated the English and Japanese manuals.
+- Checked representative workflows and exports using synthetic data; these checks do not cover every dataset or setting. Some interactive selection display and large-data checks remain open.
+"""
+    )
+    with st.expander("簡易更新履歴（日本語）"):
+        st.markdown("""
+### 1.3.6.dev0（未リリース、v1.3.5後）
+
+- データのアップロードとフィルタリングを各ページ共通のサイドバーにまとめ、図・地図・測線などの設定をメイン画面に配置して、操作の流れを分かりやすくしました。
+- アップロードデータの色分け・欠損値の扱いと、図・地図・CSVの件数案内を改善しました。
+- 対話的な地点抽出図を追加し、地理表示と断面図を改善しました。Depth Profileでは設定の保存・復元にも対応しました。
+- Quick VisualizerとData Overlap Checkの操作・案内・出力を改善し、画面サイズに追従するHTML出力と日時付きファイル名に対応しました。日英マニュアルも更新しました。
+- 架空データなどを使って代表的な操作と出力を確認しました。全データ・全設定の網羅確認ではなく、対話的な選択表示や大量データでの確認には残課題があります。
+""")
+    st.markdown(
+        """
+
 ### Version 1.3.5 (2026-10-17)
 
 - Added the read-only **Data Overlap Check** utility for auditing possible repeated observations across bundled datasets or one session-only uploaded table. Strong and Review candidate tables are exportable; no source workbook or observation is changed.
@@ -287,7 +332,7 @@ def main() -> None:
     st.write(":blue[Seawater d18O, dD, temperature, salinity, d-excess, and seasonal to interannual variations]")
     st.markdown(
         f"Version {envgeo_utils.APP_VERSION_LABEL} · "
-        "[Version DOI: 10.5281/zenodo.23428743](https://doi.org/10.5281/zenodo.23428743)"
+        "[Stable v1.3.5 DOI: 10.5281/zenodo.23428743](https://doi.org/10.5281/zenodo.23428743)"
         " · "
         "[All versions: 10.5281/zenodo.23117783](https://doi.org/10.5281/zenodo.23117783)"
     )
@@ -350,8 +395,8 @@ def main() -> None:
 
 - **EnvGeo Dataset:** explore the EnvGeo [ECS–Japan Sea] core collection. Its primary reference is Kodama et al. (2024).
 - **Reference datasets:** compare it with cited regional and global datasets, including NASA GISS and PAGES CoralHydro2k.
-- **Visualisation:** use the sidebar to open maps, 3D/4D views, T--S diagrams, depth profiles, and other specialist tools.
-- **Browser uploads:** use **User Data Check Quick Visualizer** to inspect and plot an uploaded CSV/XLSX file for the current browser session. Upload overlays are also available on the salinity--d18O, mapping, T--S, custom-parameter, depth-profile, and vertical-section pages; 2Dplus and 3D 4D do not currently accept browser uploads.
+- **Visualisation:** use the sidebar to open maps, 3D/4D views, T–S diagrams, depth profiles, and other specialist tools.
+- **Browser uploads:** use **User Data Check Quick Visualizer** to inspect and plot an uploaded CSV/XLSX file for the current browser session. Uploads are also available in 2Dplus, 3D/4D, salinity–d18O, mapping, T–S, custom-parameter, depth-profile, and vertical-section views.
 - **Detailed guidance:** open the **Manual** tab for a quick guide and links to the page-by-page English and Japanese manuals.
             """
         )
@@ -367,6 +412,8 @@ def main() -> None:
         about_file = resolve_path('data_text', 'about.md')
         render_markdown_file(about_file)
         st.header("README")
+        with st.expander("Testing guide / テストガイド"):
+            render_testing_guide("testing_guide_language", 0)
 
         readme_file = resolve_path("README.md")
         japanese_readme_file = resolve_path("README_Japanese.md")
@@ -381,13 +428,19 @@ def main() -> None:
             )
         
             with st.expander("Show README"):
-                render_markdown_streamlit(readme_content, base_dir=BASE_DIR)
+                render_markdown_streamlit(readme_links_for_app(readme_content), base_dir=BASE_DIR)
+                st.caption("The Data Overlap Check manual is available below; the testing guide is above the README.")
+                with st.expander("Data Overlap Check manual"):
+                    render_markdown_file(resolve_path("docs", "manual", "06_data_overlap_check.md"))
 
         if japanese_readme_file.exists():
             with st.expander("日本語版 README"):
                 render_markdown_streamlit(
-                    read_text_file(japanese_readme_file), base_dir=BASE_DIR
+                    readme_links_for_app(read_text_file(japanese_readme_file)), base_dir=BASE_DIR
                 )
+                st.caption("Data Overlap Checkマニュアルは以下、テストガイドはREADMEの上から確認できます。")
+                with st.expander("Data Overlap Check マニュアル"):
+                    render_markdown_file(resolve_path("docs", "manual_Japanese", "06_data_overlap_check.md"))
         st.divider()
         render_external_link("Go to Lab.", "https://envgeo.h.kyoto-u.ac.jp/sw_jpn/")
     

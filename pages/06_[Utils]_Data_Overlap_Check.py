@@ -161,24 +161,27 @@ def upload_screen_signature(uploaded_frame: pd.DataFrame):
 # page. Review must remain equal to or broader than Strong.
 # Strong・Review閾値はこの監査ページだけで調整し、ReviewはStrong以上に保つ。
 def build_criteria_controls() -> dict:
-    """Render explicit, auditable threshold controls in the sidebar."""
+    """Render explicit, auditable threshold controls beside the dataset selector."""
     defaults = envgeo_utils.OVERLAP_DEFAULT_CRITERIA
-    # Match the bordered sidebar-control blocks used by the analysis pages.
-    with st.sidebar.container(border=True):
+    with st.container(border=True):
         st.subheader("Overlap criteria")
         st.caption("Only rows with the same valid Year and Month are compared.")
-        strong_latitude = st.number_input("Strong: latitude difference (°)", 0.0, 5.0, float(defaults["max_latitude_difference_deg"]), 0.01, format="%.2f")
-        strong_longitude = st.number_input("Strong: longitude difference (°)", 0.0, 5.0, float(defaults["max_longitude_difference_deg"]), 0.01, format="%.2f")
-        strong_depth = st.number_input("Strong: depth difference (m)", 1.0, 500.0, float(defaults["max_depth_difference_m"]), 1.0)
-        strong_salinity = st.number_input("Strong: salinity difference", 0.0, 5.0, float(defaults["max_salinity_difference"]), 0.01, format="%.2f")
-        strong_d18o = st.number_input("Strong: δ18O difference (‰)", 0.0, 5.0, float(defaults["max_d18o_difference"]), 0.01, format="%.2f")
-        st.divider()
         st.caption("The review envelope must be equal to or broader than the strong criteria.")
-        review_latitude = st.number_input("Review: latitude difference (°)", strong_latitude, 10.0, max(strong_latitude, float(defaults["review_max_latitude_difference_deg"])), 0.01, format="%.2f")
-        review_longitude = st.number_input("Review: longitude difference (°)", strong_longitude, 10.0, max(strong_longitude, float(defaults["review_max_longitude_difference_deg"])), 0.01, format="%.2f")
-        review_depth = st.number_input("Review: depth difference (m)", 1.0, 1000.0, max(strong_depth, float(defaults["review_max_depth_difference_m"])), 1.0)
-        review_salinity = st.number_input("Review: salinity difference", strong_salinity, 10.0, max(strong_salinity, float(defaults["review_max_salinity_difference"])), 0.01, format="%.2f")
-        review_d18o = st.number_input("Review: δ18O difference (‰)", strong_d18o, 10.0, max(strong_d18o, float(defaults["review_max_d18o_difference"])), 0.01, format="%.2f")
+        strong_column, review_column = st.columns(2)
+        with strong_column:
+            st.markdown("**Strong**")
+            strong_latitude = st.number_input("Strong: latitude difference (°)", 0.0, 5.0, float(defaults["max_latitude_difference_deg"]), 0.01, format="%.2f")
+            strong_longitude = st.number_input("Strong: longitude difference (°)", 0.0, 5.0, float(defaults["max_longitude_difference_deg"]), 0.01, format="%.2f")
+            strong_depth = st.number_input("Strong: depth difference (m)", 1.0, 500.0, float(defaults["max_depth_difference_m"]), 1.0)
+            strong_salinity = st.number_input("Strong: salinity difference", 0.0, 5.0, float(defaults["max_salinity_difference"]), 0.01, format="%.2f")
+            strong_d18o = st.number_input("Strong: δ18O difference (‰)", 0.0, 5.0, float(defaults["max_d18o_difference"]), 0.01, format="%.2f")
+        with review_column:
+            st.markdown("**Review**")
+            review_latitude = st.number_input("Review: latitude difference (°)", strong_latitude, 10.0, max(strong_latitude, float(defaults["review_max_latitude_difference_deg"])), 0.01, format="%.2f")
+            review_longitude = st.number_input("Review: longitude difference (°)", strong_longitude, 10.0, max(strong_longitude, float(defaults["review_max_longitude_difference_deg"])), 0.01, format="%.2f")
+            review_depth = st.number_input("Review: depth difference (m)", strong_depth, 1000.0, max(strong_depth, float(defaults["review_max_depth_difference_m"])), 1.0)
+            review_salinity = st.number_input("Review: salinity difference", strong_salinity, 10.0, max(strong_salinity, float(defaults["review_max_salinity_difference"])), 0.01, format="%.2f")
+            review_d18o = st.number_input("Review: δ18O difference (‰)", strong_d18o, 10.0, max(strong_d18o, float(defaults["review_max_d18o_difference"])), 0.01, format="%.2f")
     return {
         "max_latitude_difference_deg": strong_latitude,
         "max_longitude_difference_deg": strong_longitude,
@@ -262,6 +265,8 @@ def render_provisional_decision_tracker(audit_subset: pd.DataFrame) -> None:
         return
     decisions = st.session_state.setdefault("overlap_review_decisions", {})
     with st.expander("Record a provisional-candidate decision", expanded=False):
+        st.caption("This provisional tool is intended for reviewing a small number of candidates. Decisions can be exported as CSV, but the CSV cannot currently be reloaded to resume a review.")
+        st.caption("Decisions and display actions are recorded for review only. They do not change current displays, filters, or source data, even when a duplicate is confirmed. Download the decision CSV to retain the record beyond this session.")
         candidate_id = st.selectbox(
             "Candidate ID for review decision",
             audit_subset["Candidate_ID"].tolist(),
@@ -290,11 +295,11 @@ def render_provisional_decision_tracker(audit_subset: pd.DataFrame) -> None:
             key=f"provisional_decision_action_{candidate_id}",
             help=(
                 "Choose an action only after confirming a duplicate from the source records. "
-                "The source workbooks remain unchanged; a later shared display filter will use this field."
+                "This choice is recorded only; it is not applied to current displays, filters, or source data."
             ),
         )
         if decision != "Confirmed duplicate" and display_action != "No display action":
-            st.info("A display action is recorded but will not be used unless the decision is Confirmed duplicate.")
+            st.info("The selected action is recorded only and is not applied to current displays or source data. Confirm the duplicate before considering any later action.")
         note = st.text_area(
             "Reviewer note (source evidence, reason, or next check)",
             value=prior.get("Reviewer_Note", ""),
@@ -321,6 +326,7 @@ def render_provisional_decision_tracker(audit_subset: pd.DataFrame) -> None:
         st.caption("No provisional-candidate decisions have been recorded in this session.")
         return
     st.subheader(f"Session review decisions ({len(decision_frame):,})")
+    st.caption("To save results, use the download buttons. The table toolbar may add a row-number column.")
     st.dataframe(
         envgeo_utils.arrow_display_dataframe(decision_frame),
         hide_index=True,
@@ -467,9 +473,8 @@ uploaded_df = envgeo_user_data.render_column_controls(
     },
     "overlap_check",
 )
-criteria = build_criteria_controls()
 current_upload_signature = upload_screen_signature(uploaded_df)
-st.title("Data overlap check")
+envgeo_utils.page_heading("Data overlap check", envgeo_utils.APP_VERSION)
 render_audit_guide()
 
 pair_options = dict(SOURCE_PAIRS)
@@ -487,6 +492,7 @@ if not uploaded_df.empty:
 
 pair_label = st.selectbox("Dataset pair", list(pair_options), index=0)
 left_source, right_source = pair_options[pair_label]
+criteria = build_criteria_controls()
 try:
     criteria_note = envgeo_utils.overlap_criteria_text(criteria)
 except ValueError as exc:
@@ -502,11 +508,16 @@ if st.button("Run overlap screen", type="primary"):
             audit = envgeo_utils.screen_dataset_pair_for_overlaps(
                 left_frame, right_frame, left_source, right_source, criteria
             )
+            input_summaries = (
+                envgeo_utils.overlap_input_summary(left_frame),
+                envgeo_utils.overlap_input_summary(right_frame),
+            )
         st.session_state["overlap_audit"] = audit
         st.session_state["overlap_audit_pair"] = pair_label
         st.session_state["overlap_audit_criteria"] = criteria
         st.session_state["overlap_audit_upload_signature"] = current_upload_signature
         st.session_state["overlap_audit_source_sizes"] = (len(left_frame), len(right_frame))
+        st.session_state["overlap_input_summaries"] = input_summaries
     except KeyError as exc:
         st.error(
             "The selected table is missing one or more columns required for overlap screening: "
@@ -520,6 +531,25 @@ if st.button("Run overlap screen", type="primary"):
 # Result tables distinguish provisional one-to-one, Strong, and Review
 # candidates. They remain candidate evidence, not confirmation of duplication.
 # 暫定的一対一・Strong・Reviewを分けて表示し、いずれも重複確定ではない。
+def render_overlap_input_summaries(summaries, left_name, right_name):
+    """Show source eligibility and per-field exclusion diagnostics."""
+    if summaries is None:
+        st.info("Run the overlap screen again to calculate input eligibility.")
+        return
+    st.subheader("Rows available for comparison")
+    st.caption("Loaded: all source rows. Eligible: rows with all seven required fields. Excluded: rows missing one or more required fields. Eligible counts are before matching year and month between sources.")
+    for column, name, summary in zip(st.columns(2), (left_name, right_name), summaries):
+        with column:
+            st.markdown(f"**{name}**")
+            st.write(f"Loaded: {summary['total']:,} → Eligible: {summary['eligible']:,} → Excluded: {summary['excluded']:,}")
+    with st.expander("Excluded rows by required field", expanded=False):
+        st.caption("Counts show missing or nonnumeric values, including out-of-range years or months. A row can appear in more than one field count.")
+        st.dataframe(pd.DataFrame({"Required field": list(envgeo_utils.OVERLAP_REQUIRED_FIELDS),
+                                   left_name: list(summaries[0]["missing_by_field"].values()),
+                                   right_name: list(summaries[1]["missing_by_field"].values())}),
+                     hide_index=True, **envgeo_utils.stretch_width_kwargs(st.dataframe))
+
+
 audit = st.session_state.get("overlap_audit")
 if isinstance(audit, pd.DataFrame):
     if st.session_state.get("overlap_audit_pair") != pair_label:
@@ -529,18 +559,22 @@ if isinstance(audit, pd.DataFrame):
     elif st.session_state.get("overlap_audit_upload_signature") != current_upload_signature:
         st.info("Uploaded data changed. Click **Run overlap screen** to update the candidate audit.")
     elif audit.empty:
-        st.success("No candidates were found within the current review criteria.")
+        summaries = st.session_state.get("overlap_input_summaries")
+        render_overlap_input_summaries(summaries, left_source, right_source)
+        if summaries is None:
+            pass
+        elif not all(summary["eligible"] for summary in summaries):
+            st.warning("No comparison was possible: at least one source has no eligible rows. Check the required fields and column assignments.")
+        elif not (summaries[0]["periods"] & summaries[1]["periods"]):
+            st.info("No comparison was possible: eligible rows have no matching year and month between sources.")
+        else:
+            st.success("No candidate pairs were found within the current review criteria among eligible rows with matching year and month.")
     else:
+        render_overlap_input_summaries(st.session_state.get("overlap_input_summaries"), left_source, right_source)
         strong_count = int((audit["Candidate_Class"] == "Strong candidate").sum())
         review_count = int((audit["Candidate_Class"] == "Review candidate").sum())
         left_row_count = int(audit["Left_Row"].nunique())
         right_row_count = int(audit["Right_Row"].nunique())
-        source_sizes = st.session_state.get("overlap_audit_source_sizes")
-        if source_sizes is not None:
-            st.caption("Source rows loaded for this screen")
-            source_left, source_right = st.columns(2)
-            source_left.metric(f"{left_source} total rows", int(source_sizes[0]))
-            source_right.metric(f"{right_source} total rows", int(source_sizes[1]))
         first, second, third, fourth, fifth = st.columns(5)
         first.metric("Candidate pairs", len(audit))
         second.metric("Strong candidates", strong_count)
@@ -551,6 +585,12 @@ if isinstance(audit, pd.DataFrame):
             "Candidate pairs count left/right row combinations, so it can exceed the number of "
             "unique source rows when one record has multiple nearby matches."
         )
+        st.caption(
+            "Strong and Review are separate groups; provisional one-to-one matches are a subset of Strong. "
+            "Each group CSV contains its candidate pairs; the all-candidates CSV contains Strong and Review together. "
+            "These audit CSVs describe candidate pairs and their differences, not confirmed duplicates."
+        )
+        st.caption("To save results, use the download buttons. The table toolbar may add a row-number column.")
         strong_audit = audit.loc[audit["Candidate_Class"] == "Strong candidate", AUDIT_DISPLAY_COLUMNS]
         review_audit = audit.loc[audit["Candidate_Class"] == "Review candidate", AUDIT_DISPLAY_COLUMNS]
         provisional_matches = audit.loc[audit["One_to_One_Rounding_Match"], AUDIT_DISPLAY_COLUMNS]
@@ -565,12 +605,13 @@ if isinstance(audit, pd.DataFrame):
             hide_index=True,
             **envgeo_utils.stretch_width_kwargs(st.dataframe),
         )
-        st.download_button(
-            "Download provisional one-to-one candidate CSV",
-            provisional_matches.to_csv(index=False).encode("utf-8-sig"),
-            file_name="envgeo_seawater_overlap_provisional_one_to_one_candidates.csv",
-            mime="text/csv",
-        )
+        if not provisional_matches.empty:
+            st.download_button(
+                "Download provisional one-to-one candidate CSV",
+                provisional_matches.to_csv(index=False).encode("utf-8-sig"),
+                file_name="envgeo_seawater_overlap_provisional_one_to_one_candidates.csv",
+                mime="text/csv",
+            )
         render_candidate_inspector(
             provisional_matches,
             left_source,
@@ -586,12 +627,13 @@ if isinstance(audit, pd.DataFrame):
             hide_index=True,
             **envgeo_utils.stretch_width_kwargs(st.dataframe),
         )
-        st.download_button(
-            "Download Strong candidate audit CSV",
-            strong_audit.to_csv(index=False).encode("utf-8-sig"),
-            file_name="envgeo_seawater_overlap_strong_candidates.csv",
-            mime="text/csv",
-        )
+        if not strong_audit.empty:
+            st.download_button(
+                "Download Strong candidate audit CSV",
+                strong_audit.to_csv(index=False).encode("utf-8-sig"),
+                file_name="envgeo_seawater_overlap_strong_candidates.csv",
+                mime="text/csv",
+            )
         render_candidate_inspector(strong_audit, left_source, right_source, "Strong", uploaded_df)
         st.subheader(f"Review candidates ({review_count:,})")
         st.caption(
@@ -614,12 +656,13 @@ if isinstance(audit, pd.DataFrame):
             hide_index=True,
             **envgeo_utils.stretch_width_kwargs(st.dataframe),
         )
-        st.download_button(
-            "Download Review candidate audit CSV",
-            review_audit.to_csv(index=False).encode("utf-8-sig"),
-            file_name="envgeo_seawater_overlap_review_candidates.csv",
-            mime="text/csv",
-        )
+        if not review_audit.empty:
+            st.download_button(
+                "Download Review candidate audit CSV",
+                review_audit.to_csv(index=False).encode("utf-8-sig"),
+                file_name="envgeo_seawater_overlap_review_candidates.csv",
+                mime="text/csv",
+            )
         render_candidate_inspector(review_audit, left_source, right_source, "Review", uploaded_df)
         st.download_button(
             "Download all candidate audit CSV",

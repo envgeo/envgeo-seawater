@@ -17,13 +17,16 @@ before making code changes.
 The page currently builds a salinity-temperature grid and evaluates:
 
 ```python
-sigma_theta = gsw.sigma0(Sg, Tg)
+sigma0_approx = gsw.sigma0(Sg, Tg)
 ```
 
 where `Sg` is derived from the `Salinity` column and `Tg` from
 `Temperature_degC`. The page, README, and dedicated manual now identify this
 layer as approximate `σ0` reference contours and explain that it is not
 pointwise sample density.
+
+The 2026-09-24 audit used the earlier variable name `sigma_theta`; the current
+implementation uses `sigma0_approx`. The rename does not change the calculation.
 
 This is not a TEOS-10-consistent call.  `gsw.sigma0` calculates the potential
 density anomaly referenced to 0 dbar (`σ0`) and expects Absolute Salinity

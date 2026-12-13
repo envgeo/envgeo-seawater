@@ -131,3 +131,22 @@ def test_uploaded_map_hover_includes_metadata_and_arbitrary_columns():
     assert "Cruise: TEST-01" in hover_text
     assert "NovelElement: 1.25" in hover_text
     assert envgeo_utils.QUALITY_FLAG_COLUMN not in hover_text
+
+
+def test_uploaded_map_hover_keeps_full_citation_out_of_display():
+    uploaded = pd.DataFrame(
+        {
+            "Longitude_degE": [135.0],
+            "Latitude_degN": [35.0],
+            "reference": ["CISE-LOCEAN (2026)"],
+            "reference_full": ["A deliberately long complete citation"],
+            "Dataset citation": ["Another complete citation"],
+        }
+    )
+
+    hover_text = envgeo_user_data.uploaded_map_hover_text(uploaded)[0]
+
+    assert "reference: CISE-LOCEAN (2026)" in hover_text
+    assert "reference_full" not in hover_text
+    assert "A deliberately long complete citation" not in hover_text
+    assert "Dataset citation" not in hover_text

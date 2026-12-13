@@ -234,6 +234,16 @@ def test_interpolate_section_grid_returns_mask_and_survives_collinear_points(vs)
     # Every row except y=0 is far from any sample (all samples sit at
     # Depth_m=0), so nearest-neighbor extrapolation must dominate there.
     assert extrapolated_mask[1:, :].any()
+    assert extrapolated_mask.all()
+    assert "entire section" in vs.section_extrapolation_notice(extrapolated_mask, bool(extrapolated_mask.all()))
+
+
+def test_extrapolation_notice_distinguishes_partial_and_nearest_only(vs):
+    assert vs.section_extrapolation_notice(np.zeros((2, 2), dtype=bool), False) is None
+    assert vs.section_extrapolation_notice(np.array([[True, False]]), False) is None
+    # The original grid can be nearest-only even after bottom masking hides cells.
+    entire = vs.section_extrapolation_notice(np.array([[True, False]]), True)
+    assert "entire section" in entire
 
 
 # ---------------------------------------------------------------------------
@@ -514,6 +524,136 @@ def test_create_section_plot_without_extrapolation_mask_is_unchanged(vs):
     assert not any(trace.name == "Extrapolated (low confidence)" for trace in figure.data)
 
 
+@pytest.mark.parametrize("plot_type", ["color", "line"])
+def test_section_bottom_gaps_break_lines_fill_and_mark_unknown_columns(vs, plot_type):
+    points = pd.DataFrame({"SectionDistance_km": [0.0, 4.0], "Depth_m": [0.0, 10.0],
+                           "Longitude_degE": [135.0, 136.0], "Latitude_degN": [35.0, 36.0]})
+    xi = np.arange(5, dtype=float)
+    bottom = np.array([np.nan, 5.0, np.nan, 7.0, np.nan])
+    figure = vs.create_section_plot(np.ones((2, 5)), xi, np.array([0., 10.]), points,
+                                    "d18O", 0.0, 2.0, plot_type=plot_type,
+                                    bottom_profile=bottom, display_depth_max=10.0)
+    line = next(trace for trace in figure.data if trace.name == "Seafloor")
+    assert np.isnan(np.asarray(line.y, dtype=float)).tolist() == [True, False, True, False, True]
+    fills = [trace for trace in figure.data if getattr(trace, "fill", None) == "toself"]
+    assert len(fills) == 1
+    assert list(fills[0].x).count(None) == 2
+    assert [(shape.x0, shape.x1) for shape in figure.layout.shapes] == [(0.0, 0.5), (1.5, 2.5), (3.5, 4.0)]
+    masked = vs.mask_below_bottom(np.ones((2, 5)), np.array([0., 10.]), bottom)
+    assert np.isfinite(masked[1]).tolist() == [True, False, True, False, True]
+
+
+def test_section_bottom_off_does_not_mark_gaps(vs):
+    points = pd.DataFrame({"SectionDistance_km": [0., 1.], "Depth_m": [0., 10.],
+                           "Longitude_degE": [135., 136.], "Latitude_degN": [35., 36.]})
+    kwargs = dict(z_grid=np.ones((2, 2)), xi=np.array([0., 1.]), yi=np.array([0., 10.]),
+                  df_points=points, target_col="d18O", z_min=0., z_max=2.)
+    assert len(vs.create_section_plot(**kwargs).layout.shapes) == 0
+    assert len(vs.create_section_plot(**kwargs, mark_unavailable_bottom=True).layout.shapes) == 1
+
+
+def test_observed_bottom_legend_names_the_approximation(vs):
+    points = pd.DataFrame({"SectionDistance_km": [0., 1.], "Depth_m": [0., 1.], "d18O": [0., 1.],
+                           "Longitude_degE": [135., 136.], "Latitude_degN": [35., 36.]})
+    fig = vs.create_section_plot(
+        np.ones((2, 2)), np.array([0., 1.]), np.array([0., 1.]), points,
+        "d18O", 0., 1., bottom_profile=np.array([0.5, 1.]),
+        bottom_label="Observed deepest samples",
+    )
+    assert any(trace.name == "Observed deepest samples" for trace in fig.data)
+
+
+def test_section_range_columns_distinguish_unplotted_and_bounds(vs):
+    points = pd.DataFrame({"_section_export_row_id": [1, 2, 3, 4],
+                           "SectionDistance_km": [0., 1., 1.5, 5.],
+                           "Depth_m": [0., 10., 11., 20.]})
+    result = vs.add_section_range_columns(points, points.iloc[:3], (0., 1., 0., 10.))
+    assert result["Within plot range"].tolist()[:3] == [True, True, False]
+    assert pd.isna(result["Within plot range"].iloc[3])
+    assert result["Outside plot range reason"].iloc[2] == (
+        "Outside displayed horizontal range; Outside displayed depth range"
+    )
+    assert result["Outside plot range reason"].iloc[3] == ""
+    unavailable = vs.add_section_range_columns(points, points, (0., 1., 0., 10.), rendered=False)
+    assert unavailable["Within plot range"].isna().all()
+
+
+def test_uploaded_overlay_only_respects_unknown_month():
+    app = _app_test().from_file(str(ROOT / "pages" / "53_Vertical_Section_Visualizer.py"))
+    upload = pd.DataFrame({
+        "Longitude_degE": [130.0, 130.1, 130.2], "Latitude_degN": [34.0] * 3,
+        "Depth_m": [10., 30., 50.], "d18O": [-0.2, -0.3, -0.4],
+        "Salinity": [34.] * 3, "Year": [2020] * 3, "Month": [1., 2., np.nan],
+    })
+    app.session_state[envgeo_utils.UPLOAD_SESSION_DATA_KEY] = envgeo_utils.prepare_uploaded_data(upload)
+    app.session_state[envgeo_utils.UPLOAD_SESSION_FILENAME_KEY] = "section_month_test.csv"
+    app.session_state["vertical_section_section_mode"] = "Axis-based"
+    app.session_state["vertical_section_map_style"] = "Coastline (offline)"
+    app.run(timeout=60)
+    assert not app.exception
+    next(c for c in app.checkbox if c.label == "Include uploaded data in interpolation").uncheck().run(timeout=60)
+    next(c for c in app.checkbox if c.label == "Include data with unknown month").uncheck().run(timeout=60)
+    assert not app.exception
+    export = next(d.value for d in app.dataframe if "Used in interpolation" in d.value.columns)
+    uploaded = export[export["Dataset"] == "Uploaded data"]
+    assert len(uploaded) == 2
+    assert set(uploaded["Used in interpolation"]) == {"False"}
+    assert set(uploaded["Shown as uploaded overlay"]) == {"True"}
+    csv_view = next(d.value for d in app.dataframe if "Plot exclusion reason" in d.value.columns and len(d.value) == 3)
+    assert list(csv_view["Plotted"]).count("True") == 2
+    assert "Unknown month excluded by section setting" in list(csv_view["Plot exclusion reason"])
+
+
+def test_overlay_depth_extends_input_limit_only_for_finite_points(vs):
+    overlay = pd.DataFrame({"Depth_m": [50., 900., float("inf"), float("nan")]})
+    assert vs.include_overlay_depth_in_limit(278.92, overlay) == 900.
+    assert vs.include_overlay_depth_in_limit(1000., overlay) == 1000.
+    assert vs.include_overlay_depth_in_limit(278.92, pd.DataFrame()) == 278.92
+
+
+def test_section_plot_range_and_labels_remain_stable_with_figure_height(vs):
+    points = pd.DataFrame({"SectionDistance_km": [0.0, 100.0], "Depth_m": [0.0, 20.0],
+                           "Longitude_degE": [135.0, 136.0], "Latitude_degN": [35.0, 36.0]})
+    def make(height, plot_type):
+        return vs.create_section_plot([[0.1, 0.2], [0.2, 0.3]], [0.0, 100.0], [0.0, 20.0],
+                                      points, "d18O", -1.0, 1.0, plot_type,
+                                      figure_height=height, legend_position="Below")
+    small, tall = make(620, "color"), make(800, "color")
+    assert small.layout.xaxis.range == tall.layout.xaxis.range
+    for fig in (small, tall):
+        plot_height = fig.layout.height - fig.layout.margin.t - fig.layout.margin.b
+        assert fig.layout.yaxis.autorange is False
+        assert tuple(fig.layout.yaxis.range) == (20.0, 0.0)
+        assert fig.data[0].colorbar.y * plot_height == pytest.approx(-130)
+        assert fig.layout.legend.y * plot_height == pytest.approx(-185)
+    line = make(620, "line")
+    assert line.layout.annotations[0].text == "d18O"
+    assert "d18O" in line.data[0].hovertemplate
+
+
+def test_section_plot_export_distinguishes_interpolation_and_overlay(vs):
+    inputs = pd.DataFrame({"_section_export_row_id": [1, 2], "value": [10, 20],
+                           "SectionDistance_km": [1.0, 2.0]})
+    overlay = pd.DataFrame({"_section_export_row_id": [2, 3], "value": [20, 30],
+                            "SectionDistance_km": [2.0, 3.0]})
+    result = vs.build_section_plot_export(inputs, overlay).set_index("value")
+    assert list(result.index) == [10, 20, 30]
+    assert result["Used in interpolation"].tolist() == [True, True, False]
+    assert result["Shown as uploaded overlay"].tolist() == [False, True, True]
+    assert "_section_export_row_id" not in result.columns
+    assert vs.build_section_plot_export(inputs.iloc[:0], overlay.iloc[:0]).empty
+
+
+def test_contour_levels_use_readable_and_distinguishable_labels(vs):
+    regular = vs.section_contour_settings(-1.0, 1.0, "d18O", 0.25)
+    assert regular == {"start": -1.0, "end": 1.0, "size": 0.25, "labelformat": ".2f"}
+    small = vs.section_contour_settings(0.0001, 0.0005, "custom", 0.000025)
+    assert small["labelformat"] == ".6f"
+    automatic = vs.section_contour_settings(-0.324, 0.376, "d18O")
+    assert automatic["size"] == pytest.approx(0.1)
+    assert automatic["start"] == pytest.approx(-0.3)
+
+
 # ---------------------------------------------------------------------------
 # End-to-end: a wide Data-filtering selection combined with a narrow A-B
 # corridor must no longer be blocked outright (the old pre-projection-only
@@ -565,11 +705,11 @@ def test_vertical_section_wide_filter_narrow_corridor_is_not_blocked():
     }.items():
         next(item for item in app.number_input if item.label == label).set_value(value)
     next(
-        item for item in app.sidebar.slider
+        item for item in app.slider
         if item.label == "Half-width of section corridor (km)"
     ).set_value(5.0)
     next(
-        item for item in app.sidebar.number_input
+        item for item in app.number_input
         if item.label == "Max valid rows for section plotting"
     ).set_value(100)
     app.run(timeout=60)
@@ -578,7 +718,7 @@ def test_vertical_section_wide_filter_narrow_corridor_is_not_blocked():
     visible = [str(item.value) for item in app.warning]
     assert not any("row limit used for interpolation" in text for text in visible)
     assert any(
-        "5 in corridor" in text
+        "Section input: 5 interpolation candidates" in text
         for text in [str(item.value) for item in app.caption] + visible
     )
     assert len(app.get("plotly_chart")) >= 1
@@ -620,11 +760,11 @@ def test_vertical_section_post_projection_cap_blocks_when_corridor_stays_wide():
     }.items():
         next(item for item in app.number_input if item.label == label).set_value(value)
     next(
-        item for item in app.sidebar.slider
+        item for item in app.slider
         if item.label == "Half-width of section corridor (km)"
     ).set_value(150.0)
     next(
-        item for item in app.sidebar.number_input
+        item for item in app.number_input
         if item.label == "Max valid rows for section plotting"
     ).set_value(100)
     app.run(timeout=60)
@@ -654,7 +794,7 @@ def test_vertical_section_row_limit_widget_cannot_exceed_hard_cap():
     app.run(timeout=60)
 
     row_limit_widget = next(
-        item for item in app.sidebar.number_input
+        item for item in app.number_input
         if item.label == "Max valid rows for section plotting"
     )
     vertical_section = _vertical_section_module()
@@ -858,6 +998,48 @@ def test_section_crosses_antimeridian_detects_direct_crossing(vs):
     )
 
 
+def test_dateline_section_projects_nearby_points_not_greenwich(vs):
+    df = pd.DataFrame({"Longitude_degE": [179., 179.5, -179.5, -179., 0.],
+                       "Latitude_degN": [0., 0., 0., 0., 0.]})
+    result, length, _ = vs.project_points_to_polyline(df, [[0, 179], [0, -179]], 30)
+    assert list(result.index) == [0, 1, 2, 3]
+    assert length == pytest.approx(222.64, abs=0.1)
+    assert result.SectionDistance_km.to_numpy() == pytest.approx([0, 55.66, 166.98, 222.64], abs=0.1)
+
+
+def test_drawn_unwrapped_longitudes_are_normalized_and_detect_crossing(vs):
+    drawn = {"last_active_drawing": {"geometry": {"type": "LineString", "coordinates": [
+        [-180.5, 0], [-180.1, 0.1], [-179.5, 0],
+    ]}}}
+    vertices = vs.extract_section_vertices_from_draw_result(drawn)
+    assert np.array(vertices) == pytest.approx(np.array([[0, 179.5], [0.1, 179.9], [0, -179.5]]))
+    assert vs.section_crosses_antimeridian(vertices)
+    assert vs.section_crosses_antimeridian([[0, -180.5], [0, -179.5]])
+    assert not vs.section_crosses_antimeridian([[0, -179.5], [0, -178.5]])
+    before = vs.build_section_polyline([[0, -180.5], [0.1, -180.1], [0, -179.5]])
+    after = vs.build_section_polyline(vertices)
+    assert before["length_km"] == pytest.approx(after["length_km"])
+
+
+def test_dateline_polyline_and_bathymetry_use_continuous_longitudes(vs, monkeypatch):
+    vertices = [[0, 179], [0, -179], [1, -178]]
+    lon, lat = vs.densify_section_line(vertices, 9)
+    assert np.all(np.abs(np.diff(lon)) < 1)
+    assert lon[-1] == pytest.approx(182)
+    grid_lon = np.array([-180., -179., -178., 0., 178., 179.])
+    grid_lat = np.array([-1., 0., 1., 2.])
+    height = np.full((4, 6), -1000.)
+    monkeypatch.setattr(vs, "load_gebco_grid", lambda _: (grid_lon, grid_lat, height))
+    values = vs.sample_netcdf_bathymetry_along_section("unused", vertices, np.arange(9))
+    assert values == pytest.approx(np.full(9, 1000.))
+    bathy = pd.DataFrame({"Longitude_degE": [179., -179., -178.],
+                          "Latitude_degN": [0., 0., 1.], "Bathymetry_m": [1000., 1000., 1000.]})
+    projected, _, _ = vs.project_points_to_polyline(bathy, vertices, 30)
+    assert len(projected) == 3
+    fig = vs.create_station_map(pd.DataFrame(), vertices)
+    assert abs(abs(fig.layout.mapbox.center.lon) - 180.5) < 1
+
+
 def test_section_crosses_antimeridian_false_for_ordinary_section(vs):
     assert not vs.section_crosses_antimeridian(
         vs.section_vertices_from_ab(35.0, 130.0, 36.0, 140.0)
@@ -905,7 +1087,7 @@ def test_vertical_section_warns_when_ab_line_crosses_antimeridian():
     app.run(timeout=60)
 
     assert not app.exception
-    visible = [str(item.value) for item in app.warning]
+    visible = [str(item.value) for item in app.info]
     assert any("crosses the antimeridian" in text for text in visible)
 
 
@@ -1167,9 +1349,13 @@ def test_ab_endpoints_present_when_ab_section_mode():
     app = _app_test().from_file(
         str(ROOT / "pages" / "53_Vertical_Section_Visualizer.py")
     )
-    # Default is A-B section; ensure session state agrees.
+    # Manual mode exposes endpoint inputs; online draw mode keeps them hidden.
     app.session_state["vertical_section_section_mode"] = "A-B section"
     app.run(timeout=60)
+    input_modes = [r for r in app.radio if r.label == "A-B input"]
+    if input_modes:
+        input_modes[0].set_value("Manual")
+        app.run(timeout=60)
     assert not app.exception
 
     all_labels = [n.label for n in app.number_input]
@@ -1183,7 +1369,7 @@ def test_ab_endpoints_present_when_ab_section_mode():
 def test_ab_endpoints_absent_when_axis_based_mode():
     """When section_mode is 'Axis-based', the A-B endpoint inputs must not appear.
 
-    The A-B endpoints sidebar expander is only shown when section_mode == 'A-B section'.
+    The A-B endpoint inputs are only shown when section_mode == 'A-B section'.
     Switching to 'Axis-based' must hide the expander and its number_input widgets.
     """
     app = _app_test().from_file(
@@ -1236,7 +1422,7 @@ def test_offline_manual_forced_no_folium_english_message():
 def test_online_standard_ab_input_radio_selectable(monkeypatch):
     """In online Standard mode, 'A-B input' radio must offer Manual and Draw on map.
 
-    After Task-15b the radio is still inside the sidebar A-B endpoints expander;
+    The radio is inside the main-area Section controls;
     its options and presence must be unchanged for the online path.
     """
     monkeypatch.setattr(
@@ -1258,3 +1444,70 @@ def test_online_standard_ab_input_radio_selectable(monkeypatch):
     options = list(ab_radios[0].options)
     assert "Manual" in options, f"'Manual' not in A-B input options: {options}"
     assert "Draw on map" in options, f"'Draw on map' not in A-B input options: {options}"
+
+
+def test_seafloor_controls_hide_and_restore_selected_source(caplog):
+    """Keep the chosen bathymetry across the visibility toggle.
+
+    海底表示の切替後も、選んだ地形データ源を保持する。
+    """
+    app = _app_test().from_file(str(ROOT / "pages" / "53_Vertical_Section_Visualizer.py"))
+    app.run(timeout=60)
+    source = next(item for item in app.selectbox if item.label == "Bathymetry source")
+    assert source.value == "Built-in GEBCO"
+    fill = next(item for item in app.slider if item.label == "Bottom fill limit below deepest data (m)")
+    assert fill.value == 250.0
+    source.select("Observed deepest samples")
+    fill.set_value(420.0)
+    app.run(timeout=60)
+    next(item for item in app.checkbox if item.label == "Show seafloor").uncheck()
+    app.run(timeout=60)
+    assert not app.exception
+    assert not any(item.label == "Bathymetry source" for item in app.selectbox)
+    assert not any(item.label == "Bottom fill limit below deepest data (m)" for item in app.slider)
+    assert any(item.label == "Resolution" for item in app.select_slider)
+    next(item for item in app.checkbox if item.label == "Show seafloor").check()
+    app.run(timeout=60)
+    assert not app.exception
+    assert next(item for item in app.selectbox if item.label == "Bathymetry source").value == "Observed deepest samples"
+    assert next(item for item in app.slider if item.label == "Bottom fill limit below deepest data (m)").value == 420.0
+    assert not any("vertical_section_bathy_source" in record.message and "default value" in record.message for record in caplog.records)
+    assert not any("vertical_section_bottom_fill_limit" in record.message and "default value" in record.message for record in caplog.records)
+
+
+def test_default_section_uses_dense_local_stations_not_remote_outliers(vs):
+    points = pd.DataFrame({"Latitude_degN": [34, 35, 36, -45], "Longitude_degE": [135, 136, 137, -160]})
+    vertices = vs.suggest_default_section_vertices(points)
+    assert all(34 <= lat <= 36 and 135 <= lon <= 137 for lat, lon in vertices)
+    projected, length, _ = vs.project_points_to_polyline(points, vertices, 150)
+    assert 0 < length < 500 and len(projected) >= 2
+
+
+def test_default_section_avoids_dateline_crossing_and_handles_one_station(vs):
+    points = pd.DataFrame({"Latitude_degN": [35, 36, 35], "Longitude_degE": [179, 179.5, -179]})
+    vertices = vs.suggest_default_section_vertices(points)
+    assert not vs.section_crosses_antimeridian(vertices)
+    assert max(abs(v[1]) for v in vertices) <= 180
+    one = vs.suggest_default_section_vertices(points.iloc[[0]])
+    assert one[0] != one[1] and not vs.section_crosses_antimeridian(one)
+    _, length, _ = vs.project_points_to_polyline(points, one, 150)
+    assert 0 < length < 200
+
+
+def test_offline_preserves_applied_polyline_until_manual_switch():
+    # An applied polyline survives offline display, then switches explicitly.
+    # 確定した折れ線はオフラインでも保持し、明示操作で直線へ切り替える。
+    app = _app_test().from_file(str(ROOT / "pages" / "53_Vertical_Section_Visualizer.py"))
+    app.session_state["vertical_section_map_style"] = "Coastline (offline)"
+    app.session_state["v003_submitted_section_vertices"] = [[35.0, 130.0], [34.0, 128.0], [32.0, 126.0]]
+    app.session_state["vertical_section_active_drawn_line"] = True
+    app.run(timeout=60)
+    assert not app.exception
+    assert any("applied line (3 vertices)" in str(c.value) for c in app.caption)
+    assert not any(n.label == "A lat" for n in app.number_input)
+    next(b for b in app.button if b.label == "Switch to manual straight line").click()
+    app.run(timeout=60)
+    assert not app.exception
+    inputs = {n.label: n.value for n in app.number_input}
+    assert (inputs["A lat"], inputs["A lon"], inputs["B lat"], inputs["B lon"]) == (35.0, 130.0, 32.0, 126.0)
+    assert app.session_state["v003_submitted_section_vertices"] == [[35.0, 130.0], [34.0, 128.0], [32.0, 126.0]]

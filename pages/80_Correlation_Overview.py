@@ -12,7 +12,7 @@ Last updated: 2026-09-22
 
 
 # --- バージョン管理の設定 ---
-version = "1.3.5"  # 2026-10-16
+version = "1.3.6.dev0"
 fig_title = "envgeo-seawater-database"  # 2026/02/12
     
 
@@ -183,11 +183,11 @@ def plot_xy_with_regression(
 
     ax.set_xlim(*x_limits)
     ax.set_ylim(*y_limits)
-    plt.tick_params(labelsize=15)
+    ax.tick_params(labelsize=15)
     ax.xaxis.set_major_formatter(x_formatter)
     ax.yaxis.set_major_formatter(y_formatter)
     ax.tick_params(length=tick_length)
-    plt.title(figure_title, fontsize=20)
+    ax.set_title(figure_title, fontsize=20)
     handles, _ = ax.get_legend_handles_labels()
     if handles:
         ax.legend(fontsize=20)
@@ -200,7 +200,7 @@ def plot_xy_with_regression(
     if write_main_regression and len(base_xy) >= 2:
         main_coef = np.polyfit(base_xy[x_col], base_xy[y_col], 1)
         main_fit = np.poly1d(main_coef)(base_xy[x_col])
-        plt.plot(base_xy[x_col], main_fit, label="regression line (ALL)", c=main_style["color"])
+        ax.plot(base_xy[x_col], main_fit, label="regression line (ALL)", c=main_style["color"])
         main_r = np.corrcoef(base_xy[x_col], base_xy[y_col])
         reg_line = f"ALL:  y = {main_coef[0]:.2f}x + ({main_coef[1]:.2f}"
         ax.text(
@@ -230,7 +230,7 @@ def plot_xy_with_regression(
     if write_selected_regression and len(selected_xy) >= 2:
         selected_coef = np.polyfit(selected_xy[x_col], selected_xy[y_col], 1)
         selected_fit = np.poly1d(selected_coef)(selected_xy[x_col])
-        plt.plot(
+        ax.plot(
             selected_xy[x_col],
             selected_fit,
             label=f"regression line ({selected_label})",
@@ -305,14 +305,16 @@ def plot_xy_with_regression(
 
 
 
+@envgeo_utils.synchronized_matplotlib_page
 def main():
-    st.header(f'Correlation Overview ({version})')
+    envgeo_utils.page_heading('Correlation Overview', version)
+    isotope_style = st.sidebar.selectbox("Isotope label style", envgeo_utils.ISOTOPE_LABEL_STYLES, key="correlation_isotope_label_style")
     # Preserve this page as a research-prototype view of the original exploratory workflow.
     st.caption(
-        "This page preserves the original exploratory workflow used during development. "
-        "It is maintained as an archive display rather than an actively developed workflow.\n\n"
-        "このページは開発時の探索的ワークフローを保存するアーカイブです。"
-        "新機能の追加対象ではなく、必要最小限の互換性維持だけを行います。"
+        "This page preserves an exploratory workflow based on work carried out entirely by hand "
+        "through version 1.2. It is retained as an archive and receives only essential compatibility updates.\n\n"
+        "このページは、バージョン1.2までの手作業で開発したコードを基にした、探索的ワークフローのアーカイブです。"
+        "新機能の追加対象ではなく、必要最小限の互換性維持を行います。"
     )
     
     
@@ -515,7 +517,7 @@ def main():
                     
                         
         
-    fig = plt.figure(figsize = (18, 24),dpi=150)
+    fig = envgeo_utils.new_matplotlib_figure(figsize=(18, 24), dpi=150)
     
     fig.subplots_adjust(wspace=0.3, hspace=0.3)
     
@@ -842,7 +844,7 @@ def main():
             
             # 特定の列に特定の変数を持つ行と空白行を残す
             # df_fig_ALL = df_fig_ALL[(df_fig_ALL[selected_row] == () | df_fig_ALL.isnull().all(axis=1)]
-            plt.plot(df_fig_ALL[X_data], df_fig_ALL[Y_data],c=X_Y_C, marker=X_Y_M, lw=0.5, alpha=alpha_all, label='ALL')
+            ax.plot(df_fig_ALL[X_data], df_fig_ALL[Y_data],c=X_Y_C, marker=X_Y_M, lw=0.5, alpha=alpha_all, label='ALL')
             
             #列の要素を表示
             # d_select = df_fig_add[selected_row].value_counts().to_dict()
@@ -857,7 +859,7 @@ def main():
     
             ax.set_xlim(lim_min_X, lim_max_X) 
             ax.set_ylim(lim_min_Y, lim_max_Y) 
-            plt.tick_params(labelsize=15)
+            ax.tick_params(labelsize=15)
             ax.set_xticks(np.linspace(lim_min_X, lim_max_X,11))
             ax.set_yticks(np.linspace(lim_min_Y, lim_max_Y, 11))
             
@@ -871,7 +873,7 @@ def main():
             # ax.annotate("point A", xy = (-7, 0), size = 15,
             #             color = "red", arrowprops = dict())
     
-        plt.title(fig_title_X_Y, fontsize=20) #
+        ax.set_title(fig_title_X_Y, fontsize=20) #
         handles, _ = ax.get_legend_handles_labels()
         if handles:
             ax.legend(fontsize=15)
@@ -1006,21 +1008,21 @@ def main():
                     # 描画する月範囲を指定 and指定
                     df13 = df1[(df1['Month'] >= 1) & (df1['Month'] <= 3)
                               | df_fig_add.isnull().all(axis=1)]
-                    plt.plot(df13[X_data], df13[Y_data],c='blue', marker=X_Y_M, lw=lw_add, alpha=alpha_selected, label='1-3')
+                    ax.plot(df13[X_data], df13[Y_data],c='blue', marker=X_Y_M, lw=lw_add, alpha=alpha_selected, label='1-3')
                     
                     # 描画する月範囲を指定 and指定
                     df46 = df1[(df1['Month'] >= 4) & (df1['Month'] <= 6)
                               | df_fig_add.isnull().all(axis=1)]
-                    plt.plot(df46[X_data], df46[Y_data],c='green', marker=X_Y_M, lw=lw_add, alpha=alpha_selected, label='4-6')
+                    ax.plot(df46[X_data], df46[Y_data],c='green', marker=X_Y_M, lw=lw_add, alpha=alpha_selected, label='4-6')
                     
                     # 描画する月範囲を指定 and指定
                     df79 = df1[(df1['Month'] >= 7) & (df1['Month'] <= 9)
                               | df_fig_add.isnull().all(axis=1)]
-                    plt.plot(df79[X_data], df79[Y_data],c='orange', marker=X_Y_M, lw=lw_add, alpha=alpha_selected, label='7-9')
+                    ax.plot(df79[X_data], df79[Y_data],c='orange', marker=X_Y_M, lw=lw_add, alpha=alpha_selected, label='7-9')
                     # 描画する月範囲を指定 and指定
                     df1012 = df1[(df1['Month'] >= 10) & (df1['Month'] <= 12)
                               | df_fig_add.isnull().all(axis=1)]
-                    plt.plot(df1012[X_data], df1012[Y_data],c='purple', marker=X_Y_M, lw=lw_add, alpha=alpha_selected, label='10-12')
+                    ax.plot(df1012[X_data], df1012[Y_data],c='purple', marker=X_Y_M, lw=lw_add, alpha=alpha_selected, label='10-12')
                     
                     
                     # 特定の列に特定の変数を持つ行と空白行を残す
@@ -1062,7 +1064,7 @@ def main():
                         
                         # 特定の列に特定の変数を持つ行と空白行を残す
                         df_fig_add = df_fig_add[(df_fig_add[selected_row2] == selected_value) | df_fig_add.isnull().all(axis=1)]
-                        plt.plot(df_fig_add[X_data], df_fig_add[Y_data],c='red', marker=X_Y_M, lw=2, alpha=alpha_selected, label=selected_value)
+                        ax.plot(df_fig_add[X_data], df_fig_add[Y_data],c='red', marker=X_Y_M, lw=2, alpha=alpha_selected, label=selected_value)
                         handles, _ = ax.get_legend_handles_labels()
                         if handles:
                             ax.legend(fontsize=15)
@@ -1765,7 +1767,7 @@ def main():
     # """salinity-d18Oのプロットをする場合，回帰直線付き　変更しない"""
     if X_Y == 1:
         # print('-------------SUB_FIG   salinity vs d18O-------------')
-        ax = plt.subplot(324)
+        ax = fig.add_subplot(324)
         base_frames = [
             load_isotope_data_cached(ref_data, sheet_num=sheet_num_XY)
             for sheet_num_XY in sheet_num_XY
@@ -2054,7 +2056,7 @@ def main():
     # """dD-d18Oのプロットをする場合，回帰直線付き　変更しない"""
     if X_Y == 1:
         # print('-------------SUB_FIG   d13C vs d18O-------------')
-        ax = plt.subplot(326)
+        ax = fig.add_subplot(326)
         base_frames = [
             load_isotope_data_cached(ref_data, sheet_num=sheet_num_XY)
             for sheet_num_XY in sheet_num_XY
@@ -2123,6 +2125,22 @@ def main():
 
     #Save to memory first. の場合は，ローカルに保存されないので安心
     import io
+    # Update existing isotope labels without altering the archived plots.
+    # 保存済みの図の構成を保ち、同位体ラベルだけを更新する。
+    isotope_axes = {
+        r"$\delta^{18}$O(VSMOW)": "d18O",
+        r"$\delta^{18}$O (VSMOW)": "d18O",
+        r"$\delta$D(VSMOW)": "dD",
+        r"$\delta$D (VSMOW)": "dD",
+    }
+    for axis in fig.axes:
+        for text in (axis.xaxis.label, axis.yaxis.label):
+            parameter = isotope_axes.get(text.get_text())
+            if parameter:
+                text.set_text(envgeo_utils.isotope_figure_label(parameter, isotope_style, reference="VSMOW"))
+    # Apply Japanese font fallback before display and export / 表示と保存前に日本語フォントを補完する。
+    if not envgeo_utils.apply_japanese_font_fallback(fig):
+        st.warning("A Japanese font is needed to display Japanese labels in the figure.")
     fn = envgeo_utils.build_figure_filename("Fig_compiled_SW", sub_title)
     img = io.BytesIO()
     fig.savefig(img, format='png')
@@ -2150,7 +2168,6 @@ def main():
     
     # Matplotlib の Figure を指定して可視化する
     st.pyplot(fig)
-    plt.close(fig)
     
     
     

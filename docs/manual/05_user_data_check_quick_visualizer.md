@@ -5,7 +5,7 @@
 Use this page as the public, upload-first entry point for checking a CSV, XLSX,
 or XLS file before making specialist figures. It combines in-memory upload,
 editable coordinate-column assignment, quality and missing-value review,
-shared Data filtering, and simple 2D--4D exploration.
+shared Data filtering, and simple 2D–4D exploration.
 
 ## Basic Workflow
 
@@ -18,9 +18,8 @@ shared Data filtering, and simple 2D--4D exploration.
    curated reference source for context.
 4. In Data filtering, choose `Uploaded data`, reference datasets, or both, and
    click **Apply settings**.
-5. Review the Overview & Quality tab, then use the plot and map tabs.
-6. Download filtered CSV data or interactive figures where the relevant
-   control is provided.
+5. Review **Figure candidates preview and filtered CSV** and **Overview & Quality**. Open **Shared figure controls** for axes, color, palette, missing-color visibility, row limit, and map region; use each tab's controls for settings specific to that view.
+6. Choose a plot or map tab and download its interactive HTML, or download all filtered rows as CSV from the preview or **Data & Export**.
 
 ## 3D Camera Controls
 
@@ -43,8 +42,7 @@ browser-session upload. It does not modify any local file or bundled dataset.
 
 ## Tabs
 
-- **Overview & Quality**: row counts, missing/valid availability, quality flags,
-  and upload preview.
+- **Overview & Quality**: row counts, missing/valid availability and quality flags.
 - **2D Explore**: arbitrary X-Y scatter, Salinity-d18O, and
   Temperature-Salinity views.
 - **3D / 4D**: selectable X, Y, Z, and color dimensions.
@@ -52,6 +50,10 @@ browser-session upload. It does not modify any local file or bundled dataset.
   viewpoint controls. Geographic 3D requires assigned longitude, latitude,
   and depth columns.
 - **Data & Export**: filtered table and CSV download.
+
+When the row limit is reached, uploaded rows are selected first and reference rows fill the remaining slots. If uploaded rows alone exceed the limit, they are sampled to that limit; this affects figure candidates, not the full filtered CSV.
+
+The preview contains the figure candidates after the row limit is applied; the CSV contains all filtered rows. Each figure reports plotted and excluded candidate rows. Map counts can include eligible locations outside the visible map extent. For color-mapped data, missing-color reference and uploaded points can be shown or hidden separately; uploaded fixed-color points do not require a color value unless it is also an axis. **Reverse colormap** applies to all four figure/map tabs and is off by default.
 
 ## Performance And Data Handling
 
@@ -61,3 +63,5 @@ The information message states when this cap is active; raise it to at most
 reference-plus-upload data remain in the current Streamlit session only and
 are not saved by the app. Uploading does not alter bundled reference datasets
 or optional persistent **User Excel data**.
+
+Downloaded interactive HTML filenames include the local time when the page prepared the download. A repeated download without a page rerun can use the same name. Saved 2D figures retain their export aspect ratio; 3D figures use the browser's available area.

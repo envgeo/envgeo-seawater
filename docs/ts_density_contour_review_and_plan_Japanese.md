@@ -14,11 +14,13 @@ T-S図は探索的な可視化である。密度等値線の定義や計算を�
 現在のページは塩分・水温の格子を作り、次を評価している。
 
 ```python
-sigma_theta = gsw.sigma0(Sg, Tg)
+sigma0_approx = gsw.sigma0(Sg, Tg)
 ```
 
 ここで`Sg`は`Salinity`列、`Tg`は`Temperature_degC`列から作られる。ページ、README、専用manualは、
 この層を近似的な`σ0`参照等値線として示し、各試料ごとの密度ではないことを説明している。
+
+2026-09-24の監査時は旧変数名`sigma_theta`を使用していた。現行実装では`sigma0_approx`に変更されており、変数名の変更によって計算方法は変わっていない。
 
 この呼び出しはTEOS-10と整合していない。`gsw.sigma0`は基準圧0 dbarに対するポテンシャル密度異常（`σ0`）を計算する関数であり、Practical Salinity（`SP`）と現場水温（`t`）ではなく、Absolute Salinity（`SA`）とConservative Temperature（`CT`）を要求する。そのため、現行の等値線は試料ごとに計算された密度ではなく、近似的な参照線として扱う必要がある。
 

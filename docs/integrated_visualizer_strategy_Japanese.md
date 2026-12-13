@@ -13,6 +13,13 @@ Page 05は、公開するアップロード起点の品質確認・簡易可視�
 方針確定日: 2026-09-20  
 最終更新日: 2026-10-17
 
+## 開発版の更新（2026-12-13）
+
+Integrated Visualizerがプロセス全体で共有される `envgeo_utils.load_isotope_data` を
+一時的に差し替える方式は廃止済みです。アップロードに対応するワークフローは現在のStreamlit
+セッション内のデータを使用し、Correlation Overviewにはアップロードデータを含めません。
+以下の移行履歴にあるローダー差し替えは、当時の実装と計画を記録したものです。
+
 ## 履歴上の実装状況
 
 独立したUser Data Validatorとして計画していた役割は、公開ページ
@@ -109,10 +116,10 @@ T-S図、水深プロファイル、地図、鉛直断面、Custom plotでは、
 - 既存データとの簡易比較。
 - セッションを通じた個別ページへのデータ引き継ぎ。
 
-## 個別ページ対応後に既定画面から外す機能
+## 履歴上の個別ページ対応後に既定画面から外す機能
 
 - Integrated専用のアップロード前処理。
-- `load_isotope_data` の一時的なモンキーパッチ。
+- `load_isotope_data` の一時的なモンキーパッチ（廃止済み。上記の開発版の更新を参照）。
 - Validator側の対応確認後の、T-S図、塩分-d18O図などの重複した検証実装。
 
 Integrated Visualizerは開発ワークスペースとして残しますが、移行完了後も通常の公開ワークフローとして提示しません。重複するShared-filter betaは互換性確認時だけ明示的に有効にし、回帰確認が不要になった時点で削除します。
@@ -123,7 +130,7 @@ Integrated Visualizerは開発ワークスペースとして残しますが、�
 2. T-S Diagramのページ内UIを共通部品で置き換え、再テストする。2026-09-21完了。
 3. Shared-filter betaを独立したUser Data Validatorページへ移す。
 4. Salinity-d18O Relationship、Mapping、Depth Profile、Custom Parameter Plot、Interactive 2D/3D/4D、Vertical Sectionへ小さな単位で展開する。ページ31、32、34、35、37は完了済み。Vertical Section（ページ53）は2026-09-22完了。Interactiveページ03・04は保留中。
-5. 個別ページの重ね描画確認後、そのページをIntegratedの一時ローダー差し替え対象から外す。
+5. 個別ページの重ね描画確認後、そのページをIntegratedの一時ローダー差し替え対象から外す。その後、差し替え方式自体を廃止済み。
 6. Validatorと個別ページへの移行完了後も、Integrated Visualizerを開発専用ページとして残す。回帰価値がなくなったShared-filter実装だけを削除する。
 
 各段階で、対象を絞ったpytestとAppTestまたは画面確認を行ってから次のページへ進みます。

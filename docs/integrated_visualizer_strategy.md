@@ -15,6 +15,14 @@ is described by the user manuals, `code_guide.md`, and `release_checklist.md`.
 Decision date: 2026-09-20  
 Last updated: 2026-10-17
 
+## Development update (2026-12-13)
+
+Integrated Visualizer no longer temporarily replaces the process-wide
+`envgeo_utils.load_isotope_data` function. Workflows with native upload
+support use data from the current Streamlit session; Correlation Overview
+does not include uploaded data. The loader-replacement references in the
+historical migration notes below describe the former implementation and plan.
+
 ## Historical implementation update
 
 The planned independent User Data Validator is now implemented as the public
@@ -154,7 +162,7 @@ Move to the independent User Data Validator:
 Retire from the default Integrated interface after migration:
 
 - Integrated-specific upload preparation code.
-- Temporary monkey-patching of `load_isotope_data`.
+- Temporary monkey-patching of `load_isotope_data` (removed; see the development update above).
 - Duplicated T-S, salinity-d18O, and other validation plots after Validator
   equivalents are verified.
 
@@ -169,7 +177,7 @@ those checks are no longer required.
 2. Replace the T-S Diagram's local upload controls with that shared component and verify the pilot again. Completed on 2026-09-21.
 3. Extract Shared-filter beta into an independent User Data Validator page.
 4. Apply the shared component to Salinity-d18O Relationship, Mapping, Depth Profile, Custom Parameter Plot, Interactive 2D/3D/4D pages, and Vertical Section. Pages 31, 32, 34, 35, and 37 are complete; Vertical Section (page 53) was completed on 2026-09-22. Interactive pages 03 and 04 remain pending.
-5. Remove each workflow from Integrated's temporary loader-replacement path after its native overlay is verified.
+5. Remove each workflow from Integrated's temporary loader-replacement path after its native overlay is verified. The replacement path has since been removed entirely.
 6. Retain Integrated Visualizer as a development-only page after Validator and
    individual-page migration are complete; remove the opt-in Shared-filter
    implementation when it no longer provides regression value.

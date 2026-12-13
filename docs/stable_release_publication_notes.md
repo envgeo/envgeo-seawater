@@ -23,13 +23,15 @@ assets and cited datasets, and these eleven Streamlit pages:
 - 34 T-S Diagram
 - 35 Custom Parameter Plot
 - 37 Depth Profile
-- 53 Vertical Section Visualizer beta
+- 53 Vertical Section Visualizer
 - 80 Correlation Overview archive
 
 Page 80 is retained as an archive of the original hand-written exploratory
 workflow. Do not refactor or remove its historical comments merely for style;
 limit changes to demonstrated bugs, compatibility, safety, or distribution
-requirements. Pages 35 and 53 remain clearly labelled beta workflows.
+requirements. Pages 35 and 53 are presented without beta labels; the
+scientific limitations of vertical-section interpolation and bathymetry
+remain documented in the user guides.
 
 ## Deliberately excluded material
 
@@ -40,10 +42,14 @@ The stable package and public deployment exclude:
 - `pages/99_Environment_Check.py`; use `envgeo-seawater-check` locally instead
 - `Claude outputs/`, internal review notes, private correspondence, and local
   user-data paths
+- working-folder ToDo files and post-release maintenance logs
 - build directories, wheel files, environments, caches, `.DS_Store`, reports,
   screenshots, and other generated outputs
 
-The CI wheel check asserts that Pages 90, 91, and 99 are absent.
+CI checks both the wheel and tracked-file list for internal planning and
+maintenance records, and checks that Pages 90, 91, and 99 are absent from the
+wheel. Ignore rules do not untrack existing files: remove any previously
+tracked internal records from the publication checkout before committing.
 
 ## Data and researcher-owned files
 
@@ -54,7 +60,9 @@ automatically decide the treatment of future datasets. See
 [dataset redistribution audit](dataset_redistribution_audit.md) and
 [provenance inventory](provenance_inventory.md).
 
-Do not commit researcher-owned measurements. The bundled
+Do not commit private or unpublished researcher-owned measurements. Published
+datasets may be included only after their provenance, citation and applicable
+reuse and redistribution conditions have been reviewed. The bundled
 `local_data/user_data.xlsx` is a zero-value public sample. Use
 `ENVGEO_LOCAL_USER_DATA_PATH` for private local data, and do not record its
 value in public documentation, logs, screenshots, or CI output.

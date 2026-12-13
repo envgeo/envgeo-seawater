@@ -1,0 +1,6 @@
+# Keep working-folder planning and maintenance notes out of source archives.
+include test/conftest.py
+exclude TODO.md
+exclude TODO_Japanese.md
+exclude docs/post_release_maintenance_log.md
+exclude docs/post_release_maintenance_log_Japanese.md

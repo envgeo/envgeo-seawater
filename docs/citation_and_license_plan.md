@@ -70,11 +70,12 @@ records and conditions for reassessment.
       individually traceable; do not rely only on a collective README list.
 - [ ] Verify that sample and user-facing exports preserve or link to source
       attribution where appropriate.
-- [ ] Do not add unpublished, restricted, or researcher-owned measurements to
+- [ ] Do not add unpublished or restricted EnvGeo project data or private researcher-owned measurements to
       the public repository. `local_data/user_data.xlsx` is the tracked
       zero-value public sample: it may be edited locally, but must be restored
       before a commit or public synchronization. An external researcher-owned
       file may instead be selected with `ENVGEO_LOCAL_USER_DATA_PATH`.
+- [ ] For third-party records, document provenance and applicable publication and reuse conditions; a publicly accessible source does not by itself establish redistribution permission.
 
 ### Map and geospatial assets
 

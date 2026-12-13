@@ -17,13 +17,23 @@ Maintainer: Toyoho Ishimura, Kyoto University
 # =============================================================================
 # Version metadata / バージョン情報
 # =============================================================================
-APP_VERSION = "1.3.5"
+APP_VERSION = "1.3.6.dev0"
 APP_VERSION_DATE = "2026-10-16"
-APP_VERSION_LABEL = f"{APP_VERSION} ({APP_VERSION_DATE})"
+APP_VERSION_LABEL = f"{APP_VERSION} (development version)"
 
 # Backward-compatible alias used by older pages.
 # 既存ページとの互換性を保つため、従来の version 変数も残します。
 version = APP_VERSION
+
+
+def page_heading(title, page_version, *, level=2):
+    """Render a page heading with a quieter version label."""
+    from html import escape
+    st.markdown(
+        f'{"#" * level} {escape(title)} <span style="font-size:0.55em; font-weight:normal">({escape(str(page_version))})</span>',
+        unsafe_allow_html=True,
+    )
+
 
 # =============================================================================
 # Shared UI labels / 共通UIラベル
@@ -31,11 +41,25 @@ version = APP_VERSION
 FIGURE_CONTROLS_LABEL = "Figure controls"
 FIGURE_SCALE_SETTINGS_LABEL = "Figure scale settings"
 MAP_DISPLAY_SETTINGS_LABEL = "Map display settings"
+MAP_HTML_HELP = (
+    "Online background map tiles require an internet connection in the saved HTML. "
+    "Any coastline overlay included in the figure can be displayed offline."
+)
+COASTLINE_HTML_HELP = "Any coastline shown is included in the saved HTML; no online background map tiles are used."
+
+
+def download_map_html_with_help(label, data, file_name, key, help_text=MAP_HTML_HELP):
+    """Place a visible help control beside a map HTML download button."""
+    download_col, help_col, _ = st.columns([3.3, 0.5, 8.2], gap="small", vertical_alignment="center")
+    with download_col:
+        st.download_button(label, data, file_name, "text/html", key=key)
+    with help_col:
+        st.caption("\u200b", help=help_text)
 CUSTOM_PLOT_SETTINGS_LABEL = "Custom plot settings"
 DATA_RANGE_SETTINGS_LABEL = "Data range settings"
 DATA_FILTERING_LABEL = "Data filtering"
 MANUAL_FILTER_APPLY_NOTE = (
-    ":red[Change filters, then click **Apply settings** to update the figures.]"
+    ":red[Change filters, then click **Apply settings** above or below.]"
 )
 AUTO_APPLY_NOTE = ":blue[Changes in this section are applied automatically.]"
 MAP_AREA_HELP_TEXT = "Map center, extent, colormap, and figure settings can be adjusted in the sidebar."
@@ -65,9 +89,24 @@ REGRESSION_HELP_TEXT = (
 import os
 import socket
 import time
+import math
+from decimal import Decimal
 from functools import lru_cache
 
 import pandas as pd
+
+
+def upload_color_input_format(color_range):
+    """Choose precision for uploaded values / アップロード値に合わせて入力精度を決める。"""
+    span = float(color_range[1]) - float(color_range[0])
+    if not math.isfinite(span) or span <= 0:
+        return 0.01, "%.2f"
+    exponent = math.floor(math.log10(span)) - 1
+    digits = max(max(0, -Decimal(str(value)).normalize().as_tuple().exponent)
+                 for value in color_range)
+    exponent = min(exponent, -2, -digits)
+    step = 10.0 ** max(exponent, -300)
+    return (step, "%.6e") if exponent < -12 else (step, f"%.{-exponent}f")
 import streamlit as st
 import numpy as np
 import inspect
@@ -88,6 +127,87 @@ warnings.filterwarnings("ignore", message="invalid value encountered in") # メ�
 # =============================================================================
 # Pandas compatibility / Pandas互換性設定
 # =============================================================================
+
+
+def fit_region_and_uploaded_locations(lon_bounds, lat_bounds, current_center, uploads):
+    """Fit the current region and valid upload coordinates in a supported longitude frame."""
+    lon = pd.to_numeric(uploads.get("Longitude_degE", pd.Series(dtype=float)), errors="coerce")
+    lat = pd.to_numeric(uploads.get("Latitude_degN", pd.Series(dtype=float)), errors="coerce")
+    valid = (np.isfinite(lon) & np.isfinite(lat) & lon.between(-180, 180) & lat.between(-90, 90)).fillna(False)
+    if not valid.any():
+        return None
+    lon, lat = lon[valid].to_numpy(), lat[valid].to_numpy()
+    west, east = map(float, lon_bounds)
+    width = east - west
+    candidates = []
+    for center in (current_center, 180 if current_center == 0 else 0):
+        domain_min, domain_max = center - 180, center + 180
+        start = ((west - domain_min) % 360) + domain_min
+        if width >= 360 or start + width > domain_max + 1e-8:
+            left, right = domain_min, domain_max
+        else:
+            upload_lons = ((lon - domain_min) % 360) + domain_min
+            left = min(start, float(upload_lons.min()))
+            right = max(start + width, float(upload_lons.max()))
+            margin = max(1.0, (right - left) * 0.03)
+            left = max(domain_min, math.floor(left - margin))
+            right = min(domain_max, math.ceil(right + margin))
+        candidates.append((right - left, center, (int(left), int(right))))
+    _, center, longitude = min(candidates, key=lambda item: item[0])
+    south = min(float(lat_bounds[0]), float(lat.min()))
+    north = max(float(lat_bounds[1]), float(lat.max()))
+    margin = max(1.0, (north - south) * 0.03)
+    latitude = (max(-90, math.floor(south - margin)), min(90, math.ceil(north + margin)))
+    return center, longitude, latitude
+
+
+def sampling_map_view(coordinates, region=None):
+    """Fit locations and, when selected, the complete region across the dateline."""
+    lon = pd.to_numeric(coordinates['Longitude_degE'], errors='coerce')
+    lat = pd.to_numeric(coordinates['Latitude_degN'], errors='coerce')
+    valid = lon.between(-180, 180) & lat.between(-90, 90)
+    bounds = MAP_REGION_PRESETS.get(region, {}).get('bounds')
+    if not valid.any() and bounds is None:
+        return 36.0, 138.0, 4.0
+
+    # The largest empty arc is excluded, leaving the shortest data extent.
+    # 経度の最大空白区間を除き、地点を含む最短の範囲を求める。
+    longitudes = np.mod(lon[valid].to_numpy(dtype=float), 360.0)
+    if bounds is not None:
+        west, east, south, north = bounds
+        region_span = min(360.0, east - west)
+        longitudes = np.r_[longitudes, west % 360.0, east % 360.0]
+    longitudes = np.sort(longitudes)
+    gaps = np.diff(np.r_[longitudes, longitudes[0] + 360.0])
+    if bounds is not None and region_span < 360.0:
+        # The excluded empty arc must not cross the interior of the region.
+        midpoints = np.mod(longitudes + gaps / 2.0 - west, 360.0)
+        gaps_for_choice = np.where(midpoints >= region_span, gaps, -1.0)
+    else:
+        gaps_for_choice = gaps
+    gap_index = int(np.argmax(gaps_for_choice))
+    start = longitudes[(gap_index + 1) % len(longitudes)]
+    lon_span = 360.0 if bounds is not None and region_span >= 360.0 else 360.0 - float(gaps[gap_index])
+    if lon_span == 360.0:
+        start = 180.0
+    center_lon = float((start + lon_span / 2.0 + 180.0) % 360.0 - 180.0)
+
+    # Fit latitude in the Mercator projection used by the interactive map.
+    # インタラクティブ地図のメルカトル投影上で緯度範囲を収める。
+    latitude = lat[valid].to_numpy(dtype=float)
+    if bounds is not None:
+        latitude = np.r_[latitude, south, north]
+    latitude = np.clip(latitude, -85.0511, 85.0511)
+    mercator_y = np.degrees(np.arcsinh(np.tan(np.radians(latitude))))
+    center_y = (float(mercator_y.min()) + float(mercator_y.max())) / 2.0
+    center_lat = float(np.degrees(np.arctan(np.sinh(np.radians(center_y)))))
+    lat_span = float(np.ptp(mercator_y))
+    zoom_lon = math.log2((500.0 * 360.0) / (max(lon_span, 0.1) * 256.0))
+    zoom_lat = math.log2((500.0 * 360.0) / (max(lat_span, 0.1) * 256.0))
+    # Extra margin improves context and leaves room for the map colorbar.
+    # 地図の背景とカラーバーのため、表示範囲に余白を持たせる。
+    return center_lat, center_lon, max(1.0, min(15.0, min(zoom_lon, zoom_lat) - 1.4))
+
 
 def _major_version(version_text):
     """Return the leading numeric component of a package version."""
@@ -371,11 +491,12 @@ def build_figure_filename(prefix, subtitle=None, extension="png"):
     safe_prefix = safe_filename_text(prefix, fallback="figure")
     safe_extension = safe_filename_text(str(extension).lstrip("."), fallback="png").lower()
 
-    if subtitle is None or str(subtitle).strip() == "":
-        return f"{safe_prefix}.{safe_extension}"
-
-    safe_subtitle = safe_filename_text(subtitle, fallback="selection")
-    return f"{safe_prefix}_{safe_subtitle}.{safe_extension}"
+    stem = safe_prefix
+    if subtitle is not None and str(subtitle).strip() != "":
+        stem += f"_{safe_filename_text(subtitle, fallback='selection')}"
+    if safe_extension == "html":
+        stem += f"_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    return f"{stem}.{safe_extension}"
 
 
 
@@ -616,13 +737,13 @@ def standardize_uploaded_column_names(df):
 # =============================================================================
 # Uploaded and local data reading / アップロード・ローカルデータの読込
 # =============================================================================
-def read_uploaded_table(uploaded_file):
+def read_uploaded_table(uploaded_file, sheet_name=0):
     """Read an uploaded CSV or Excel table without saving it to disk."""
     suffix = Path(getattr(uploaded_file, "name", "")).suffix.lower()
     if suffix == ".csv":
         return pd.read_csv(uploaded_file)
     if suffix in {".xlsx", ".xls"}:
-        return pd.read_excel(uploaded_file)
+        return pd.read_excel(uploaded_file, sheet_name=sheet_name)
     raise ValueError("Unsupported file type. Upload a CSV, XLSX, or XLS file.")
 
 
@@ -758,8 +879,8 @@ MAP_REGION_PRESETS = {
         "description_ja": "南太平洋を広く表示します。",
     },
     "Indo-Pacific": {
-        "bounds": (90.0, 180.0, -45.0, 35.0),
-        "description_ja": "インド洋東部から西部太平洋を表示します。",
+        "bounds": (20.0, 290.0, -45.0, 35.0),
+        "description_ja": "インド洋から太平洋を広く表示します。",
     },
     "Indian Ocean": {
         "bounds": (20.0, 120.0, -45.0, 30.0),
@@ -911,9 +1032,9 @@ def area_filter_bounds(region_label, lon_min, lon_max, lat_min, lat_max):
 def normalize_longitude_deg(lon):
     """
     経度を -180..180 と 0..360 のどちらの表記で受け取っても、
-    (-180, 180] の正準表現へ正規化する共通ヘルパー。
+    [-180, 180) の正準表現へ正規化する共通ヘルパー。
 
-    Normalize longitude value(s) into the canonical (-180, 180] range,
+    Normalize longitude value(s) into the canonical [-180, 180) range,
     regardless of whether the input uses the -180..180 or 0..360
     convention. Works with a plain number, a numpy array, or a pandas
     Series (preserving its index), so the same helper can normalize both
@@ -921,7 +1042,17 @@ def normalize_longitude_deg(lon):
     Longitude_degE column before comparing them.
     """
     lon_numeric = lon.astype(float) if hasattr(lon, "astype") else float(lon)
-    return ((lon_numeric + 180.0) % 360.0) - 180.0
+    # Preserve values already in the canonical range; arithmetic on these
+    # values can introduce a visible floating-point artifact in CSV exports.
+    # 正規範囲内は計算せず元の数値を保つ。180°は従来どおり−180°へ統一する。
+    with np.errstate(invalid="ignore"):
+        wrapped = ((lon_numeric + 180.0) % 360.0) - 180.0
+    in_range = (lon_numeric >= -180.0) & (lon_numeric < 180.0)
+    if isinstance(lon_numeric, pd.Series):
+        return lon_numeric.where(in_range, wrapped)
+    if np.isscalar(lon_numeric):
+        return lon_numeric if in_range else wrapped
+    return np.where(in_range, lon_numeric, wrapped)
 
 
 def region_preset_crosses_dateline(region_label):
@@ -970,12 +1101,14 @@ def region_preset_longitude_mask(lon_values, region_label):
 
     lon_min, lon_max, _, _ = MAP_REGION_PRESETS[region_label]["bounds"]
 
-    if region_preset_crosses_dateline(region_label):
-        east_bound = normalize_longitude_deg(lon_min)
-        west_bound = normalize_longitude_deg(lon_max)
-        return (lon_norm >= east_bound) | (lon_norm <= west_bound)
-
-    return (lon_norm >= normalize_longitude_deg(lon_min)) & (lon_norm <= normalize_longitude_deg(lon_max))
+    # Measure eastward from the western edge; this also handles 180° endpoints
+    # and full-longitude presets without treating +180° as -180° twice.
+    # 西端から東向きの距離で判定し、180度の端点と全球経度も正しく扱う。
+    span = lon_max - lon_min
+    if span >= 360:
+        return pd.notna(lon_norm)
+    distance = (lon_norm - normalize_longitude_deg(lon_min)) % 360.0
+    return distance <= span + 1e-9
 
 
 # =============================================================================
@@ -1011,7 +1144,9 @@ def quality_flag_criteria_text():
     """
     return (
         "Quality flags: invalid values are converted to NaN "
-        "(Depth_m < 0, Temperature_degC outside -5 to 45, Salinity outside 0 to 50)."
+        "(Depth_m < 0, Temperature_degC outside -5 to 45, Salinity outside 0 to 50). "
+        "Out-of-range or non-finite coordinates are retained and flagged; unreadable "
+        "coordinate values are recorded in quality details. Invalid month or day numbers are flagged."
     )
 
 
@@ -1077,24 +1212,38 @@ def normalize_quality_values(df):
         ]
         df.loc[mask, col] = np.nan
 
+    # Coordinate values must remain available for CSV and correction.  Flag
+    # invalid coordinates without replacing them or changing the source rows.
+    for col, lower, upper in (("Latitude_degN", -90, 90), ("Longitude_degE", -360, 360)):
+        if col not in df.columns:
+            continue
+        values = pd.to_numeric(df[col], errors="coerce")
+        invalid = values.notna() & ~values.between(lower, upper)
+        if invalid.any():
+            message = f"{col} outside valid range or non-finite; retained"
+            originals = values.loc[invalid].astype(str)
+            df.loc[invalid, QUALITY_FLAG_COLUMN] = [
+                f"{old}; {message}" if old else message
+                for old in df.loc[invalid, QUALITY_FLAG_COLUMN].astype(str)
+            ]
+            df.loc[invalid, QUALITY_ORIGINAL_VALUE_COLUMN] = [
+                f"{old}; {message} (original={value})" if old else f"{message} (original={value})"
+                for old, value in zip(df.loc[invalid, QUALITY_ORIGINAL_VALUE_COLUMN].astype(str), originals)
+            ]
+
     return df
 
 
-def add_d_excess(df, output_col="d-excess", d18o_col="d18O", dd_col="dD"):
-    """
-    Add d-excess, defined as dD - 8 * d18O, using numeric isotope columns.
+UPLOADED_D_EXCESS_ORIGINAL = "d-excess (uploaded)"
 
-    d-excess (= dD - 8 * d18O) を共通計算列として追加します。
-    同位体列がない場合や数値化できない場合は、誤った値を入れずNaNにします。
-    """
+
+def add_d_excess(df, output_col="d-excess", d18o_col="d18O", dd_col="dD"):
+    """Calculate d-excess without changing any uploaded source column."""
     df = df.copy()
     if d18o_col not in df.columns or dd_col not in df.columns:
         df[output_col] = np.nan
-        return df
-
-    d18o = coerce_numeric_values(df[d18o_col])
-    dd = coerce_numeric_values(df[dd_col])
-    df[output_col] = dd - 8 * d18o
+    else:
+        df[output_col] = coerce_numeric_values(df[dd_col]) - 8 * coerce_numeric_values(df[d18o_col])
     return df
 
 
@@ -1152,17 +1301,65 @@ def prepare_uploaded_data(df, dataset_label=UPLOADED_DATA_LABEL):
     # プレースホルダ '**' をNaNへ置換する（メインデータの読み込みと同じ処理）
     prepared = prepared.mask(prepared.eq('**'), np.nan)
 
+    # Capture unreadable, nonempty coordinate inputs before numeric coercion.
+    # 空欄はフラグ対象にせず、数値に変換できない入力だけを保存する。
+    unreadable_coordinates = {}
+    for column in ("Longitude_degE", "Latitude_degN"):
+        if column in prepared.columns:
+            source = prepared[column].copy()
+            nonempty = source.notna() & source.astype("string").str.strip().ne("").fillna(False)
+            unreadable = nonempty & coerce_numeric_values(source).isna()
+            if unreadable.any():
+                unreadable_coordinates[column] = (unreadable, source)
+
     # Convert Year and Month to nullable integers to prevent Arrow serialization errors
     # Year・Month を nullable 整数型に変換してArrowシリアライズエラーを防ぐ
     for col in ('Year', 'Month'):
         if col in prepared.columns:
-            prepared[col] = coerce_numeric_values(prepared[col]).astype('Int64')
+            numbers = coerce_numeric_values(prepared[col])
+            finite_integers = numbers.dropna()
+            if np.isfinite(finite_integers).all() and (finite_integers % 1 == 0).all():
+                numbers = numbers.astype('Int64')
+            prepared[col] = numbers
 
     for column in UPLOAD_NUMERIC_COLUMNS:
         if column in prepared.columns:
             prepared[column] = coerce_numeric_values(prepared[column])
 
+    # Preserve source coordinates and normalize valid alternate conventions.
+    # 元の経度を保持し、有効な別表記だけを地図・フィルター用に正規化する。
+    if "Longitude_degE" in prepared.columns:
+        longitude = prepared["Longitude_degE"]
+        convert = longitude.between(-360, 360) & ((longitude < -180) | (longitude >= 180))
+        if convert.any():
+            if "Longitude_original_degE" not in prepared.columns:
+                prepared["Longitude_original_degE"] = longitude.copy()
+            prepared.loc[convert, "Longitude_degE"] = normalize_longitude_deg(longitude[convert])
+
     prepared = normalize_quality_values(prepared)
+
+    def record_quality(mask, message, originals):
+        flag_col = prepared.columns.get_loc(QUALITY_FLAG_COLUMN)
+        detail_col = prepared.columns.get_loc(QUALITY_ORIGINAL_VALUE_COLUMN)
+        for position in np.flatnonzero(np.asarray(mask, dtype=bool)):
+            flag = prepared.iat[position, flag_col]
+            details = prepared.iat[position, detail_col]
+            detail = f"{message} (original={originals.iloc[position]})"
+            prepared.iat[position, flag_col] = f"{flag}; {message}" if flag else message
+            prepared.iat[position, detail_col] = f"{details}; {detail}" if details else detail
+
+    for column, (mask, originals) in unreadable_coordinates.items():
+        record_quality(mask, f"{column} could not be read as a number", originals)
+    for column, lower, upper in (("Month", 1, 12), ("Day", 1, 31)):
+        if column in prepared.columns:
+            numeric = coerce_numeric_values(prepared[column])
+            invalid = numeric.notna() & (~numeric.between(lower, upper) | (numeric % 1 != 0))
+            if invalid.any():
+                record_quality(invalid, f"{column} outside valid integer range {lower}-{upper}; retained", prepared[column])
+    # An existing uploaded-value column takes precedence on CSV re-import.
+    # CSV再読込・列対応変更時も元の値を再計算値で上書きしない。
+    if UPLOADED_D_EXCESS_ORIGINAL not in prepared.columns:
+        prepared[UPLOADED_D_EXCESS_ORIGINAL] = prepared.get("d-excess", pd.Series(np.nan, index=prepared.index))
     prepared = add_d_excess(prepared)
     prepared.attrs["standardized_column_renames"] = rename_map
     return prepared
@@ -1363,9 +1560,12 @@ def _resolved_overlap_criteria(criteria=None):
     return values
 
 
+OVERLAP_REQUIRED_FIELDS = ("Latitude_degN", "Longitude_degE", "Year", "Month", "Depth_m", "Salinity", "d18O")
+
+
 def _overlap_screen_frame(df):
     """Create a numeric working frame without altering the source DataFrame."""
-    required = ["Latitude_degN", "Longitude_degE", "Year", "Month", "Depth_m", "Salinity", "d18O"]
+    required = OVERLAP_REQUIRED_FIELDS
     missing = [column for column in required if column not in df.columns]
     if missing:
         raise KeyError("Overlap screening requires columns: " + ", ".join(missing))
@@ -1397,6 +1597,20 @@ def _overlap_screen_frame(df):
     work["Month"] = work["Month"].where(work["Month"].between(1, 12))
     work["Longitude_degE"] = normalize_longitude_deg(work["Longitude_degE"])
     return work
+
+
+def overlap_input_summary(df):
+    """Summarize the same input eligibility used by the overlap screen."""
+    if df is None or df.empty:
+        return {"total": 0, "eligible": 0, "excluded": 0,
+                "missing_by_field": {field: 0 for field in OVERLAP_REQUIRED_FIELDS}, "periods": set()}
+    work = _overlap_screen_frame(df)
+    missing = work[list(OVERLAP_REQUIRED_FIELDS)].isna()
+    eligible = ~missing.any(axis=1)
+    periods = set(map(tuple, work.loc[eligible, ["Year", "Month"]].to_numpy()))
+    return {"total": len(work), "eligible": int(eligible.sum()), "excluded": int((~eligible).sum()),
+            "missing_by_field": {field: int(missing[field].sum()) for field in OVERLAP_REQUIRED_FIELDS},
+            "periods": periods}
 
 
 def _longitude_difference_deg(left_lon, right_lon):
@@ -1488,9 +1702,8 @@ def screen_dataset_pair_for_overlaps(left_df, right_df, left_source, right_sourc
 
     left = _overlap_screen_frame(left_df)
     right = _overlap_screen_frame(right_df)
-    required_fields = ["Latitude_degN", "Longitude_degE", "Year", "Month", "Depth_m", "Salinity", "d18O"]
-    left = left.dropna(subset=required_fields)
-    right = right.dropna(subset=required_fields)
+    left = left.dropna(subset=list(OVERLAP_REQUIRED_FIELDS))
+    right = right.dropna(subset=list(OVERLAP_REQUIRED_FIELDS))
     if left.empty or right.empty:
         return pd.DataFrame(columns=OVERLAP_AUDIT_COLUMNS)
 
@@ -1826,13 +2039,19 @@ def clear_uploaded_data(state=None):
 # Cache isotope data for rapid access. / 同位体データを高速表示用にcacheする。
 # =============================================================================
 @st.cache_data
-def load_isotope_data(ref_data, sheet_num=0): 
+def _load_isotope_data_cached(
+    ref_data,
+    sheet_num=0,
+    local_user_data_cache_token=None,
+):
     """
     Load isotope datasets based on the selected reference source.
     Results are cached to ensure near-instantaneous retrieval on subsequent calls.
     Args:
         ref_data (str): Identifier for the data source (e.g., EnvGeo, EnvGeo + Global).
         sheet_num (int): Index of the Excel sheet to load. Defaults to 0.
+        local_user_data_cache_token: Path/stat fingerprint used only to
+            invalidate this cache when the configured local table changes.
     Returns:
         pd.DataFrame: Loaded dataset.
     """
@@ -1855,6 +2074,10 @@ def load_isotope_data(ref_data, sheet_num=0):
 
     # Optional always-loaded user table for local operation.
     # ローカル実行時に常時読み込む任意のユーザー表
+    # ``local_user_data_cache_token`` participates in Streamlit's cache key.
+    # The path is resolved again here so the loader keeps a single source of
+    # truth for its optional input.
+    _ = local_user_data_cache_token
     file_user_excel = resolve_local_user_data_path()
     
     # -------------------------------------------------------------------
@@ -1866,7 +2089,7 @@ def load_isotope_data(ref_data, sheet_num=0):
     # UI Dataset labels remain separate. / 任意の重複候補表示用に元データセットと
     # 元行を保持し、画面用のDataset分類とは分ける。
     df1 = pd.read_excel(file_01)
-    df1['Dataset'] = 'Around Japan'
+    df1['Dataset'] = 'EnvGeo Dataset'
     df1[OVERLAP_SOURCE_COLUMN] = 'EnvGeo Dataset [ECS–Japan Sea]'
     df1[OVERLAP_SOURCE_ROW_COLUMN] = df1.index
     
@@ -1967,6 +2190,34 @@ def load_isotope_data(ref_data, sheet_num=0):
         # Display a detailed error message for troubleshooting / 詳細エラーを表示する
         st.error(f"Error loading file: {e}")
         return pd.DataFrame()
+
+
+def _local_user_data_cache_token():
+    """Return a stable fingerprint for the optional local user table."""
+    path = resolve_local_user_data_path()
+    if path is None:
+        return None
+    try:
+        stat = path.stat()
+    except OSError:
+        # Keep the unresolved path in the key. The cached loader will report
+        # the normal, user-facing read warning for an inaccessible file.
+        return (str(path), None, None)
+    return (str(path), stat.st_mtime_ns, stat.st_size)
+
+
+def load_isotope_data(ref_data, sheet_num=0):
+    """Load isotope data and refresh the cache when local user data changes."""
+    return _load_isotope_data_cached(
+        ref_data,
+        sheet_num,
+        _local_user_data_cache_token(),
+    )
+
+
+# Preserve the existing public cache-clear interface used by tests and local
+# workflows while the cached implementation remains private.
+load_isotope_data.clear = _load_isotope_data_cached.clear
 
 
 
@@ -2073,6 +2324,100 @@ def apply_common_layout(fig, ref_data, z_min, z_max, x_range=None, y_range=None)
 # Colourscale selection / カラースケール選択
 # =============================================================================
 
+ISOTOPE_LABEL_STYLES = ("(‰)", "/ ‰", "×1000")
+
+
+def isotope_figure_label(parameter, style="(‰)", reference=None, *, plotly=False):
+    """Format known isotope labels without changing data / 同位体の図ラベルだけを変更する。"""
+    symbols = {"d18O": "δ¹⁸O", "dD": "δD", "d-excess": "d-excess"}
+    if parameter not in symbols:
+        return str(parameter)
+    label = symbols[parameter]
+    if reference:
+        label += f"<sub>{reference}</sub>" if plotly else rf"$_{{\mathrm{{{reference}}}}}$"
+    if style == "/ ‰":
+        return f"{label} / ‰"
+    if style == "×1000":
+        return f"10³ × {label}"
+    return f"{label} (‰)"
+
+
+def apply_plotly_isotope_labels(figure, style="(‰)"):
+    """Format known Plotly axes and colorbars / 既知の軸とカラーバーの表記を統一する。"""
+    aliases = {
+        "d18O": "d18O", "δ18O": "d18O", "δ¹⁸O": "d18O", "δ18O (‰)": "d18O",
+        "dD": "dD", "δD": "dD", "δD (‰)": "dD",
+        "d-excess": "d-excess", "d-excess (‰)": "d-excess",
+    }
+    def change(title):
+        if title is not None and title.text in aliases:
+            title.text = isotope_figure_label(aliases[title.text], style, plotly=True)
+    for name in ("xaxis", "yaxis", "zaxis"):
+        axis = getattr(figure.layout, name, None)
+        if axis is not None:
+            change(axis.title)
+        scene_axis = getattr(figure.layout.scene, name, None)
+        if scene_axis is not None:
+            change(scene_axis.title)
+    change(figure.layout.coloraxis.colorbar.title)
+    for trace in figure.data:
+        marker = getattr(trace, "marker", None)
+        if marker is not None and hasattr(marker, "colorbar"):
+            change(marker.colorbar.title)
+        colorbar = getattr(trace, "colorbar", None)
+        if colorbar is not None:
+            change(colorbar.title)
+    return figure
+
+
+def apply_japanese_font_fallback(figure):
+    """Add a Japanese fallback to figure text without changing global settings.
+
+    図の日本語を補完し、アプリ全体のフォント設定は変更しない。
+    """
+    import importlib.util
+    from pathlib import Path
+    import re
+    from matplotlib import font_manager
+    from matplotlib.text import Text
+
+    japanese_text = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]")
+    texts = [text for text in figure.findobj(match=Text) if japanese_text.search(text.get_text())]
+    if not texts:
+        return True
+
+    # The dependency bundles IPAex Gothic for Cloud and installed applications.
+    # Cloudやインストール版では依存パッケージ同梱のIPAexを使用する。
+    spec = importlib.util.find_spec("japanize_matplotlib")
+    font_name = None
+    if spec and spec.origin:
+        font_path = Path(spec.origin).parent / "fonts" / "ipaexg.ttf"
+        if font_path.is_file():
+            if not any(font.fname == str(font_path) for font in font_manager.fontManager.ttflist):
+                font_manager.fontManager.addfont(str(font_path))
+            font_name = font_manager.FontProperties(fname=str(font_path)).get_name()
+    if not font_name:
+        # Existing local environments can use their installed Japanese font.
+        # 既存のローカル環境ではインストール済み日本語フォントを使用する。
+        available = {font.name for font in font_manager.fontManager.ttflist}
+        font_name = next((name for name in (
+            "Hiragino Sans", "Yu Gothic", "YuGothic", "Noto Sans CJK JP", "IPAexGothic"
+        ) if name in available), None)
+    if not font_name:
+        return False
+    for text in texts:
+        # MathText uses a single primary font for non-math text, unlike the
+        # normal renderer's glyph fallback; mixed Japanese/math needs it first.
+        # 数式を含む文字列の通常部分は先頭フォントのみで描画されるため、
+        # 日本語フォントを先頭に置いて欠字を防ぐ。
+        families = text.get_fontfamily()
+        if text.get_parse_math() and text.get_text().count("$") >= 2:
+            families = [font_name, *families]
+        else:
+            families = [*families, font_name]
+        text.set_fontfamily(list(dict.fromkeys(families)))
+    return True
+
 
 
 def get_custom_colorscale(selected_item):
@@ -2135,6 +2480,7 @@ def get_plotly_colormap_options(selected_item=None):
     """
     return {
         "EnvGeo variable default": get_custom_colorscale(selected_item),
+        "EnvGeo shallow depth": get_custom_colorscale("Depth_m"),
         "cmocean thermal": "thermal",
         "cmocean haline": "haline",
         "cmocean deep": "deep",
@@ -2171,7 +2517,7 @@ def suggested_cmocean_colormap_label(selected_item):
     return CMOCEAN_COLORMAP_VARIABLE_SUGGESTIONS.get(selected_item)
 
 
-def get_plotly_colormap(selected_item=None, colormap_label=None):
+def get_plotly_colormap(selected_item=None, colormap_label=None, reverse=False):
     """
     Resolve a selected colormap label to a Plotly colorscale.
 
@@ -2180,7 +2526,20 @@ def get_plotly_colormap(selected_item=None, colormap_label=None):
     options = get_plotly_colormap_options(selected_item)
     if colormap_label is None:
         colormap_label = recommended_plotly_colormap_label(selected_item)
-    return options.get(colormap_label, options["EnvGeo variable default"])
+    scale = options.get(colormap_label, options["EnvGeo variable default"])
+    return reverse_plotly_colorscale(scale) if reverse else scale
+
+
+def reverse_plotly_colorscale(scale):
+    """Reverse named or explicit Plotly scales without mutating the input."""
+    if isinstance(scale, str):
+        from plotly.colors import get_colorscale
+        scale = get_colorscale(scale)
+    if not scale:
+        return scale
+    if isinstance(scale[0], str):
+        return list(reversed(scale))
+    return [[1.0 - float(position), color] for position, color in reversed(scale)]
 
 
 def get_matplotlib_colormap(selected_item=None, colormap_label=None):
@@ -2202,6 +2561,12 @@ def get_matplotlib_colormap(selected_item=None, colormap_label=None):
     )
     if colormap_label == "EnvGeo variable default":
         return envgeo_default
+    # Use the same shallow-enhanced palette for any chosen variable.
+    # 選択した項目にかかわらず浅層強調カラーマップを使う。
+    if colormap_label == "EnvGeo shallow depth":
+        return mcolors.LinearSegmentedColormap.from_list(
+            "envgeo_shallow_depth", get_custom_colorscale("Depth_m")
+        )
 
     cmocean_names = {
         "cmocean thermal": "thermal",
@@ -2445,11 +2810,37 @@ def figure_to_self_contained_html(fig) -> bytes:
     bytes
         UTF-8-encoded HTML with Plotly.js inlined (~4–5 MB).
     """
-    html_str = fig.to_html(
+    # Export a copy so viewport sizing never changes the figure shown in Streamlit.
+    import plotly.graph_objects as go
+    export_fig = go.Figure(fig)
+    # Plotly's default figure dimensions apply when an axis is not specified.
+    original_width = float(export_fig.layout.width or 700)
+    original_height = float(export_fig.layout.height or 450)
+    aspect_ratio = original_width / original_height
+    has_3d_scene = any(getattr(trace, "type", "") in {
+        "scatter3d", "surface", "mesh3d", "cone", "streamtube", "volume", "isosurface"
+    } for trace in export_fig.data)
+    export_fig.update_layout(width=None, height=None, autosize=True)
+    html_str = export_fig.to_html(
         include_plotlyjs=True,
         full_html=True,
         config=_PLOTLY_HTML_CONFIG,
+        default_width="100%",
+        default_height="100%",
     )
+    container_css = (
+        "body > div { width: 100%; height: 100%; flex: none; } "
+        if has_3d_scene else
+        f"body > div {{ width: min(100vw, {aspect_ratio * 100:.12g}vh); "
+        f"aspect-ratio: {original_width:.12g} / {original_height:.12g}; flex: none; }} "
+    )
+    viewport_css = (
+        "<style>html, body { width: 100%; height: 100%; margin: 0; } "
+        "body { display: flex; align-items: center; justify-content: center; } "
+        + container_css +
+        ".plotly-graph-div { width: 100%; height: 100%; }</style>"
+    )
+    html_str = html_str.replace("</head>", viewport_css + "</head>", 1)
     return html_str.encode("utf-8")
 
 
@@ -2500,6 +2891,21 @@ def add_graticule_overlay(fig, lat_step: int = 30, lon_step: int = 30) -> None:
             name="_graticule_overlay",
         )
     )
+
+
+def standardize_map_colorbars(fig):
+    """Keep map colorbars readable over any basemap without shrinking the map."""
+    style = dict(x=0.98, xanchor="right", y=0.5, yanchor="middle",
+                 len=0.7, thickness=15, bgcolor="rgba(255,255,255,0.75)",
+                 bordercolor="rgba(150,150,150,0.5)", borderwidth=1)
+    for key in fig.layout:
+        if key.startswith("coloraxis") and getattr(fig.layout, key, None) is not None:
+            getattr(fig.layout, key).colorbar.update(style)
+    for trace in fig.data:
+        marker = getattr(trace, "marker", None)
+        if marker is not None and getattr(marker, "showscale", False):
+            marker.colorbar.update(style)
+    return fig
 
 
 def apply_map_style(fig, map_mode):
@@ -2675,7 +3081,9 @@ def summarize_filtered_data(df):
         if col not in df.columns:
             continue
 
-        values = pd.to_numeric(df[col], errors="coerce").dropna()
+        # Preserve source rows while excluding non-finite numbers from statistics.
+        # 元の行は保持し、統計には有限な数値だけを使用する。
+        values = pd.to_numeric(df[col], errors="coerce").replace([np.inf, -np.inf], np.nan).dropna()
         summary[col] = {
             "count": int(values.count()),
             "mean": np.nan if values.empty else float(values.mean()),
@@ -2807,6 +3215,77 @@ def render_filtered_report_download(
 # =============================================================================
 # Data-table display / データ表の表示
 # =============================================================================
+
+def render_csv_download_guidance():
+    st.caption(
+        'For reuse or upload to another page, use the download buttons. '
+        'The table toolbar may add a row-number column.'
+    )
+
+
+def display_separate_filtered_tables(reference_df, uploaded_df, required_columns, plot_name,
+                                     uploaded_extra_required=(), reference_condition=None,
+                                     uploaded_condition=None, condition_reason='Not displayed by plot settings',
+                                     uploaded_required_columns=None, require_finite=False,
+                                     uploaded_condition_reason=None, plot_description=None):
+    """Display filtered rows separately, marking invalid plot inputs.
+
+    必要に応じて無限大も無効な入力として記録する。
+    """
+    render_csv_download_guidance()
+    for label, frame, suffix, extra in (
+        ('Filtered reference dataset (CSV)', reference_df, 'reference', ()),
+        ('Filtered uploaded dataset (CSV)', uploaded_df, 'uploaded', uploaded_extra_required),
+    ):
+        if suffix == 'uploaded' and frame.empty:
+            continue
+        table = frame.copy()
+        reasons = pd.Series('', index=table.index, dtype=object)
+        base_columns = uploaded_required_columns if suffix == 'uploaded' and uploaded_required_columns is not None else required_columns
+        for col in dict.fromkeys([*base_columns, *extra]):
+            values = table[col] if col in table else pd.Series(float('nan'), index=table.index)
+            numeric = pd.to_numeric(values, errors='coerce')
+            # Pages with finite-only plots can opt in without changing other pages.
+            # 非有限値を除くページだけが指定し、他ページの判定は維持する。
+            if require_finite:
+                numeric = numeric.replace([np.inf, -np.inf], np.nan)
+            missing = numeric.isna()
+            reasons.loc[missing] = reasons.loc[missing].apply(
+                lambda text: (text + '; ' if text else '') + f'Missing or invalid {col}'
+            )
+        condition = uploaded_condition if suffix == 'uploaded' else reference_condition
+        if condition is not None:
+            excluded = ~condition(table).fillna(False)
+            # Permit row-specific upload reasons without changing existing callers.
+            # 他のページは従来どおり、必要なページだけ行別の除外理由を使う。
+            reason_source = (uploaded_condition_reason if suffix == 'uploaded' and uploaded_condition_reason is not None else condition_reason)
+            if callable(reason_source):
+                details = reason_source(table).reindex(table.index).fillna('Not displayed by plot settings')
+                reasons.loc[excluded] = [
+                    (text + '; ' if text else '') + str(detail)
+                    for text, detail in zip(reasons.loc[excluded], details.loc[excluded])
+                ]
+            else:
+                reasons.loc[excluded] = reasons.loc[excluded].apply(
+                    lambda text: (text + '; ' if text else '') + reason_source
+                )
+        table['Plotted'] = reasons.eq('')
+        table['Plot exclusion reason'] = reasons
+        # Keep page-local grouping identifiers out of user-facing exports.
+        # ページ内だけで使うグループ識別子は表・CSVに含めない。
+        if plot_name == 'depth_profile':
+            table = table.drop(columns=['_envgeo_depth_profile_group', '_envgeo_depth_profile_method', '_envgeo_depth_profile_row'], errors='ignore')
+        with st.expander(label, expanded=False):
+            plot_label = plot_description or {'ts_diagram': 'the T–S diagram',
+                          'custom_parameter_plot': 'the custom parameter plot',
+                          'depth_profile': 'the depth profile',
+                          'isotope_hydrographic_map': 'the static map'}.get(plot_name, plot_name)
+            st.caption(f'Plotted refers to {plot_label}; all filtered rows are included.')
+            st.dataframe(table.astype(str).replace(['<NA>', 'nan', 'NaT', 'None'], ''),
+                         **stretch_width_kwargs(st.dataframe))
+            st.download_button(f'Download filtered {suffix} data (CSV)', table.to_csv(index=False).encode('utf-8-sig'),
+                               file_name=f'{plot_name}_{suffix}.csv', mime='text/csv',
+                               key=f'{plot_name}_filtered_{suffix}_csv')
 
 
 def display_isotope_table(df, title="Filtered dataset (CSV)"):
@@ -2981,6 +3460,37 @@ def filter_uploaded_data_for_sidebar(
 # -------------------------------------------------------------------
 # Shared sidebar filter / 共通サイドバー絞り込み
 # -------------------------------------------------------------------
+def format_year_filter_range(year_min, year_max):
+    """Describe the selected range, or unavailable years, for titles and reports."""
+    if st.session_state.get("_envgeo_year_filter_unavailable", False):
+        return "Unknown"
+    return f"{year_min}-{year_max}"
+
+
+def invalid_month_exclusion_table(rows):
+    """Prepare a user-facing copy of rows rejected at the month-filter stage."""
+    table = rows.copy()
+    dataset = table.get("Dataset", pd.Series("", index=table.index)).fillna("").astype(str)
+    source = table.get(OVERLAP_SOURCE_COLUMN, pd.Series("", index=table.index)).fillna("").astype(str)
+    source = source.where(source.str.strip().ne(""), dataset)
+    if "_EnvGeoDataOrigin" in table.columns:
+        origin = table["_EnvGeoDataOrigin"].fillna("").astype(str)
+        source = source.where(~origin.eq("User-uploaded data"), UPLOADED_DATA_LABEL)
+    source = source.where(~dataset.eq(UPLOADED_DATA_LABEL), UPLOADED_DATA_LABEL)
+    source = source.where(source.str.strip().ne(""), "Unknown")
+    label = "Data source"
+    while label in table.columns:
+        label += " (filter)"
+    table.insert(0, label, source)
+    internal = [c for c in table.columns if c in {
+        OVERLAP_SOURCE_COLUMN, OVERLAP_SOURCE_ROW_COLUMN, "_EnvGeoDataOrigin"
+    } or str(c).startswith("_envgeo_depth_profile_")]
+    table = table.drop(columns=internal, errors="ignore")
+    first = [c for c in (label, "Month", QUALITY_FLAG_COLUMN, QUALITY_ORIGINAL_VALUE_COLUMN)
+             if c in table.columns]
+    return table.loc[:, first + [c for c in table.columns if c not in first]]
+
+
 def sidebar_filter_and_display(
     df1,
     ref_data,
@@ -2989,6 +3499,12 @@ def sidebar_filter_and_display(
     uploaded_df=None,
     uploaded_filter_key=None,
     uploaded_dataset_label=None,
+    show_result_count=True,
+    details_expander_label="📊 Details and statistics of filtered data",
+    area_preset_key=None,
+    allow_upload_geographic_bypass=False,
+    restored_filters=None,
+    restore_prefix=None,
 ):
     """Render shared sidebar filters and return filtered data plus UI settings.
 
@@ -3003,15 +3519,55 @@ def sidebar_filter_and_display(
         uploaded_df: Optional separately managed uploaded rows for an overlay.
         uploaded_filter_key: Page-specific key for the uploaded overlay state.
         uploaded_dataset_label: Optional Dataset chooser label for uploaded rows.
+        show_result_count: Whether to render the default filtered-row count.
+            件数表示を呼び出し側が行う場合はFalseにする。
 
     Returns:
         tuple: (filtered_df, map_settings, colorscale_configs)
     """
 
-    # Filter ranges follow the available data; latitude/longitude retain raw precision.
-    # 範囲は利用可能なデータから決め、緯度経度は元の精度で扱う。
+    # Isolate restored widget state to this page and restoration generation.
+    # 復元した入力状態を対象ページと復元回ごとに分離する。
+    saved = restored_filters or {}
+    def restore_key(name):
+        return f"{restore_prefix}::{name}" if restore_prefix else None
+    def restored_options(name, options, default):
+        value = saved.get(name, default)
+        if not isinstance(value, list):
+            st.warning(f"Saved {name} is invalid; using the current default.")
+            return default
+        missing = [v for v in value if v not in options]
+        if missing:
+            st.warning(f"Some saved {name} values are unavailable: {missing}")
+        return [v for v in value if v in options]
+    def restored_range(name, default, minimum, maximum):
+        value = saved.get(name, default)
+        if not isinstance(value, (list, tuple)) or len(value) != 2 or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in value):
+            st.warning(f"Saved {name} is invalid; using the current default.")
+            return default
+        low, high = value
+        if low > high or low < minimum or high > maximum:
+            st.warning(f"Saved {name} is outside the available range; using the current default.")
+            return default
+        return (type(minimum)(low), type(maximum)(high))
+
+    # Unify the dateline representation on a copy without changing source files.
+    # 日付変更線の表記をコピー上で統一し、元ファイルは変更しない。
+    df1 = df1.copy()
+    # Non-finite values do not define filter bounds; retain their original
+    # values as missing-like rows so each plot can report its own exclusions.
+    def finite_numeric(column):
+        return pd.to_numeric(df1[column], errors="coerce").replace([np.inf, -np.inf], np.nan)
+
+    if "Longitude_degE" in df1.columns:
+        lon = pd.to_numeric(df1["Longitude_degE"], errors="coerce")
+        valid = lon.between(-360, 360)
+        df1.loc[valid, "Longitude_degE"] = normalize_longitude_deg(lon[valid])
 
 
+    # A sibling of the form allows a functional download button even when
+    # the month filter removes every row and stops the rest of the page.
+    month_exclusion_box = st.sidebar.empty()
     with st.sidebar.form("parameter", clear_on_submit=False):
         
         
@@ -3038,7 +3594,8 @@ def sidebar_filter_and_display(
                     OVERLAP_DISPLAY_ONE_TO_ONE,
                     OVERLAP_DISPLAY_STRONG,
                 ),
-                index=0,
+                index=((OVERLAP_DISPLAY_ALL, OVERLAP_DISPLAY_ONE_TO_ONE, OVERLAP_DISPLAY_STRONG).index(saved.get("overlap_display_mode")) if saved.get("overlap_display_mode") in (OVERLAP_DISPLAY_ALL, OVERLAP_DISPLAY_ONE_TO_ONE, OVERLAP_DISPLAY_STRONG) else 0),
+                key=restore_key("overlap_display_mode"),
                 help=(
                     "This is a reversible display filter for bundled datasets only. "
                     "It never edits, deletes, or changes source measurements."
@@ -3086,7 +3643,7 @@ def sidebar_filter_and_display(
                 and uploaded_dataset_label not in Transect_list
             ):
                 Transect_list.append(uploaded_dataset_label)
-            selected_dataset = st.multiselect('Choose datasets', Transect_list,default=Transect_list)
+            selected_dataset = st.multiselect('Choose datasets', Transect_list, default=restored_options('selected_dataset', Transect_list, Transect_list), key=restore_key('selected_dataset'))
             user_excel_count = int(
                 df1["Dataset"].eq(USER_EXCEL_DATA_LABEL).sum()
             )
@@ -3125,7 +3682,8 @@ def sidebar_filter_and_display(
             selected_references = st.multiselect(
                 "Reference",
                 reference_list,
-                default=reference_list,
+                default=restored_options('selected_references', reference_list, reference_list),
+                key=restore_key('selected_references'),
                 help=(
                     "Filter bundled seawater records by their original source "
                     "reference label. Full citations remain available in the "
@@ -3148,7 +3706,7 @@ def sidebar_filter_and_display(
 
         with st.expander("Area / Transect", expanded=False):
             Transect_list = df1["Transect"].dropna().unique().tolist()
-            selected_cruise = st.multiselect('Cruise / Area / Transect', Transect_list,default=Transect_list)
+            selected_cruise = st.multiselect('Cruise / Area / Transect', Transect_list, default=restored_options('selected_cruise', Transect_list, Transect_list), key=restore_key('selected_cruise'))
         df1 = df1[(df1['Transect'].isin(selected_cruise))
                    | df1['Transect'].isna()]
     
@@ -3172,7 +3730,8 @@ def sidebar_filter_and_display(
         # -------------------------------------------------------------------
         # Year filtering / 年の絞り込み
         # -------------------------------------------------------------------
-        year_values = pd.to_numeric(df1['Year'], errors='coerce').dropna()
+        year_values = finite_numeric('Year').dropna()
+        st.session_state["_envgeo_year_filter_unavailable"] = bool(year_values.empty)
         if year_values.empty:
             min_df_year, max_df_year = 0, 0
         else:
@@ -3188,18 +3747,23 @@ def sidebar_filter_and_display(
             slider_min = min_df_year
             slider_max = max_df_year
         
-        sld_year_min, sld_year_max = st.slider(
-            label='Year',
-            min_value=slider_min,
-            max_value=slider_max,
-            value=(min_df_year, max_df_year) # 初期値は実際のデータ範囲にする
-        )
+        if year_values.empty:
+            # Keep the existing internal fallback without presenting it as a year.
+            sld_year_min, sld_year_max = 0, 0
+            st.caption("Year: No year data available; year filtering is unavailable.")
+        else:
+            sld_year_min, sld_year_max = st.slider(
+                label='Year',
+                min_value=slider_min,
+                max_value=slider_max,
+                value=restored_range('year_range', (min_df_year, max_df_year), slider_min, slider_max), key=restore_key('year_range')
+            )
         
 
         # Apply year range and retain missing values / 年の範囲を適用し、欠損値を保持する
         df1 = df1[
             ((df1['Year'] >= sld_year_min) & (df1['Year'] <= sld_year_max))
-            | df1['Year'].isna()
+            | finite_numeric('Year').isna()
         ]
     
         if df1.empty:
@@ -3216,20 +3780,42 @@ def sidebar_filter_and_display(
             label="Month",
             options=month_list,
             selection_mode="multi",
-            default=month_list  # 初期状態で全選択にする
+            default=restored_options('selected_months', month_list, month_list), key=restore_key('selected_months')
         )
                 
         
   
             
+        # Invalid recorded month values cannot match any selectable month.
+        month_values = finite_numeric('Month')
+        invalid_months = month_values.notna() & (~month_values.between(1, 12) | (month_values % 1 != 0))
+        if invalid_months.any():
+            rejected = invalid_month_exclusion_table(df1.loc[invalid_months])
+            with month_exclusion_box.container():
+                st.warning(
+                    f"Excluded by month filter: {len(rejected):,} rows with invalid month values. "
+                    "Open the details below to inspect them."
+                )
+                with st.expander("Rows excluded for invalid month", expanded=False):
+                    st.caption(
+                        "Rows are shown after dataset, reference, transect and year filters, "
+                        "before the month and later filters. Quality details may be empty for reference data."
+                    )
+                    st.dataframe(arrow_display_dataframe(rejected), **stretch_width_kwargs(st.dataframe))
+                    st.download_button(
+                        "Download excluded rows (CSV)",
+                        rejected.to_csv(index=False).encode("utf-8-sig"),
+                        file_name="invalid_month_excluded_rows.csv", mime="text/csv",
+                    )
+
         # Apply selected months and retain missing values / 選択月を適用し、欠損値を保持する
         if selected_months:
             # Keep inserted gap rows and observations with an unknown month.
             # 挿入したgap rowと、月が不明な観測値を保持する。
-            df1 = df1[df1['Month'].isin(selected_months) | df1['Month'].isna()]
+            df1 = df1[df1['Month'].isin(selected_months) | finite_numeric('Month').isna()]
         else:
             # 月が一つも選ばれていない場合でも、空白行や月不明データだけは残す
-            df1 = df1[df1['Month'].isna()]
+            df1 = df1[finite_numeric('Month').isna()]
             
         if df1.empty:
             st.warning("⚠️ no data found.")
@@ -3243,8 +3829,10 @@ def sidebar_filter_and_display(
         
         # Determine integer slider bounds from numeric coordinates.
         # 数値化した座標から、操作しやすい整数のスライダー範囲を求める。
-        lon_values = pd.to_numeric(df1['Longitude_degE'], errors='coerce').dropna()
-        lat_values = pd.to_numeric(df1['Latitude_degN'], errors='coerce').dropna()
+        lon_values = finite_numeric('Longitude_degE').dropna()
+        lat_values = finite_numeric('Latitude_degN').dropna()
+        lon_values = lon_values[lon_values.between(-180, 180)]
+        lat_values = lat_values[lat_values.between(-90, 90)]
         if lon_values.empty:
             min_df_lon, max_df_lon = -180, 180
         else:
@@ -3258,15 +3846,42 @@ def sidebar_filter_and_display(
 
         # Prevent st.slider crash when all values share the same coordinate
         if min_df_lon == max_df_lon:
-            max_df_lon += 1
+            if max_df_lon < 180:
+                max_df_lon += 1
+            else:
+                min_df_lon -= 1
         if min_df_lat == max_df_lat:
-            max_df_lat += 1
+            if max_df_lat < 90:
+                max_df_lat += 1
+            else:
+                min_df_lat -= 1
+
+        # A finite out-of-range coordinate cannot be located geographically.
+        # Retain the full row for plots/CSV without treating it as in-region.
+        def invalid_coordinate_row(frame):
+            lon = pd.to_numeric(frame['Longitude_degE'], errors='coerce')
+            lat = pd.to_numeric(frame['Latitude_degN'], errors='coerce')
+            return ((lon.notna() & ~lon.between(-180, 180)) |
+                    (lat.notna() & ~lat.between(-90, 90))).fillna(False)
 
         area_filter_preset = st.selectbox(
             "Area filter preset",
             [AREA_FILTER_MANUAL] + list(MAP_REGION_PRESETS),
+            key=restore_key("area_filter_preset") or area_preset_key,
+            index=([AREA_FILTER_MANUAL] + list(MAP_REGION_PRESETS)).index(saved.get("area_filter_preset")) if saved.get("area_filter_preset") in [AREA_FILTER_MANUAL] + list(MAP_REGION_PRESETS) else 0,
             help=AREA_FILTER_HELP_TEXT,
         )
+        apply_upload_geography = True
+        if allow_upload_geographic_bypass and uploaded_dataset_label is not None:
+            apply_upload_geography = st.checkbox(
+                "Apply geographic filters to uploaded data",
+                value=bool(saved.get('apply_upload_geography', True)),
+                key=restore_key('apply_upload_geography') or f"{uploaded_filter_key}::apply_upload_geography",
+                help=("When off, uploaded data remain subject to the other filters, "
+                      "but not the region preset or longitude and latitude ranges."),
+            )
+            if not apply_upload_geography and uploaded_dataset_label in selected_dataset:
+                st.caption("Geographic filters do not apply to uploaded data; other filters still apply. Displayed uploads may contribute to statistics and regression.")
         (
             default_lon_min,
             default_lon_max,
@@ -3289,9 +3904,10 @@ def sidebar_filter_and_display(
             label='Longitude',  # ラベルを少し自然に
             min_value=min_df_lon,
             max_value=max_df_lon,
-            value=(default_lon_min, default_lon_max),
+            value=restored_range('longitude_range', (default_lon_min, default_lon_max), min_df_lon, max_df_lon),
             step=1,
-            key=f"filter_longitude::{area_filter_preset}",
+            key=restore_key(f'longitude::{area_filter_preset}') or f"filter_longitude::{area_filter_preset}",
+            disabled=region_preset_crosses_dateline(area_filter_preset),
             # formatは指定しないことでエラーを回避
         )
 
@@ -3311,14 +3927,21 @@ def sidebar_filter_and_display(
                 "longitude is matched by the preset's own east/west arms "
                 "rather than the slider above."
             )
-            df1 = df1[
-                region_preset_longitude_mask(df1['Longitude_degE'], area_filter_preset)
-                | df1['Longitude_degE'].isna()
-            ]
         else:
             df1 = df1[
                 ((df1['Longitude_degE'] >= sld_lon_min) & (df1['Longitude_degE'] <= sld_lon_max))
-                | df1['Longitude_degE'].isna()
+                | finite_numeric('Longitude_degE').isna()
+                | invalid_coordinate_row(df1)
+                | (df1['Dataset'].eq(uploaded_dataset_label) if not apply_upload_geography else False)
+            ]
+        if area_filter_preset != AREA_FILTER_MANUAL:
+            # Apply the preset even if its bounds do not overlap the data range.
+            # データ範囲と重ならない場合も、プリセットの経度範囲を適用する。
+            df1 = df1[
+                region_preset_longitude_mask(df1['Longitude_degE'], area_filter_preset)
+                | finite_numeric('Longitude_degE').isna()
+                | invalid_coordinate_row(df1)
+                | (df1['Dataset'].eq(uploaded_dataset_label) if not apply_upload_geography else False)
             ]
     
 
@@ -3336,17 +3959,21 @@ def sidebar_filter_and_display(
             label='Latitude',
             min_value=min_df_lat,
             max_value=max_df_lat,
-            value=(default_lat_min, default_lat_max),
-            step=1,  # 整数刻みに設定
-            key=f"filter_latitude::{area_filter_preset}",
+            value=restored_range('latitude_range', (default_lat_min, default_lat_max), min_df_lat, max_df_lat),
+            step=1,
+            key=restore_key(f'latitude::{area_filter_preset}') or f"filter_latitude::{area_filter_preset}",
         )
         
 
         # Apply latitude range and retain missing values / 緯度範囲を適用し、欠損値を保持する
-        df1 = df1[
-            ((df1['Latitude_degN'] >= sld_lat_min) & (df1['Latitude_degN'] <= sld_lat_max))
-            | df1['Latitude_degN'].isna()
-        ]
+        latitude_mask = ((df1['Latitude_degN'] >= sld_lat_min) & (df1['Latitude_degN'] <= sld_lat_max))
+        if area_filter_preset != AREA_FILTER_MANUAL:
+            # The slider may show the data extent when there is no overlap.
+            # 重複範囲がない場合もプリセットの緯度条件を適用する。
+            _, _, preset_lat_min, preset_lat_max = MAP_REGION_PRESETS[area_filter_preset]["bounds"]
+            latitude_mask &= df1['Latitude_degN'].between(preset_lat_min, preset_lat_max)
+        df1 = df1[latitude_mask | finite_numeric('Latitude_degN').isna() | invalid_coordinate_row(df1)
+                  | (df1['Dataset'].eq(uploaded_dataset_label) if not apply_upload_geography else False)]
 
         if df1.empty:
             st.warning("⚠️ no data found.")
@@ -3359,7 +3986,7 @@ def sidebar_filter_and_display(
 
         # Use floor/ceiling bounds and integer steps for broad depth ranges.
         # 広い水深範囲を扱いやすくするため、切り下げ・切り上げした整数刻みを使う。
-        depth_values = pd.to_numeric(df1['Depth_m'], errors='coerce').dropna()
+        depth_values = finite_numeric('Depth_m').dropna()
         if depth_values.empty:
             min_depth, max_depth = 0, 0
         else:
@@ -3383,13 +4010,14 @@ def sidebar_filter_and_display(
             label='Water Depth (m)',
             min_value=min_depth,
             max_value=slider_max,
-            value=default_value,
+            value=restored_range("depth_range", default_value, min_depth, slider_max),
+            key=restore_key("depth_range"),
             step=10,
         )
                 
         df1 = df1[
             ((df1['Depth_m'] >= sld_depth_min) & (df1['Depth_m'] <= sld_depth_max))
-            | df1['Depth_m'].isna()
+            | finite_numeric('Depth_m').isna()
         ]
         
         
@@ -3407,7 +4035,7 @@ def sidebar_filter_and_display(
         # -------------------------------------------------------------------
         # Use integer bounds for a simpler salinity slider / 塩分スライダーを簡潔に保つため整数範囲を使う
         
-        salinity_values = pd.to_numeric(df1['Salinity'], errors='coerce').dropna()
+        salinity_values = finite_numeric('Salinity').dropna()
         if salinity_values.empty:
             min_df_sal, max_df_sal = 0, 0
         else:
@@ -3432,12 +4060,13 @@ def sidebar_filter_and_display(
             label='Salinity',
             min_value=min_df_sal,
             max_value=slider_max_sal,
-            value=default_sal,
+            value=restored_range("salinity_range", default_sal, min_df_sal, slider_max_sal),
+            key=restore_key("salinity_range"),
         )
         
         df1 = df1[
             ((df1['Salinity'] >= sld_sal_min) & (df1['Salinity'] <= sld_sal_max))
-            | df1['Salinity'].isna() # ← 【修正】Salinityが空欄なら残す
+            | finite_numeric('Salinity').isna()
         ]
 
 
@@ -3456,7 +4085,7 @@ def sidebar_filter_and_display(
         
         # 2. Determine slider bounds from non-missing values.
         #    NaNを除いた値からスライダー範囲を求める。
-        d18o_data = df1['d18O'].dropna()
+        d18o_data = finite_numeric('d18O').dropna()
         if not d18o_data.empty:
             min_df_d18O = float(math.floor(d18o_data.min() * 10) / 10.0)
             max_df_d18O = float(math.ceil(d18o_data.max() * 10) / 10.0)
@@ -3468,7 +4097,8 @@ def sidebar_filter_and_display(
             label='d18O (VSMOW)',
             min_value=float(min_df_d18O - 2.0),
             max_value=float(max_df_d18O + 2.0),
-            value=(float(min_df_d18O), float(max_df_d18O)),
+            value=restored_range("d18o_range", (float(min_df_d18O), float(max_df_d18O)), float(min_df_d18O - 2.0), float(max_df_d18O + 2.0)),
+            key=restore_key("d18o_range"),
             step=0.1,
             format="%.1f"
         )
@@ -3477,7 +4107,7 @@ def sidebar_filter_and_display(
         #    範囲内の値と欠損値を保持する。
         mask_d18O = (
             ((df1['d18O'] >= sld_d18O_min) & (df1['d18O'] <= sld_d18O_max))
-            | (df1['d18O'].isna())
+            | finite_numeric('d18O').isna()
         )
         df1 = df1[mask_d18O]
         
@@ -3494,7 +4124,7 @@ def sidebar_filter_and_display(
         df1['Temperature_degC'] = pd.to_numeric(df1['Temperature_degC'], errors='coerce')
 
         # 2. Select valid numeric values / 有効な数値だけを取り出す
-        temp_valid = df1['Temperature_degC'].dropna()
+        temp_valid = finite_numeric('Temperature_degC').dropna()
 
         # 3. Determine bounds, including a safe empty-data fallback.
         #    空データ時の安全な既定値を含めて範囲を決める。
@@ -3517,7 +4147,8 @@ def sidebar_filter_and_display(
             label='Temperature (C)',
             min_value=min_df_temp,
             max_value=max_df_temp,
-            value=(min_df_temp, max_df_temp),
+            value=restored_range("temperature_range", (min_df_temp, max_df_temp), min_df_temp, max_df_temp),
+            key=restore_key("temperature_range"),
             format="%.1f",
             step=0.1
         )
@@ -3526,7 +4157,7 @@ def sidebar_filter_and_display(
         #    範囲内の値と欠損値を保持する。
         df1 = df1[
             ((df1['Temperature_degC'] >= sld_temp_min) & (df1['Temperature_degC'] <= sld_temp_max))
-            | df1['Temperature_degC'].isna()
+            | finite_numeric('Temperature_degC').isna()
         ]
             
         
@@ -3580,6 +4211,10 @@ def sidebar_filter_and_display(
                     else False
                 ),
                 "selected_dataset": list(selected_dataset),
+                "selected_references": list(selected_references),
+                "overlap_display_mode": overlap_display_mode,
+                "area_filter_preset": area_filter_preset,
+                "apply_upload_geography": apply_upload_geography,
                 "selected_cruise": list(selected_cruise),
                 "selected_months": list(selected_months) if selected_months else [],
                 "year_range": (sld_year_min, sld_year_max),
@@ -3625,7 +4260,7 @@ def sidebar_filter_and_display(
     if df_empty:
         st.warning('no data found')
         st.stop()
-    else:
+    elif show_result_count:
         if uploaded_dataset_label is not None:
             st.write(
                 f"{data_found_num} data found "
@@ -3648,14 +4283,14 @@ def sidebar_filter_and_display(
     # Count rows by transect for the report / レポート用にTransect別の行数を数える
     d_select_add2 = df1[selected_row].value_counts().to_dict()
                         
-    with st.expander("📊 Details and statistics of filtered data", expanded=False):
+    with st.expander(details_expander_label, expanded=False):
         # 月を複数選択した場合は、表示・レポート・図タイトルで使いやすい文字列へ整形する
         # Format selected months for display, reporting, and figure titles.
         month_display = ", ".join(map(str, sorted(selected_months))) if selected_months else "None"
         selected_cruise_indicate =str(list(selected_cruise[:]))
 
         filter_conditions = {
-            "Year": f"{sld_year_min}-{sld_year_max}",
+            "Year": format_year_filter_range(sld_year_min, sld_year_max),
             "Month": f"[{month_display}]",
             "Longitude_degE": f"{sld_lon_min}-{sld_lon_max}",
             "Latitude_degN": f"{sld_lat_min}-{sld_lat_max}",
@@ -3720,3 +4355,95 @@ def sidebar_filter_and_display(
         selected_cruise, 
         submitted                        # フォームの送信状態
     )
+
+
+from functools import wraps
+from threading import RLock
+
+_matplotlib_page_lock = RLock()
+
+
+def synchronized_matplotlib_page(function):
+    """Serialize static-figure pages and restore their temporary Matplotlib settings."""
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        import matplotlib
+        with _matplotlib_page_lock, matplotlib.rc_context():
+            return function(*args, **kwargs)
+    return wrapped
+
+
+def new_matplotlib_figure(*args, **kwargs):
+    """Create an Agg figure outside pyplot's process-global figure registry."""
+    from matplotlib.figure import Figure
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    fig = Figure(*args, **kwargs)
+    FigureCanvasAgg(fig)
+    return fig
+
+
+def ensure_figure_renderer(fig):
+    """Use a raster canvas if the current canvas cannot provide a renderer."""
+    if not callable(getattr(fig.canvas, "get_renderer", None)):
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        FigureCanvasAgg(fig)
+    fig.canvas.draw()
+    return fig.canvas.get_renderer()
+
+
+def add_title_space_preserving_axes(fig, gap_inches=0.12, margin_inches=0.12):
+    """Add space above the axes for the figure title without resizing the axes."""
+    import re
+    title = fig._suptitle
+    if title is None or not title.get_visible():
+        return 0.0
+    title.set_in_layout(False)
+    renderer = ensure_figure_renderer(fig)
+    width, height = fig.get_size_inches()
+    original_text = title.get_text()
+    # Keep math expressions intact when wrapping long headings.
+    wrapped = []
+    for paragraph in original_text.split('\n'):
+        tokens = re.findall(r'\$[^$]*\$|[^\s$]+', paragraph)
+        current = ''
+        for token in tokens:
+            if not token.startswith('$'):
+                title.set_text(token)
+                if title.get_window_extent(renderer).width > (width - 2 * margin_inches) * fig.dpi:
+                    if current:
+                        wrapped.append(current)
+                        current = ''
+                    chunk = ''
+                    for char in token:
+                        title.set_text(chunk + char)
+                        if chunk and title.get_window_extent(renderer).width > (width - 2 * margin_inches) * fig.dpi:
+                            wrapped.append(chunk)
+                            chunk = char
+                        else:
+                            chunk += char
+                    current = chunk
+                    continue
+            candidate = (current + ' ' + token).strip()
+            title.set_text(candidate)
+            if current and title.get_window_extent(renderer).width > (width - 2 * margin_inches) * fig.dpi:
+                wrapped.append(current)
+                current = token
+            else:
+                current = candidate
+        wrapped.append(current)
+    title.set_text('\n'.join(wrapped))
+    renderer = ensure_figure_renderer(fig)
+    title_height = title.get_window_extent(renderer).height / fig.dpi
+    top = max((ax.get_tightbbox(renderer).y1 / fig.dpi for ax in fig.axes if ax.get_visible()), default=0.0)
+    top = max([top] + [ax.title.get_window_extent(renderer).y1 / fig.dpi for ax in fig.axes if ax.get_visible() and ax.title.get_text()])
+    extra = max(0.0, top + gap_inches + title_height + margin_inches - height)
+    if extra:
+        positions = [(ax, ax.get_position().frozen()) for ax in fig.axes]
+        fig.set_size_inches(width, height + extra, forward=True)
+        for ax, box in positions:
+            ax.set_position([box.x0, box.y0 * height / (height + extra), box.width, box.height * height / (height + extra)])
+    title.set_verticalalignment('top')
+    title.set_position((0.5, 1 - margin_inches / (height + extra)))
+    # Include the title when Streamlit or savefig crops to the visible bounds.
+    title.set_in_layout(True)
+    return extra

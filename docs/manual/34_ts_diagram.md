@@ -25,7 +25,7 @@ contours and a sampling-location map when coordinates are available.
 - **Salinity scale**
 - **Temperature scale**
 - **Density contour interval (approx. σ0)** — spacing between approximate σ0 reference
-  contour lines (0.2, 0.5, or 1.0 kg m⁻³; default 0.5 kg m⁻³)
+  contour lines (0.2, 0.5, 1.0, or 2.0 kg m⁻³; default 1.0 kg m⁻³); **None** hides them
 - **Figure width / height**
 - **Tick font size / Label font size**
 - **X tick count / Y tick count**
@@ -44,7 +44,7 @@ contours and a sampling-location map when coordinates are available.
 ## Notes And Limitations
 
 - Density contours require valid salinity and temperature values.
-- Missing values are excluded from the plotted points and reported in captions.
+- Rows without valid salinity or temperature cannot be plotted. Uploaded points with missing color values can be shown or hidden according to the display setting; fixed-color points do not require a color value. The sampling map can also show color-missing locations independently. Figure counts and CSV `Plotted` describe the T–S figure.
 - Browser uploads exist only for the current browser session. They do not alter a
   reference dataset or persistent **User Excel data**.
 - The density contours are **approximate σ0 reference contours**, not pointwise sample density.

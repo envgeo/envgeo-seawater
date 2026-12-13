@@ -175,6 +175,82 @@ def uploaded_df():
     })
 
 
+def test_plot_caption_counts_missing_color_and_invalid_latitude(p05):
+    frame = pd.DataFrame({"Longitude_degE": [130, 131, 132, 133],
+                          "Latitude_degN": [30, 31, 91, 33],
+                          "value": [1, None, 3, 4]})
+    columns = p05.plot_columns(["Longitude_degE", "Latitude_degN"], "value")
+    valid = p05.plot_rows(frame, columns)
+    count = int(valid["Latitude_degN"].between(-90, 90).sum())
+    caption = p05.plot_count_caption(frame, count, columns, geographic=True)
+    assert "Plotted: 2 / 4" in caption
+    assert "1 missing or nonnumeric values (value)" in caption
+    assert "1 invalid latitude" in caption
+
+
+def test_2d_excludes_missing_color_before_regression(p05, monkeypatch):
+    frame = pd.DataFrame({"x": [1., 2., 3.], "y": [2., 4., 6.], "color": [1., None, 3.]})
+    style = {"size": 64, "marker": "o", "alpha": 0.6, "outline_color": "#111111", "outline_width": 0.1, "color": "#000000"}
+    captured = []
+    monkeypatch.setattr(p05.envgeo_utils, "get_plotly_colormap", lambda *_: "Viridis", raising=False)
+    monkeypatch.setattr(p05, "add_regression", lambda fig, data, x, y: captured.append(data.index.tolist()))
+    _, count = p05.create_2d(frame, "x", "y", "color", style, True)
+    assert count == 2
+    assert captured == [[0, 2]]
+
+
+def test_missing_color_visibility_and_fixed_uploaded_color(p05):
+    frame = pd.DataFrame({"x": [1., 2., 3., None], "y": [1., 2., 3., 4.],
+                          "color": [None, None, 3., None],
+                          p05._ORIGIN_COL: ["Reference data", "User-uploaded data", "Reference data", "User-uploaded data"]})
+    style = {"show_reference_missing_color": True, "show_uploaded_missing_color": False}
+    groups, keep, *_ = p05.classify_plot_rows(frame, ["x", "y"], "color", style)
+    assert keep.tolist() == [True, False, True, False]
+    assert groups["Reference (no color value)"].tolist() == [True, False, False, False]
+    style["color_mode"] = "Fixed marker color"
+    groups, keep, *_ = p05.classify_plot_rows(frame, ["x", "y"], "color", style)
+    assert keep.tolist() == [True, True, True, False]
+    assert groups["Uploaded data (fixed color)"].tolist() == [False, True, False, False]
+    assert "1 missing or invalid required axis/coordinate values" in p05.quick_caption(frame, ["x", "y"], "color", style)
+
+
+def test_quick_caption_distinguishes_invalid_axes_from_hidden_missing_color(p05):
+    frame = pd.DataFrame({"x": [None, 1., 2.], "y": [1., 2., 3.], "color": [None, None, 4.]})
+    caption = p05.quick_caption(frame, ["x", "y"], "color", {})
+    assert "Plotted: 1 / 3" in caption
+    assert "1 missing or invalid required axis/coordinate values" in caption
+    assert "1 hidden by missing-color display settings (color)" in caption
+
+
+def test_geographic_view_handles_no_plottable_rows(p05):
+    frame = pd.DataFrame({"Longitude_degE": [None, 130.], "Latitude_degN": [30., 31.],
+                          "Depth_m": [10., 20.], "color": [1., None]})
+    figure, count = p05.create_geographic(frame, "color", {}, False, "None")
+    assert figure is None
+    assert count == 0
+
+
+@pytest.mark.parametrize("kind", ["2d", "3d", "map"])
+def test_reverse_colormap_applies_to_all_colored_traces(p05, monkeypatch, kind):
+    monkeypatch.setattr(p05.envgeo_utils, "get_plotly_colormap", lambda *_: "Viridis", raising=False)
+    for constructor in ("Scatter", "Scatter3d", "Scattermapbox"):
+        monkeypatch.setattr(p05.go, constructor, lambda **kwargs: kwargs, raising=False)
+    frame = pd.DataFrame({"x": [130., 131.], "y": [30., 31.], "z": [10., 20.], "color": [1., 2.],
+                          p05._ORIGIN_COL: ["Reference data", "User-uploaded data"]})
+    style = {"size": 64, "marker": "o", "alpha": 0.6, "outline_color": "#111111", "outline_width": 0.1,
+             "color": "#000000", "reverse_colormap": True}
+    fig = MagicMock()
+    axes = ["x", "y", "z"] if kind == "3d" else ["x", "y"]
+    p05.add_quick_traces(fig, frame, axes, "color", style, None, kind)
+    assert fig.add_trace.call_count == 2
+    assert all(call.args[0]["marker"]["reversescale"] is True for call in fig.add_trace.call_args_list)
+    style["reverse_colormap"] = False
+    fig = MagicMock()
+    p05.add_quick_traces(fig, frame, axes, "color", style, None, kind)
+    assert all(call.args[0]["marker"]["reversescale"] is False for call in fig.add_trace.call_args_list)
+
+
+
 # ---------------------------------------------------------------------------
 # Test 1: reference rows → hover header "Reference data"
 # ---------------------------------------------------------------------------
@@ -273,3 +349,31 @@ def test_origin_col_not_in_hover_body(p05):
     assert p05._ORIGIN_COL not in texts[0], (
         f"_ORIGIN_COL column name visible in hover text: {texts[0]}"
     )
+
+
+def test_sample_rows_prioritizes_upload_and_keeps_csv_source_unchanged(p05):
+    origin = p05._ORIGIN_COL
+    frame = pd.DataFrame({origin: ["Reference data"] * 100 + ["User-uploaded data"] * 3,
+                          "value": range(103)})
+    selected, sampled = p05.sample_rows(frame, 10)
+    assert sampled and len(selected) == 10
+    assert set(selected.loc[selected[origin].eq("User-uploaded data"), "value"]) == {100, 101, 102}
+    assert len(frame) == 103
+    assert selected.equals(p05.sample_rows(frame, 10)[0])
+
+
+def test_sample_rows_caps_uploads_when_they_exceed_limit(p05):
+    origin = p05._ORIGIN_COL
+    frame = pd.DataFrame({origin: ["Reference data"] * 3 + ["User-uploaded data"] * 12,
+                          "value": range(15)})
+    selected, sampled = p05.sample_rows(frame, 10)
+    assert sampled and len(selected) == 10
+    assert selected[origin].eq("User-uploaded data").all()
+    assert selected.equals(p05.sample_rows(frame, 10)[0])
+
+
+def test_sample_rows_without_origin_and_below_limit(p05):
+    frame = pd.DataFrame({"value": range(12)})
+    assert p05.sample_rows(frame, 20)[0].equals(frame)
+    selected, sampled = p05.sample_rows(frame, 10)
+    assert sampled and len(selected) == 10

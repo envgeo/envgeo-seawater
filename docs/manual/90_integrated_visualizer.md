@@ -16,7 +16,7 @@ stable-release workflow.
 2. Choose an existing page workflow.
 3. Test that page with its own filters, figure controls, and uploaded-data overlay.
 4. Use **User Data Check & Quick Visualizer** for combined filtering, quality
-   review, and quick 2D--4D exploration.
+   review, and quick 2D–4D exploration.
 
 ## Main Controls
 

@@ -14,6 +14,7 @@ This file uses a lightweight bathymetry grid derived from the GEBCO 2025 Grid.
 """
 
 import io
+from decimal import Decimal
 
 import numpy as np
 import pandas as pd
@@ -32,19 +33,10 @@ import envgeo_utils
 # =============================================================================
 DEFAULT_GEBCO_PATH = envgeo_assets.asset_path("bathymetry/GEBCO_2025_6min.nc", required=False)
 MAX_MAP_POINTS = 50000
-DEFAULT_MAX_ROWS_FOR_SECTION_PLOT = 3000
-# At grid_res's maximum (180) the target grid is 180x180 = 32,400 nodes.
-# Local benchmarking showed even 50,000 post-corridor points stayed under
-# 1 second for cubic+linear+nearest combined, but Streamlit Community
-# Cloud's shared, weaker containers re-run the whole script on every widget
-# interaction, so repeating that cost adds up. This is a more realistic,
-# internal hard ceiling that raising "Max valid rows for section plotting"
-# cannot override (the default of 3,000 rows is unchanged).
-# grid_resの最大値(180)では対象格子は180×180=32,400点となる。corridor投影後の
-# 50,000点に対するcubic+linear+nearest補間はローカルで1秒未満だったが、共有型の
-# Streamlit Cloudはウィジェット操作ごとにスクリプト全体を再実行する。この上限は
-# 既定3,000行を変えず、ユーザー設定で解除できない現実的な内部保護として設ける。
-MAX_ROWS_FOR_SECTION_INTERPOLATION_HARD_CAP = 8000
+# Keep a configurable limit for interactive maps and section interpolation.
+# 対話地図と断面補間の負荷を抑えるため、設定可能な上限を設ける。
+DEFAULT_MAX_ROWS_FOR_SECTION_PLOT = 5000
+MAX_ROWS_FOR_SECTION_INTERPOLATION_HARD_CAP = 10000
 BATHY_SOURCE_OBSERVED = "Observed deepest samples"
 BATHY_SOURCE_GEBCO = "Built-in GEBCO"
 BATHY_SOURCE_UPLOAD = "Upload bathymetry CSV/Excel"
@@ -109,7 +101,7 @@ def normalize_section_vertices(section_vertices):
         if len(vertex) < 2:
             continue
         lat = float(vertex[0])
-        lon = float(vertex[1])
+        lon = (float(vertex[1]) + 180.0) % 360.0 - 180.0
         if not normalized or (lat, lon) != tuple(normalized[-1]):
             normalized.append([lat, lon])
     return normalized
@@ -122,10 +114,12 @@ def build_section_polyline(section_vertices):
     if len(vertices) < 2:
         return None
 
+    unwrapped_lons = np.degrees(np.unwrap(np.radians([lon for _, lon in vertices])))
+
     lat0, lon0 = vertices[0]
     lat_ref = float(np.mean([lat for lat, _ in vertices]))
     xs, ys = lonlat_to_local_km(
-        [lon for _, lon in vertices],
+        unwrapped_lons,
         [lat for lat, _ in vertices],
         lon0,
         lat0,
@@ -164,16 +158,12 @@ def section_vertices_from_ab(a_lat, a_lon, b_lat, b_lon):
 
 
 def section_crosses_antimeridian(section_vertices):
-    # 連続する頂点の生の経度差が180度を超えていれば、その線分は日付変更
-    # 線を直接横断しているとみなす。断面計算(project_points_to_polyline
-    # / build_section_polyline)は単一の接平面近似のままであり、このよう
-    # な線ではその近似自体が歪むため、科学的な検証対象外である。
+    # 正規化した連続頂点の経度差が180度を超えていれば、その線分は日付変更
+    # 線を直接横断しているとみなし、距離の局所平面近似を案内する。
     # Flag a polyline segment as crossing the antimeridian directly when
-    # consecutive vertices' raw longitude difference exceeds 180 degrees.
-    # The section math (project_points_to_polyline / build_section_polyline)
-    # still uses a single flat-tangent-plane approximation, which itself
-    # becomes distorted for such a line, so this case is not scientifically
-    # validated.
+    # consecutive normalized longitude values differ by more than 180 degrees.
+    # Longitude is unwrapped for the calculation; distances remain a local
+    # planar approximation, particularly sensitive over long/polar sections.
     if not section_vertices:
         return False
     vertices = normalize_section_vertices(section_vertices)
@@ -186,51 +176,44 @@ def section_crosses_antimeridian(section_vertices):
 
 
 def suggest_default_section_vertices(df):
-    # 初期 A-B 測線は経度端どうしではなく、測点群の主軸に沿って提案する
-    # Suggest the initial A-B line along the dominant spatial axis of the stations, not just min/max longitude.
-    df_points = df.dropna(subset=["Longitude_degE", "Latitude_degN"]).copy()
-    if df_points.empty:
-        return None
-
-    df_points = df_points[["Latitude_degN", "Longitude_degE"]].drop_duplicates()
-    if len(df_points) < 2:
-        point = df_points.iloc[0]
-        return section_vertices_from_ab(point["Latitude_degN"], point["Longitude_degE"], point["Latitude_degN"], point["Longitude_degE"])
-
-    lat0 = float(df_points["Latitude_degN"].mean())
-    lon0 = float(df_points["Longitude_degE"].mean())
-    lat_ref = lat0
-    x, y = lonlat_to_local_km(
-        df_points["Longitude_degE"].to_numpy(),
-        df_points["Latitude_degN"].to_numpy(),
-        lon0,
-        lat0,
-        lat_ref,
+    # Start near the densest local group of distinct stations, not the global extremes.
+    # 世界全体の端点ではなく、異なる測点が最も集まる局所領域から初期測線を作る。
+    points = df.reindex(columns=["Latitude_degN", "Longitude_degE"]).apply(
+        pd.to_numeric, errors="coerce"
     )
-    coords = np.column_stack([x, y])
-    centered = coords - coords.mean(axis=0, keepdims=True)
-
+    points = points.replace([np.inf, -np.inf], np.nan).dropna()
+    points = points.loc[points["Latitude_degN"].between(-90, 90)].copy()
+    if points.empty:
+        return None
+    points["Longitude_degE"] = (points["Longitude_degE"] + 180) % 360 - 180
+    points = points.drop_duplicates().copy()
+    # Five-degree cells keep the initial line local and prevent an automatic
+    # section from unnecessarily straddling the antimeridian.
+    # 5度区画に分け、初期測線が不必要に日付変更線をまたぐことを避ける。
+    points["_lat_cell"] = np.floor((points["Latitude_degN"] + 90) / 5).clip(0, 35)
+    points["_lon_cell"] = np.floor((points["Longitude_degE"] + 180) / 5)
+    sizes = points.groupby(["_lat_cell", "_lon_cell"], sort=True).size()
+    cell = sizes.idxmax()
+    local = points.loc[(points["_lat_cell"] == cell[0]) & (points["_lon_cell"] == cell[1])]
+    coords = local[["Latitude_degN", "Longitude_degE"]].to_numpy(dtype=float)
+    if len(coords) == 1:
+        lat, lon = coords[0]
+        # Stay on one side of the seam even for a single point near ±180°.
+        # 一地点の場合も±180度をまたがない短い東西線とする。
+        lo, hi = max(-180.0, lon - 0.5), min(179.9999, lon + 0.5)
+        return section_vertices_from_ab(lat, lo, lat, hi)
+    center = coords.mean(axis=0)
+    scaled = (coords - center) * [1.0, max(abs(np.cos(np.radians(center[0]))), 0.01)]
     try:
-        _, _, vh = np.linalg.svd(centered, full_matrices=False)
-        axis = vh[0]
+        _, _, vh = np.linalg.svd(scaled, full_matrices=False)
+        scores = scaled @ vh[0]
     except np.linalg.LinAlgError:
-        axis = np.array([1.0, 0.0])
-
-    if not np.isfinite(axis).all() or np.hypot(axis[0], axis[1]) < 1.0e-9:
-        axis = np.array([1.0, 0.0])
-
-    scores = centered @ axis
-    start_xy = coords.mean(axis=0) + axis * float(scores.min())
-    end_xy = coords.mean(axis=0) + axis * float(scores.max())
-
-    cos_lat = np.cos(np.radians(lat_ref))
-    if abs(cos_lat) < 1.0e-9:
-        cos_lat = 1.0e-9
-    start_lon = lon0 + start_xy[0] / (111.32 * cos_lat)
-    start_lat = lat0 + start_xy[1] / 111.32
-    end_lon = lon0 + end_xy[0] / (111.32 * cos_lat)
-    end_lat = lat0 + end_xy[1] / 111.32
-    return section_vertices_from_ab(start_lat, start_lon, end_lat, end_lon)
+        scores = scaled[:, 1]
+    a, b = np.round(coords[int(np.argmin(scores))], 4), np.round(coords[int(np.argmax(scores))], 4)
+    if np.array_equal(a, b):
+        return section_vertices_from_ab(a[0], max(-180.0, a[1] - 0.5),
+                                        a[0], min(179.9999, a[1] + 0.5))
+    return section_vertices_from_ab(a[0], a[1], b[0], b[1])
 
 
 def project_points_to_polyline(df, section_vertices, corridor_km):
@@ -256,22 +239,30 @@ def project_points_to_polyline(df, section_vertices, corridor_km):
     best_cross = np.zeros(len(points), dtype=float)
     best_along = np.zeros(len(points), dtype=float)
 
+    # Compare periodic copies against each segment so points on either side of
+    # the antimeridian use the same continuous longitude as the section.
+    period_km = 360.0 * 111.32 * np.cos(np.radians(polyline["lat_ref"]))
     for i, seg_len in enumerate(polyline["seg_lengths"]):
         a = polyline["xy_km"][i]
         b = polyline["xy_km"][i + 1]
         ab = b - a
-        ap = points - a
-        t = np.clip((ap @ ab) / (seg_len ** 2), 0.0, 1.0)
-        proj = a + t[:, None] * ab
-        delta = points - proj
-        dist = np.hypot(delta[:, 0], delta[:, 1])
-        cross_signed = (ap[:, 0] * ab[1] - ap[:, 1] * ab[0]) / seg_len
-        along = polyline["cumulative_km"][i] + t * seg_len
-
-        better = dist < best_dist
-        best_dist[better] = dist[better]
-        best_cross[better] = cross_signed[better]
-        best_along[better] = along[better]
+        if abs(period_km) > 1e-9:
+            shift = np.round(((a[0] + b[0]) / 2 - points[:, 0]) / period_km)
+        else:
+            shift = np.zeros(len(points))
+        for offset in (-1, 0, 1):
+            wrapped = points.copy()
+            wrapped[:, 0] += (shift + offset) * period_km
+            ap = wrapped - a
+            t = np.clip((ap @ ab) / (seg_len ** 2), 0.0, 1.0)
+            delta = wrapped - (a + t[:, None] * ab)
+            dist = np.hypot(delta[:, 0], delta[:, 1])
+            cross_signed = (ap[:, 0] * ab[1] - ap[:, 1] * ab[0]) / seg_len
+            along = polyline["cumulative_km"][i] + t * seg_len
+            better = dist < best_dist
+            best_dist[better] = dist[better]
+            best_cross[better] = cross_signed[better]
+            best_along[better] = along[better]
 
     projected = df.copy()
     projected["SectionDistance_km"] = best_along
@@ -382,8 +373,7 @@ def build_corridor_band_polygons(section_vertices, corridor_km, cap_points=16):
     # lon/lat. Multi-segment lines get one polygon per segment (no complex
     # boolean union — overlapping bands at a bend are just drawn on top of
     # each other, which stays visually correct and avoids any risk from
-    # self-intersecting geometry). Polygons whose longitude jumps across
-    # the antimeridian are dropped rather than drawn.
+    # self-intersecting geometry). Longitudes remain continuous at the seam.
     polyline = build_section_polyline(section_vertices)
     if polyline is None or corridor_km is None or corridor_km <= 0:
         return []
@@ -403,7 +393,7 @@ def build_corridor_band_polygons(section_vertices, corridor_km, cap_points=16):
 
         lon_points = polyline["origin_lon"] + local_polygon[:, 0] / (111.32 * cos_lat)
         lat_points = polyline["origin_lat"] + local_polygon[:, 1] / 111.32
-        lon_points = np.asarray(envgeo_utils.normalize_longitude_deg(lon_points), dtype=float)
+        # Keep the polygon continuous across 180° for the map renderer.
 
         if polygon_has_dateline_seam(lon_points):
             continue
@@ -479,6 +469,15 @@ def extract_section_vertices_from_draw_result(draw_result):
     return None
 
 
+def valid_map_coordinates(frame):
+    coordinates = frame.reindex(columns=["Latitude_degN", "Longitude_degE"]).apply(pd.to_numeric, errors="coerce")
+    valid = np.isfinite(coordinates).all(axis=1) & coordinates["Latitude_degN"].between(-90, 90)
+    result = frame.loc[valid].copy()
+    for column in coordinates.columns:
+        result[column] = coordinates.loc[valid, column]
+    return result
+
+
 def render_ab_selector_map(df_points, map_mode, uploaded_df=None, uploaded_style=None):
     try:
         import folium
@@ -493,8 +492,13 @@ def render_ab_selector_map(df_points, map_mode, uploaded_df=None, uploaded_style
 
     # 観測点群の中心を初期表示位置にして、線引き用の対話地図を作る
     # Build an interactive map centered on the observation cloud for drawing a section line.
+    df_points = valid_map_coordinates(df_points)
     center_lat = float(df_points["Latitude_degN"].mean()) if not df_points.empty else 35.0
-    center_lon = float(df_points["Longitude_degE"].mean()) if not df_points.empty else 135.0
+    if not df_points.empty:
+        lon_radians = np.radians(pd.to_numeric(df_points["Longitude_degE"], errors="coerce").dropna())
+        center_lon = float(np.degrees(np.arctan2(np.sin(lon_radians).mean(), np.cos(lon_radians).mean()))) if len(lon_radians) else 135.0
+    else:
+        center_lon = 135.0
 
     fmap = folium.Map(location=[center_lat, center_lon], zoom_start=4, tiles=None)
 
@@ -545,12 +549,7 @@ def render_ab_selector_map(df_points, map_mode, uploaded_df=None, uploaded_style
                 uploaded_map_points[column] = pd.to_numeric(
                     uploaded_map_points[column], errors="coerce"
                 )
-            uploaded_map_points = uploaded_map_points.dropna(
-                subset=list(required_coordinates)
-            )
-            uploaded_map_points = uploaded_map_points[
-                uploaded_map_points["Latitude_degN"].between(-90, 90)
-            ]
+            uploaded_map_points = valid_map_coordinates(uploaded_map_points)
             uploaded_map_points = sample_points_for_map(
                 uploaded_map_points,
                 max_points=3000,
@@ -564,15 +563,20 @@ def render_ab_selector_map(df_points, map_mode, uploaded_df=None, uploaded_style
             marker_opacity = (
                 float(uploaded_style["alpha"]) if uploaded_style else 0.95
             )
+            # Match the selector-map reference stations / 測線選択地図の同梱測点に合わせる。
+            match_reference = bool(uploaded_style and uploaded_style.get("match_reference"))
+            if match_reference:
+                marker_color = outline_color = "royalblue"
+                marker_opacity = 0.5
             for _, row in uploaded_map_points.iterrows():
                 folium.CircleMarker(
                     location=[
                         float(row["Latitude_degN"]),
                         float(row["Longitude_degE"]),
                     ],
-                    radius=6,
+                    radius=3 if match_reference else 6,
                     color=outline_color,
-                    weight=2,
+                    weight=1 if match_reference else 2,
                     fill=True,
                     fill_color=marker_color,
                     fill_opacity=marker_opacity,
@@ -678,7 +682,16 @@ def crop_gebco_to_section(lon, lat, height, section_vertices, pad_deg=1.0):
     # 全球格子のまま補間せず、測線まわりだけを切り出して軽くする
     # Crop the global grid around the section before interpolation to reduce workload.
     lats = [lat for lat, _ in section_vertices]
-    lons = [lon for _, lon in section_vertices]
+    lons = np.degrees(np.unwrap(np.radians([lon for _, lon in section_vertices])))
+    center_lon = float((min(lons) + max(lons)) / 2)
+    lon = center_lon + (np.asarray(lon) - center_lon + 180) % 360 - 180
+    order = np.argsort(lon)
+    lon = lon[order]
+    height = height[:, order]
+    # Global grids may contain both -180 and +180 for the same meridian.
+    # RegularGridInterpolator requires strictly increasing coordinates.
+    lon, unique = np.unique(lon, return_index=True)
+    height = height[:, unique]
     lon_min = min(lons) - pad_deg
     lon_max = max(lons) + pad_deg
     lat_min = min(lats) - pad_deg
@@ -800,6 +813,15 @@ def estimate_plot_depth_slider_max(
         return max(data_depth_max, float(np.nanmax(bottom_profile)) + 200.0)
 
     return max(100.0, data_depth_max + 200.0)
+
+
+def include_overlay_depth_in_limit(current_limit, uploaded_points):
+    """Permit the displayed depth to reach finite overlay points without changing its default."""
+    if uploaded_points is None or uploaded_points.empty or "Depth_m" not in uploaded_points:
+        return current_limit
+    depths = pd.to_numeric(uploaded_points["Depth_m"], errors="coerce")
+    finite_depths = depths[np.isfinite(depths)]
+    return max(current_limit, float(finite_depths.max())) if not finite_depths.empty else current_limit
 
 
 def build_bottom_profile_from_observations(df_points, xi):
@@ -949,6 +971,16 @@ def interpolate_section_grid(df_section, target_col, x_grid, y_grid):
     return z_grid, extrapolated_mask
 
 
+def section_extrapolation_notice(extrapolated_mask, nearest_only):
+    """Warn only when the original grid was filled entirely using nearest-neighbor."""
+    if extrapolated_mask is None or not np.any(extrapolated_mask):
+        return None
+    if nearest_only:
+        return ("The entire section was filled using nearest-neighbor extrapolation. "
+                "Check the sample locations when interpreting the section.")
+    return None
+
+
 def smooth_with_nan_gaps(z_grid, sigma):
     # NaN（海底下や描画範囲外）を平滑化の重みから除外する正規化畳み込み。
     # 通常の gaussian_filter はNaNが周囲へにじみ出し、海底付近の有効な
@@ -1015,6 +1047,30 @@ def build_neat_colorbar_ticks(value_min, value_max, requested_count):
     return clean_values, labels
 
 
+def section_contour_settings(value_min, value_max, target_col, requested_spacing=0.0):
+    """Choose readable levels and enough decimal places to distinguish them."""
+    span = float(value_max) - float(value_min)
+    if not np.isfinite(span) or span <= 0:
+        raise ValueError("Contour range must have a finite positive width")
+    if requested_spacing > 0:
+        step = float(requested_spacing)
+    else:
+        raw = span / 10.0
+        magnitude = 10 ** np.floor(np.log10(raw))
+        step = next(f for f in (1, 2, 2.5, 5, 10) if raw / magnitude <= f) * magnitude
+    step = float(f"{step:.12g}")
+    start = float(f"{np.ceil(value_min / step - 1e-10) * step:.12g}")
+    end = float(f"{np.floor(value_max / step + 1e-10) * step:.12g}")
+    # A range smaller than one step still needs a valid, visible level.
+    if start > end:
+        start = end = float(value_min)
+    base_digits = 0 if target_col in ("Year", "Month") else 1 if target_col == "Depth_m" else 2
+    step_digits = max(0, -Decimal(str(step)).normalize().as_tuple().exponent)
+    start_digits = max(0, -Decimal(str(start)).normalize().as_tuple().exponent)
+    digits = min(12, max(base_digits, step_digits, start_digits))
+    return {"start": start, "end": end, "size": step, "labelformat": f".{digits}f"}
+
+
 def build_section_colorbar(
     target_col,
     z_min,
@@ -1033,7 +1089,7 @@ def build_section_colorbar(
             "font": {"size": int(font_size)},
         },
         "orientation": "h",
-        "y": -0.28,
+        "y": -0.38,
         "x": 0.5,
         "xanchor": "center",
         "len": float(length_percent) / 100.0,
@@ -1179,6 +1235,59 @@ def build_station_profile_trace(df_points):
 # =============================================================================
 # Plot construction helpers / 図作成の補助関数
 # =============================================================================
+def section_plot_bounds(xi, yi, df_points, uploaded_points=None, uploaded_style=None, display_depth_max=None):
+    """Return the same initial axis bounds used by the plotted figure."""
+    x_values = [np.asarray(xi, dtype=float), pd.to_numeric(df_points["SectionDistance_km"], errors="coerce").to_numpy(dtype=float)]
+    if uploaded_points is not None and not uploaded_points.empty and uploaded_style:
+        x_values.append(pd.to_numeric(uploaded_points["SectionDistance_km"], errors="coerce").to_numpy(dtype=float))
+    finite_x = np.concatenate(x_values)
+    finite_x = finite_x[np.isfinite(finite_x)]
+    x_min, x_max = float(finite_x.min()), float(finite_x.max())
+    padding = max((x_max - x_min) * 0.04, 0.01)
+    y_top = min(0.0, float(np.nanmin(yi)))
+    y_bottom = float(display_depth_max) if display_depth_max is not None else float(np.nanmax(yi))
+    return (x_min - padding, x_max + padding, y_top, y_bottom)
+
+
+def add_section_range_columns(table, plotted_frame, bounds, rendered=True):
+    """Classify point centres against initial bounds; absent plot rows stay blank."""
+    result = table.copy()
+    result["Within plot range"] = pd.Series(pd.NA, index=result.index, dtype="boolean")
+    result["Outside plot range reason"] = ""
+    if not rendered or bounds is None or plotted_frame.empty:
+        return result
+    key = "_section_export_row_id"
+    projected = plotted_frame.drop_duplicates(subset=[key]).set_index(key)
+    x = pd.to_numeric(result[key].map(projected["SectionDistance_km"]), errors="coerce")
+    depth = pd.to_numeric(result[key].map(projected["Depth_m"]), errors="coerce")
+    eligible = result[key].isin(projected.index) & np.isfinite(x) & np.isfinite(depth)
+    x_min, x_max, y_min, y_max = bounds
+    outside_x = eligible & ((x < x_min) | (x > x_max))
+    outside_depth = eligible & ((depth < y_min) | (depth > y_max))
+    result.loc[eligible, "Within plot range"] = ~(outside_x | outside_depth)[eligible]
+    result.loc[outside_x, "Outside plot range reason"] = "Outside displayed horizontal range"
+    result.loc[outside_depth, "Outside plot range reason"] += np.where(
+        outside_x[outside_depth], "; Outside displayed depth range", "Outside displayed depth range"
+    )
+    return result
+
+
+def build_section_plot_export(section_data, uploaded_overlay, bounds=None):
+    """Combine interpolation inputs and overlay-only points once per source row."""
+    key = "_section_export_row_id"
+    frames = [frame.copy() for frame in (section_data, uploaded_overlay) if not frame.empty]
+    if not frames:
+        return pd.DataFrame()
+    inputs = set(section_data[key]) if not section_data.empty else set()
+    overlays = set(uploaded_overlay[key]) if not uploaded_overlay.empty else set()
+    result = pd.concat(frames, ignore_index=True, sort=False).drop_duplicates(subset=[key]).copy()
+    result["Used in interpolation"] = result[key].isin(inputs)
+    result["Shown as uploaded overlay"] = result[key].isin(overlays)
+    if bounds is not None:
+        result = add_section_range_columns(result, result, bounds)
+    return result.drop(columns=[key])
+
+
 def create_section_plot(
     z_grid,
     xi,
@@ -1197,10 +1306,29 @@ def create_section_plot(
     colorscale="Blues",
     colorbar_settings=None,
     extrapolated_mask=None,
+    legend_position="Above",
+    figure_height=620,
+    show_contour_labels=None,
+    contour_spacing=0.0,
+    mark_unavailable_bottom=False,
+    bottom_label="Seafloor",
 ):
     # 断面のコンター図と測点、必要に応じて海底線・海底塗りつぶしを重ねる
     # Draw the section contours, sample markers, and optionally the seafloor line/fill.
     fig = go.Figure()
+    top_margin = 70 if legend_position == "Above" else 40
+    bottom_margin = 230 if legend_position == "Below" else 190
+    plot_height = max(1, int(figure_height) - top_margin - bottom_margin)
+    colorbar = dict(colorbar_settings or build_section_colorbar(
+        target_col, z_min, z_max, 70, 20, 11, 5,
+    ))
+    # Keep the space below the axis constant when the figure height changes.
+    # 図の高さを変えても横軸下の間隔を一定にする。
+    colorbar["y"] = -130.0 / plot_height
+    parameter_label = colorbar.get("title", {}).get("text", target_col)
+    contour_levels = section_contour_settings(z_min, z_max, target_col, contour_spacing)
+    if show_contour_labels is None:
+        show_contour_labels = plot_type == "line"
 
     contour_kwargs = dict(
         z=z_grid,
@@ -1209,16 +1337,11 @@ def create_section_plot(
         zmin=z_min,
         zmax=z_max,
         connectgaps=False,
-        colorbar=colorbar_settings
-        or build_section_colorbar(
-            target_col,
-            z_min,
-            z_max,
-            length_percent=70,
-            thickness_px=20,
-            font_size=11,
-            tick_count=5,
-        ),
+        showlegend=False,
+        name=parameter_label,
+        hovertemplate=(f"{xaxis_title}: %{{x:.2f}}<br>Depth (m): %{{y:.1f}}<br>"
+                       f"{parameter_label}: %{{z:.3f}}<extra></extra>"),
+        colorbar=colorbar,
     )
 
     if plot_type == "color":
@@ -1228,7 +1351,8 @@ def create_section_plot(
             go.Contour(
                 **contour_kwargs,
                 colorscale=colorscale,
-                contours=dict(showlabels=True, coloring="heatmap", start=z_min, end=z_max),
+                autocontour=False,
+                contours=dict(showlabels=show_contour_labels, coloring="heatmap", **contour_levels),
                 line_width=0,
             )
         )
@@ -1239,12 +1363,12 @@ def create_section_plot(
             go.Contour(
                 **contour_kwargs,
                 colorscale=colorscale,
+                autocontour=False,
                 contours=dict(
                     coloring="none",
-                    showlabels=True,
+                    showlabels=show_contour_labels,
                     labelfont=dict(size=12, color="black"),
-                    start=z_min,
-                    end=z_max,
+                    **contour_levels,
                 ),
             )
         )
@@ -1316,7 +1440,11 @@ def create_section_plot(
                 "width": float(uploaded_style["outline_width"]),
             },
         }
-        if uploaded_style["color_mode"] == "Use current colorbar when possible":
+        # Section sample markers use a fixed reference style.
+        # 断面の同梱試料マーカーと同じ表示にする。
+        if uploaded_style.get("match_reference", False):
+            marker = {"size": 6, "color": "black", "opacity": 0.65}
+        elif uploaded_style["color_mode"] == "Use current colorbar when possible":
             marker.update(
                 color=uploaded_points[target_col],
                 colorscale=colorscale,
@@ -1361,33 +1489,53 @@ def create_section_plot(
     y_top = min(0.0, float(np.nanmin(yi)))
     y_bottom = float(display_depth_max) if display_depth_max is not None else float(np.nanmax(yi))
 
-    if bottom_profile is not None and np.isfinite(bottom_profile).any():
-        valid = np.isfinite(bottom_profile)
-        clipped_bottom = np.minimum(bottom_profile, y_bottom)
+    xi = np.asarray(xi, dtype=float)
+    bottom_values = (np.full(len(xi), np.nan) if bottom_profile is None
+                     else np.asarray(bottom_profile, dtype=float))
+    valid = np.isfinite(bottom_values)
+    show_bottom_gaps = bottom_profile is not None or mark_unavailable_bottom
+    # Cell boundaries match the columns used by the bottom mask.
+    # 海底マスクと同じ格子列の境界を使う。
+    edges = np.concatenate(([xi[0]], (xi[:-1] + xi[1:]) / 2.0, [xi[-1]]))
+    if show_bottom_gaps:
+        missing = ~valid
+        transitions = np.diff(np.r_[False, missing, False].astype(int))
+        for index, (start, end) in enumerate(zip(np.flatnonzero(transitions == 1), np.flatnonzero(transitions == -1))):
+            fig.add_shape(type="rect", xref="x", yref="paper", x0=edges[start], x1=edges[end],
+                          y0=0, y1=1, line_width=0, fillcolor="rgba(255, 180, 0, 0.18)", layer="above", name="Seafloor unavailable", legendgroup="seafloor_unavailable",
+                          showlegend=index == 0)
+
+    if bottom_profile is not None and valid.any():
+        clipped_bottom = np.minimum(bottom_values, y_bottom)
 
         # 海底線そのもの
         # Seafloor line itself.
         fig.add_trace(
             go.Scatter(
-                x=xi[valid],
-                y=clipped_bottom[valid],
+                x=xi,
+                y=clipped_bottom,
                 mode="lines",
+                connectgaps=False,
                 line=dict(color="#4a4036", width=2),
-                name="Seafloor",
+                name=bottom_label,
             )
         )
 
         # 海底下を茶色で塗りつぶし、断面として見やすくする
         # Fill the subsurface area with brown shading for easier section interpretation.
+        # Each finite run is a separate polygon so missing columns are not bridged.
+        # 欠損列をまたがないよう、有効区間ごとに塗りつぶす。
+        transitions = np.diff(np.r_[False, valid, False].astype(int))
+        fill_x, fill_y = [], []
+        for start, end in zip(np.flatnonzero(transitions == 1), np.flatnonzero(transitions == -1)):
+            xs = xi[start:end].tolist()
+            ys = clipped_bottom[start:end].tolist()
+            fill_x.extend([edges[start], *xs, edges[end], edges[end], edges[start], None])
+            fill_y.extend([ys[0], *ys, ys[-1], y_bottom, y_bottom, None])
         fig.add_trace(
             go.Scatter(
-                x=np.concatenate([xi[valid], xi[valid][::-1]]),
-                y=np.concatenate(
-                    [
-                        clipped_bottom[valid],
-                        np.full(valid.sum(), y_bottom, dtype=float)[::-1],
-                    ]
-                ),
+                x=fill_x,
+                y=fill_y,
                 mode="lines",
                 line=dict(color="rgba(0,0,0,0)"),
                 fill="toself",
@@ -1400,14 +1548,40 @@ def create_section_plot(
     if uploaded_trace is not None:
         fig.add_trace(uploaded_trace)
 
+    # Outside legends use horizontal rows; inside legends stay within the plot.
+    # 図外は横並び、図内は四隅に配置する。
+    legend_locations = {
+        "Above": dict(x=0.5, y=1 + 28.0 / plot_height, xanchor="center", yanchor="bottom", orientation="h"),
+        "Below": dict(x=0.5, y=-185.0 / plot_height, xanchor="center", yanchor="top", orientation="h"),
+        "Upper left": dict(x=0.06, y=0.94, xanchor="left", yanchor="top"),
+        "Upper right": dict(x=0.94, y=0.94, xanchor="right", yanchor="top"),
+        "Lower left": dict(x=0.06, y=0.06, xanchor="left", yanchor="bottom"),
+        "Lower right": dict(x=0.94, y=0.06, xanchor="right", yanchor="bottom"),
+        "None": {},
+    }
+    legend = dict(font=dict(family="Arial, sans-serif", size=10), **legend_locations[legend_position])
+    # Freeze the horizontal extent across legend toggles, including overlay points.
+    # 凡例で点を切り替えても横軸範囲が変わらないようにする。
+    x_min, x_max, _, _ = section_plot_bounds(xi, yi, df_points, uploaded_points, uploaded_style, display_depth_max)
     fig.update_layout(
         xaxis_title=xaxis_title,
-        xaxis=dict(title_standoff=18),
+        xaxis=dict(title_standoff=18, range=[x_min, x_max]),
         yaxis_title="Depth (m)",
-        yaxis=dict(autorange="reversed", range=[y_bottom, y_top]),
-        height=620,
-        margin=dict(l=50, r=50, b=150, t=40),
+        # Keep the specified inverted depth range when traces are toggled.
+        # 凡例で点を切り替えても水深の表示範囲を固定する。
+        yaxis=dict(autorange=False, range=[y_bottom, y_top]),
+        height=int(figure_height),
+        # Leave room for the legend and for the colorbar below the x-axis title.
+        # 凡例と横軸名の下にあるカラーバーのために余白を確保する。
+        margin=dict(l=50, r=40, b=bottom_margin, t=top_margin),
+        legend=legend,
+        showlegend=legend_position != "None",
     )
+    if plot_type == "line":
+        # Line-only plots have no colorbar, so identify the contoured parameter.
+        # カラーバーのない等値線図にも描画項目名を表示する。
+        fig.add_annotation(x=0.5, y=-105.0 / plot_height, xref="paper", yref="paper",
+                           text=parameter_label, showarrow=False, xanchor="center", yanchor="top")
     return fig
 
 
@@ -1427,6 +1601,9 @@ def create_station_map(
     # 測点と A-B 線を同じ地図上に描き、どの観測点が断面に使われたか確認できるようにする
     # Plot samples and the A-B line together so the user can verify which points feed the section.
     fig = go.Figure()
+    df_points = valid_map_coordinates(df_points)
+    if df_background is not None:
+        df_background = valid_map_coordinates(df_background)
 
     if df_background is not None and not df_background.empty:
         background_points = maybe_sample_points(df_background, max_background_points)
@@ -1488,7 +1665,7 @@ def create_station_map(
     )
 
     lats = [lat for lat, _ in section_vertices]
-    lons = [lon for _, lon in section_vertices]
+    lons = np.degrees(np.unwrap(np.radians([lon for _, lon in section_vertices])))
     center_lat = float(np.mean(lats))
     center_lon = float(np.mean(lons))
     lon_span = max(lons) - min(lons)
@@ -1515,11 +1692,21 @@ def create_station_map(
     return fig
 
 
+def section_month_mask(frame):
+    # Treat invalid months as unknown for both bundled and uploaded data.
+    # 不正な月も、同梱・アップロードともに月不明として扱う。
+    month = pd.to_numeric(frame.get("Month", pd.Series(index=frame.index, dtype=float)), errors="coerce")
+    return month.isna() | ~month.between(1, 12)
+
+
 def prepare_axis_section(df_f, target_col, x_axis_option, distance_origin_df=None):
     # 元コード互換の Axis-based モード用に、選択軸を断面の x 軸へ整形する
     # Prepare the original axis-based section mode by turning the selected axis into the section x-axis.
     df_axis = df_f.copy()
-    if x_axis_option == "Distance_km" and not df_axis.empty:
+    if df_axis.empty:
+        df_axis["SectionDistance_km"] = pd.Series(dtype=float)
+        return df_axis, 0.0
+    if x_axis_option == "Distance_km":
         # 元コード同様、左下側の基準点から近似距離を計算する
         # Keep the reference-data origin when uploaded rows are included.
         origin_df = distance_origin_df if distance_origin_df is not None else df_axis
@@ -1596,8 +1783,8 @@ def main():
     # Main app body: filters, section settings, interpolation, and map visualization.
     # アプリ本体：フィルター、断面条件、補間、地図表示を順に扱う。
     version = envgeo_utils.APP_VERSION
-    st.header(f"Vertical Section Visualizer beta ({version})")
-    st.caption("Experimental section-view workflow. Interpolation and display settings are still being refined.")
+    envgeo_utils.page_heading('Vertical Section Visualizer', version)
+    st.caption("Interpret interpolated sections in light of sample locations, data coverage, and the selected settings.")
 
     ref_data_source = st.radio(
         "Select Data Source:",
@@ -1612,9 +1799,8 @@ def main():
 
     target_state_key = "vertical_section_target_parameter"
     target_col = st.session_state.get(target_state_key, "d18O")
-    # Early reads for sidebar ordering: A-B endpoints must appear before Section settings
-    # in sidebar code order, so section_mode and map-style effective mode are read from
-    # session state here — the actual widgets render later.
+    # Read the map style before section controls so offline mode is handled.
+    # 測線設定より先に地図スタイルを読み、オフライン表示に対応する。
     section_mode_key = "vertical_section_section_mode"
     section_mode = st.session_state.get(section_mode_key, "A-B section")
     _max_rows_key = "vertical_section_max_rows"
@@ -1651,6 +1837,7 @@ def main():
     uploaded_style = envgeo_user_data.render_marker_style_controls(
         uploaded_df,
         "vertical_section",
+        enable_reference_match=True,
     )
 
     # Use the same filtering form, selection widgets, and summary layout as the
@@ -1671,23 +1858,33 @@ def main():
         uploaded_dataset_label=envgeo_utils.UPLOADED_DATA_LABEL,
     )
     df_f = filter_result[0]
+    # Keep a stable, private row identifier through section projection.
+    df_f = df_f.copy()
+    df_f['_section_export_row_id'] = np.arange(len(df_f))
     uploaded_rows = df_f["Dataset"].eq(envgeo_utils.UPLOADED_DATA_LABEL)
     reference_df_f = df_f.loc[~uploaded_rows].copy()
     uploaded_df = df_f.loc[uploaded_rows].copy()
     # The shared form has already applied every selected filter to these rows.
     # 共通フォームにより、選択済みフィルターはこれらの行へすでに適用されている。
     uploaded_section_input_df = uploaded_df.copy()
-    include_uploaded_in_section = envgeo_utils.uploaded_dataset_selected(
-        "vertical_section"
-    )
+    uploaded_selected = envgeo_utils.uploaded_dataset_selected("vertical_section")
+    include_uploaded_in_section = False
+
+    if not uploaded_df.empty:
+        uploaded_quality_df = envgeo_utils.get_quality_rows(uploaded_df)
+        with st.expander("Uploaded data quality check", expanded=False):
+            envgeo_utils.render_quality_flag_criteria_note()
+            st.write(f"Quality-flagged rows: {len(uploaded_quality_df):,} / {len(uploaded_df):,}")
+            if uploaded_quality_df.empty:
+                st.success("No uploaded rows triggered the current quality rules.")
+            else:
+                st.dataframe(uploaded_quality_df, **envgeo_utils.stretch_width_kwargs(st.dataframe))
 
     # =============================================================================
     # Section defaults and sidebar controls / 測線初期値とサイドバー設定
     # =============================================================================
-    # Default A-B vertices: computed from data when available, otherwise use
-    # a geographic fallback so the sidebar A-B endpoints expander can render
-    # even before data is loaded (sidebar widgets must render for tests and
-    # for the page to show a "No data" warning with the sidebars visible).
+    # Compute default A–B vertices from filtered data or a geographic fallback.
+    # フィルター後のデータからA–B端点の初期値を決め、空の場合は代替値を使う。
     required_section_columns = [
         "Longitude_degE", "Latitude_degN", "Depth_m", target_col,
     ]
@@ -1722,48 +1919,77 @@ def main():
         default_b = pd.Series({"Latitude_degN": 40.0, "Longitude_degE": 140.0})
     section_vertices = None
     submitted_vertices_key = "v003_submitted_section_vertices"
+    active_drawn_key = "vertical_section_active_drawn_line"
+    manual_seed_key = "vertical_section_manual_line_seed"
     a_lat = a_lon = b_lat = b_lon = None
     section_ready_for_plot = True
     endpoint_mode = "Manual"  # default; overridden below for A-B section
 
-    # -------------------------------------------------------------------------
-    # A–B endpoint controls / A–B端点の設定
-    # -------------------------------------------------------------------------
+    # Introduce the map workflow before its guidance and controls.
+    # 測線地図の見出しを案内と設定より上に配置する。
     if section_mode == "A-B section":
-        with st.sidebar.expander("A-B endpoints", expanded=True):
-            if _eff_53_early == "Coastline (offline)":
-                # Disable Draw in offline mode and show an English-only notice.
-                # オフライン時はDrawを無効にし、英語の案内だけを表示する。
-                endpoint_mode = "Manual"
-                st.info(
-                    "Drawing an A–B line on the map is unavailable offline. "
-                    "Enter A and B coordinates manually."
-                )
-            else:
-                endpoint_mode = st.radio("A-B input", ["Manual", "Draw on map"], index=1, horizontal=False)
-            st.caption("Section endpoints")
-            col_a, col_b = st.columns(2)
-            with col_a:
-                a_lat = st.number_input("A lat", value=float(default_a["Latitude_degN"]), format="%.4f")
-                a_lon = st.number_input("A lon", value=float(default_a["Longitude_degE"]), format="%.4f")
-            with col_b:
-                b_lat = st.number_input("B lat", value=float(default_b["Latitude_degN"]), format="%.4f")
-                b_lon = st.number_input("B lon", value=float(default_b["Longitude_degE"]), format="%.4f")
-        section_vertices = section_vertices_from_ab(a_lat, a_lon, b_lat, b_lon)
+        st.subheader("Section Selection Map")
 
-    with st.sidebar.expander("Section settings", expanded=True):
-        section_mode = st.radio(
-            "Section mode",
-            ["Axis-based", "A-B section"],
-            index=1,
-            key=section_mode_key,
-        )
+    # Highlight the filter guidance directly before section controls.
+    # 測線設定の直前に、事前フィルターの案内を強調する。
+    st.markdown(":blue[**Before creating a section, use the filters to narrow the data by area, transect, and season or year.**]")
+    # Share the same button styling with the figure controls.
+    # 測線設定と図設定のボタンに同じ書式を適用する。
+    st.markdown("""<style>
+        button[data-testid="stPopoverButton"]:has(.stMarkdownColoredBackground) {
+            background-color: #e5f1ff; border: 2px solid #2463a8;
+        }
+        button[data-testid="stPopoverButton"] .stMarkdownColoredBackground {
+            background-color: transparent !important;
+        }
+        button[data-testid="stPopoverButton"]:has(.stMarkdownColoredBackground) strong {
+            color: #16477d; font-size: 1.2rem;
+        }
+        .st-key-vertical_section_figure_controls [data-testid="stMarkdownContainer"] strong {
+            font-weight: 700;
+        }
+    </style>""", unsafe_allow_html=True)
+    # Place section definition immediately before the map used to select it.
+    # 測線を指定する地図の直上に測線設定をまとめる。
+    with st.popover(
+        ":blue-background[**Section controls (click to open)**]",
+        **envgeo_utils.stretch_width_kwargs(st.popover),
+    ):
+        st.caption("Changes in this section are applied automatically.")
+        # Read the current mode before rendering its selector at the bottom.
+        # 下部に表示する方式選択の現在値を先に使って入力欄を決める。
         x_axis_option = None
-        if section_mode == "Axis-based":
-            x_axis_option = st.selectbox(
-                "X-axis for section",
-                ["Longitude_degE", "Latitude_degN", "Distance_km"],
-            )
+        # Pair section input with the plotting row limit.
+        # 測線の入力方法と描画行数上限を横に並べる。
+        input_col, row_limit_col = st.columns(2)
+        with input_col:
+            if section_mode == "Axis-based":
+                x_axis_option = st.selectbox(
+                    "X-axis for section", ["Longitude_degE", "Latitude_degN", "Distance_km"],
+                )
+            elif _eff_53_early == "Coastline (offline)":
+                # Preserve the applied polyline until the user requests a manual line.
+                # 確定済み折れ線は、手入力に切り替えるまで保持する。
+                saved_line = st.session_state.get(submitted_vertices_key)
+                if saved_line and st.session_state.get(active_drawn_key, False):
+                    endpoint_mode = "Saved line"
+                    st.info("Drawing an A–B line on the map is unavailable offline. The applied line is retained.")
+                else:
+                    endpoint_mode = "Manual"
+                    st.info("Drawing an A–B line on the map is unavailable offline. Enter A and B coordinates manually.")
+            else:
+                # Explain endpoint order in the control help.
+                # 端点の順序は設定のヘルプにまとめる。
+                endpoint_mode = st.radio(
+                    "A-B input", ["Manual", "Draw on map"],
+                    index=0 if st.session_state.get("vertical_section_prefer_manual", False) else 1,
+                    horizontal=False,
+                    help="For a drawn line, the first point becomes A and the last point becomes B.",
+                )
+                st.session_state["vertical_section_prefer_manual"] = endpoint_mode == "Manual"
+                if endpoint_mode == "Manual":
+                    st.session_state[active_drawn_key] = False
+
         if ref_data_source == envgeo_utils.data_source_ENVGEO:
             corridor_default = 30.0
         elif ref_data_source == envgeo_utils.data_source_AROUND_JAPAN:
@@ -1771,81 +1997,66 @@ def main():
         else:
             corridor_default = 150.0
         corridor_km = st.slider(
-            "Half-width of section corridor (km)",
-            1.0,
-            300.0,
-            corridor_default,
-            1.0,
+            "Half-width of section corridor (km)", 1.0, 300.0, corridor_default, 1.0,
         )
+        # Pair independent display and missing-month options without changing defaults.
+        # 表示と月欠損の設定を横に並べ、初期値は維持する。
         show_section_corridor = False
-        if section_mode == "A-B section":
-            # Station map専用の表示切替。幅の値は上のスライダーをそのまま
-            # 使い、別の幅設定は作らない。
-            # Display toggle for the Station map only; it reuses the slider
-            # above rather than introducing a separate width control.
-            show_section_corridor = st.checkbox(
-                "Show section corridor",
-                value=True,
+        display_col, month_col = st.columns(2)
+        with display_col:
+            if section_mode == "A-B section":
+                show_section_corridor = st.checkbox(
+                    "Show section corridor", value=True,
+                    help="Show the ±corridor half-width band around the A-B line on the Section Map below.",
+                )
+        with month_col:
+            include_unknown_month = st.checkbox(
+                "Include data with unknown month", value=True,
+                help="Applies to reference and uploaded section data. Unknown years remain included.",
+                key="vertical_section_include_unknown_month",
+            )
+        # This limit also controls whether the interactive selector can run.
+        # 行数上限は測線選択地図の利用可否にも関わる。
+        with row_limit_col:
+            max_rows_for_section_plot = int(st.number_input(
+                "Max valid rows for section plotting",
+                min_value=100,
+                max_value=MAX_ROWS_FOR_SECTION_INTERPOLATION_HARD_CAP,
+                value=DEFAULT_MAX_ROWS_FOR_SECTION_PLOT,
+                step=100,
+                key=_max_rows_key,
                 help=(
-                    "Show the ±corridor half-width band around the A-B "
-                    "line on the Station map below."
+                    "The valid-row limit for interactive map drawing (before the corridor) "
+                    "and section interpolation (after the corridor). "
+                    f"Capped at {MAX_ROWS_FOR_SECTION_INTERPOLATION_HARD_CAP:,} "
+                    "regardless of this setting, to keep interpolation "
+                    "responsive on shared/Cloud environments."
                 ),
-            )
-        if include_uploaded_in_section:
-            st.caption(
-                "Uploaded data is selected in Data filtering and will be "
-                "included in the section calculation."
-            )
-        else:
-            st.caption(
-                "Select ‘Uploaded data’ in Data filtering → Select "
-                "sub-dataset to include it in the section calculation."
-            )
-
-    with st.sidebar.expander("Seafloor / bathymetry", expanded=True):
-        show_seafloor = st.checkbox("Show seafloor", value=True)
-        bottom_fill_limit_m = st.slider(
-            "Bottom fill limit below deepest data (m)",
-            0.0,
-            1000.0,
-            250.0,
-            10.0,
-        )
-        bathy_source = st.selectbox(
-            "Bathymetry source",
-            [BATHY_SOURCE_OBSERVED, BATHY_SOURCE_GEBCO, BATHY_SOURCE_UPLOAD],
-            index=1,
-        )
-        uploaded_bathy = None
-        if bathy_source == BATHY_SOURCE_UPLOAD:
-            uploaded_bathy = st.file_uploader(
-                "Upload bathymetry CSV/Excel",
-                type=["csv", "txt", "xlsx", "xls"],
-                help="Columns like Longitude_degE, Latitude_degN, Depth_m are supported.",
-            )
-        if bathy_source == BATHY_SOURCE_GEBCO:
-            st.caption(GEBCO_ATTRIBUTION)
-
-    with st.sidebar.expander("Display controls", expanded=False):
-        grid_res = st.select_slider("Resolution", options=[30, 50, 70, 90, 110, 130, 150, 180], value=70)
-        smoothness = st.slider("Smoothing (visual only)", 0.0, 5.0, 1.0)
-        max_rows_for_section_plot = int(st.number_input(
-            "Max valid rows for section plotting",
-            min_value=100,
-            max_value=MAX_ROWS_FOR_SECTION_INTERPOLATION_HARD_CAP,
-            value=DEFAULT_MAX_ROWS_FOR_SECTION_PLOT,
-            step=100,
-            key=_max_rows_key,
-            help=(
-                "Rows actually fed into the corridor/section interpolation. "
-                f"Capped at {MAX_ROWS_FOR_SECTION_INTERPOLATION_HARD_CAP:,} "
-                "regardless of this setting, to keep interpolation "
-                "responsive on shared/Cloud environments."
-            ),
-        ))
+            ))
         effective_max_rows_for_section_plot = resolve_section_row_limit(
             max_rows_for_section_plot
         )
+
+        # Dataset selection and actual loaded rows are separate conditions.
+        # データセットの選択と実際に読込済みの行を区別する。
+        if uploaded_section_input_df.empty:
+            st.caption("No uploaded rows are currently selected for the section.")
+        else:
+            include_uploaded_in_section = uploaded_selected and st.checkbox(
+                "Include uploaded data in interpolation", value=True,
+                key="vertical_section_include_uploaded_interpolation",
+                help="When off, eligible uploaded points are shown on the section but do not affect interpolation. The unknown-month setting applies to both uses.",
+            )
+
+        # Keep the less-used axis-based option below the A-B default.
+        # 標準のA-Bを上に置き、利用頻度の低い軸指定はその下に配置する。
+        section_mode = st.radio(
+            "Section mode", ["A-B section", "Axis-based"], index=0,
+            key=section_mode_key,
+        )
+
+    if section_mode == "Axis-based":
+        st.caption(":blue[Section mode: Axis-based]")
 
     # -------------------------------------------------------------------------
     # Empty-selection guard / 空の選択に対する保護
@@ -1862,23 +2073,35 @@ def main():
     # =============================================================================
     # Prepare valid uploaded rows once.  These remain an overlay by default,
     # but can be explicitly included in the local section calculation below.
+    # Keep all filtered rows for CSV; remove unknown months only from section inputs.
+    # CSVには全行を残し、月不明の除外は断面入力のみに適用する。
+    reference_section_input = reference_df_f
+    uploaded_plot_input = uploaded_section_input_df
+    if not include_unknown_month:
+        reference_section_input = reference_df_f.loc[~section_month_mask(reference_df_f)]
+        uploaded_plot_input = uploaded_section_input_df.loc[~section_month_mask(uploaded_section_input_df)]
     uploaded_section_source = pd.DataFrame()
-    if set(required_section_columns).issubset(uploaded_section_input_df.columns):
-        uploaded_section_source = uploaded_section_input_df.copy()
+    if set(required_section_columns).issubset(uploaded_plot_input.columns):
+        uploaded_section_source = uploaded_plot_input.copy()
         for column in required_section_columns:
             uploaded_section_source[column] = pd.to_numeric(
                 uploaded_section_source[column], errors="coerce"
-            )
+            ).replace([np.inf, -np.inf], np.nan)
         uploaded_section_source = uploaded_section_source.dropna(
             subset=required_section_columns
         )
+        uploaded_section_source = uploaded_section_source.loc[uploaded_section_source["Latitude_degN"].between(-90, 90)]
         uploaded_section_source["SectionDataSource"] = "Uploaded"
 
     # Avoid extremely heavy section rendering on Streamlit Cloud when too many valid rows remain.
     # 有効行が多すぎる場合は、Streamlit Cloud上での極端な負荷を避ける。
-    reference_section_source = reference_df_f.dropna(
+    reference_section_input_valid = reference_section_input.copy()
+    for column in required_section_columns:
+        reference_section_input_valid[column] = pd.to_numeric(reference_section_input_valid[column], errors="coerce").replace([np.inf, -np.inf], np.nan)
+    reference_section_source = reference_section_input_valid.dropna(
         subset=required_section_columns
     ).copy()
+    reference_section_source = reference_section_source.loc[reference_section_source["Latitude_degN"].between(-90, 90)]
     reference_section_source["SectionDataSource"] = "Reference"
     if include_uploaded_in_section and not uploaded_section_source.empty:
         df_section_source = pd.concat(
@@ -1929,18 +2152,46 @@ def main():
     if _fell_53:
         st.warning(envgeo_utils.OFFLINE_FALLBACK_WARNING)
 
+    # Keep manual coordinates visible next to the preview map, outside the popover.
+    # 手入力の座標欄をポップオーバー外へ出し、地図と同時に確認できるようにする。
+    if section_mode == "A-B section":
+        if endpoint_mode == "Saved line":
+            section_vertices = normalize_section_vertices(st.session_state[submitted_vertices_key])
+            a_lat, a_lon = section_vertices[0]
+            b_lat, b_lon = section_vertices[-1]
+            st.caption(f"Using the applied line ({len(section_vertices)} vertices).")
+            if st.button("Switch to manual straight line", key="vertical_section_switch_manual"):
+                st.session_state[manual_seed_key] = [section_vertices[0], section_vertices[-1]]
+                st.session_state[active_drawn_key] = False
+                st.session_state["vertical_section_prefer_manual"] = True
+                st.rerun()
+        elif endpoint_mode == "Manual":
+            manual_seed = st.session_state.get(manual_seed_key)
+            if manual_seed:
+                default_a = pd.Series({"Latitude_degN": manual_seed[0][0], "Longitude_degE": manual_seed[0][1]})
+                default_b = pd.Series({"Latitude_degN": manual_seed[-1][0], "Longitude_degE": manual_seed[-1][1]})
+            st.caption("Section endpoints")
+            col_a, col_b = st.columns(2)
+            with col_a:
+                a_lat = st.number_input("A lat", value=float(default_a["Latitude_degN"]), format="%.4f")
+                a_lon = st.number_input("A lon", value=float(default_a["Longitude_degE"]), format="%.4f")
+            with col_b:
+                b_lat = st.number_input("B lat", value=float(default_b["Latitude_degN"]), format="%.4f")
+                b_lon = st.number_input("B lon", value=float(default_b["Longitude_degE"]), format="%.4f")
+        else:
+            a_lat, a_lon = float(default_a["Latitude_degN"]), float(default_a["Longitude_degE"])
+            b_lat, b_lon = float(default_b["Latitude_degN"]), float(default_b["Longitude_degE"])
+        if endpoint_mode != "Saved line":
+            section_vertices = section_vertices_from_ab(a_lat, a_lon, b_lat, b_lon)
+
     if section_mode == "A-B section":
         # ---------------------------------------------------------------------
         # A–B section preview / A–B測線のプレビュー
         # ---------------------------------------------------------------------
-        # The sidebar A-B endpoints expander (coordinate inputs) was already
-        # rendered above using early-read _eff_53_early.  Here we render the
-        # visual feedback in the main area using the live _eff_53 from the
-        # Map controls popover.
-        # A-B 座標入力はすでにサイドバーで描画済み。メイン画面にはライブ
-        # _eff_53 を用いた視覚フィードバックのみを描画する。
+        # Map and section controls share the current mode and endpoints.
+        # 地図と測線設定は同じモード・端点を使用する。
 
-        if _eff_53 == "Coastline (offline)":
+        if endpoint_mode in ("Manual", "Saved line"):
             # オフライン時: create_station_map() で Plotly 海岸線プレビュー地図を作成する。
             # A-B 端点から中心・ズームを自動計算するため、下部 Section Map と同じロジックを使う。
             # Offline: use create_station_map() for the Plotly coastline preview.
@@ -1951,12 +2202,12 @@ def main():
                 section_vertices,
                 sample_name="Filtered stations (preview)",
                 line_name="A-B line",
-                map_mode="Coastline (offline)",
+                map_mode=map_mode,
             )
-            st.caption(
-                "Offline station map (preview) — "
-                "Enter A and B coordinates in the sidebar to position the section line."
-            )
+            if endpoint_mode == "Saved line":
+                st.caption("Section preview — the applied line is retained, including intermediate vertices.")
+            else:
+                st.caption("Section preview — adjust A and B coordinates above to position the line.")
             st.plotly_chart(
                 _preview_fig,
                 config={"scrollZoom": True},
@@ -1967,7 +2218,9 @@ def main():
             # Use the most recently drawn map line as the active A-B section.
             # 地図上で最後に引いた線を、現在のA–B測線として使う。
             if section_plot_allowed:
-                st.caption("Draw a single line on the map below. The first point becomes A and the last point becomes B.")
+                # A drawn or edited line is not used until it is applied.
+                # 描画・編集した測線はApplyを押すまで断面に反映されない。
+                st.markdown(":blue[**Draw or edit a line, then click Apply drawn A-B line below the map.**]")
                 try:
                     draw_result = render_ab_selector_map(
                         df_f,
@@ -1976,11 +2229,6 @@ def main():
                         uploaded_style=uploaded_style,
                     )
                     drawn_vertices = extract_section_vertices_from_draw_result(draw_result)
-                    if drawn_vertices is not None:
-                        st.caption(
-                            f"Detected drawn line with {len(drawn_vertices)} vertices. "
-                            "Click Apply drawn A-B line to use this line for section plotting."
-                        )
                     submit_col, clear_col = st.columns(2)
                     with submit_col:
                         submitted_draw_line = st.button(
@@ -1996,9 +2244,12 @@ def main():
 
                     if clear_drawn_line:
                         st.session_state.pop(submitted_vertices_key, None)
+                        st.session_state[active_drawn_key] = False
 
                     if submitted_draw_line and drawn_vertices is not None:
                         st.session_state[submitted_vertices_key] = normalize_section_vertices(drawn_vertices)
+                        st.session_state[active_drawn_key] = True
+                        st.session_state.pop(manual_seed_key, None)
 
                     submitted_vertices = st.session_state.get(submitted_vertices_key)
                     if submitted_vertices is not None and len(submitted_vertices) >= 2:
@@ -2007,15 +2258,18 @@ def main():
                         b_lat, b_lon = section_vertices[-1]
                         st.success(
                             f"Using submitted section: A=({a_lat:.4f}, {a_lon:.4f}), "
-                            f"B=({b_lat:.4f}, {b_lon:.4f})"
+                            f"B=({b_lat:.4f}, {b_lon:.4f}) · {len(section_vertices)} vertices"
                         )
-                        st.caption(f"Vertices in submitted section: {len(section_vertices)}")
                     else:
                         section_ready_for_plot = False
-                        st.info("Draw a line and click 'Apply drawn A-B line' to run the section plot.")
+                        st.info("No section line has been applied yet.")
                 except Exception as exc:
+                    section_ready_for_plot = False
                     st.warning(f"Interactive line drawing is unavailable here: {exc}")
             else:
+                # No drawn line can be submitted while the selector is blocked.
+                # 測線選択が使えない場合、未確定の端点で断面を描画しない。
+                section_ready_for_plot = False
                 st.warning(section_plot_blocked_message)
 
     if section_mode == "A-B section":
@@ -2053,7 +2307,7 @@ def main():
             uploaded_section = pd.DataFrame()
     else:
         uploaded_section = prepare_uploaded_axis_section(
-            uploaded_df,
+            uploaded_plot_input,
             target_col,
             x_axis_option,
             df_f,
@@ -2064,81 +2318,87 @@ def main():
     # their origin visible above contours, reference markers, and seafloor.
     uploaded_overlay_section = uploaded_section
 
-    target_values = pd.to_numeric(df_f[target_col], errors="coerce")
-    target_available_count = int(target_values.notna().sum())
-    target_missing_count = len(df_f) - target_available_count
-    if target_missing_count:
-        st.caption(
-            f":red[Selected {target_col}: {target_available_count:,} / "
-            f"{len(df_f):,} samples available ({target_missing_count:,} excluded "
-            f"due to missing or invalid {target_col} values).]"
-        )
+    # Distinguish section candidates from points actually rendered below.
+    # 断面の計算候補と、下の図で実際に描画された点を区別する。
+    section_pending = section_mode == "A-B section" and not section_ready_for_plot
+    uploaded_plot_status = None
+    if section_pending:
+        st.caption(":blue[Section input: pending — apply a drawn A-B line to determine the rows.]")
     else:
+        section_datasets = df_section.get("Dataset", pd.Series(index=df_section.index, dtype=object))
+        uploaded_input_count = int(section_datasets.eq(envgeo_utils.UPLOADED_DATA_LABEL).sum())
+        reference_input_count = len(df_section) - uploaded_input_count
+        unknown_month_count = int(section_month_mask(df_section).sum())
+        years = pd.to_numeric(df_section.get("Year", pd.Series(index=df_section.index, dtype=float)), errors="coerce")
+        unknown_year_count = int(years.isna().sum())
         st.caption(
-            f":blue[Selected {target_col}: all {target_available_count:,} "
-            "filtered samples have valid values.]"
+            f":blue[Section input: {len(df_section):,} interpolation candidates "
+            f"({reference_input_count:,} reference; {uploaded_input_count:,} uploaded).] "
+            f"Unknown month: {unknown_month_count:,}; year: {unknown_year_count:,}."
+        )
+        if not uploaded_df.empty and not include_uploaded_in_section:
+            st.caption(
+                f":blue[Uploaded points for overlay only: {len(uploaded_overlay_section):,} candidates; "
+                "not used in interpolation.]"
+            )
+        if df_section.empty:
+            # Offer a next step without guessing which missing value caused exclusion.
+            # 除外原因を断定せず、確認すべき設定を示す。
+            if df_section_source.empty:
+                st.caption(":blue[No section inputs are eligible. Check filters, required columns, and the unknown-month setting.]")
+            elif section_mode == "A-B section":
+                st.caption(":blue[No section inputs are inside the corridor. Check the A-B line and corridor width.]")
+            else:
+                st.caption(":blue[No section inputs are available. Check the selected axis and required values.]")
+        st.caption(
+            ":blue[Section interpolation may combine observations from different seasons, "
+            "years or cruises. Check the filters, especially for temperature.]"
         )
 
-    # 関連する行数・距離を1行にまとめ、断面図の操作を視覚的に優先する。
-    # Keep related row counts and length on one compact line so the section
-    # controls and figure remain the visual focus.
-    background_point_count = len(
-        df_f.dropna(subset=["Longitude_degE", "Latitude_degN"])
-    )
-    section_count_label = (
-        "in corridor" if section_mode == "A-B section" else "used for axis section"
-    )
-    summary_parts = [
-        f"**Data:** {len(df_f):,} filtered",
-        f"{len(df_section_source):,} valid for plot",
-        f"{len(df_section):,} {section_count_label}",
-        f"**Map:** {background_point_count:,} background points",
-    ]
-    if section_mode == "A-B section":
-        summary_parts.append(f"**Section:** {section_length_km:.2f} km")
-    st.caption(" · ".join(summary_parts))
-    if not uploaded_df.empty:
-        if include_uploaded_in_section:
-            st.markdown(
-                f":green[Uploaded section input: {len(uploaded_section_source):,} / "
-                f"{len(uploaded_section_input_df):,} filtered uploaded rows are included in "
-                "section projection and interpolation.]"
+    # Keep supporting counts available without crowding the primary status.
+    # 補助的な件数は詳細欄にまとめ、主な案内を読みやすく保つ。
+    with st.expander("Section input and upload details", expanded=False):
+        # Show each source through the same filtering → eligibility → section sequence.
+        # 各データ源をフィルター後→必要項目・月設定→断面対象の順に表示する。
+        reference_in_section = None if section_pending else int(
+            df_section.get("Dataset", pd.Series(index=df_section.index, dtype=object))
+            .ne(envgeo_utils.UPLOADED_DATA_LABEL).sum()
+        )
+        section_label = "In corridor" if section_mode == "A-B section" else "In section"
+        reference_final = "pending" if section_pending else f"{reference_in_section:,}"
+        st.caption(
+            f"Reference: Filtered {len(reference_df_f):,} → Required values and month setting "
+            f"{len(reference_section_source):,} → {section_label} {reference_final}."
+        )
+        if section_mode == "A-B section" and not section_pending:
+            st.caption(f"A-B section length: {section_length_km:.2f} km.")
+        if not uploaded_df.empty:
+            uploaded_final = "pending" if section_pending else f"{len(uploaded_section):,}"
+            st.caption(
+                f"Uploaded: Filtered {len(uploaded_df):,} → Required values and month setting "
+                f"{len(uploaded_section_source):,} → {section_label} {uploaded_final}."
             )
-        if section_mode == "A-B section" and not section_ready_for_plot:
-            st.info(
-                "Uploaded overlay is ready. Apply a drawn A-B line to project "
-                "the uploaded rows into the section."
+            if not section_pending and uploaded_section.empty:
+                if uploaded_section_source.empty:
+                    st.caption(
+                        ":blue[No uploaded rows are eligible. Check Uploaded data columns "
+                        "in the sidebar and the unknown-month setting in Section controls.]"
+                    )
+                elif section_mode == "A-B section":
+                    st.caption(
+                        ":blue[No eligible uploaded rows are inside the corridor. "
+                        "Check the A-B line and corridor width in Section controls.]"
+                    )
+                else:
+                    st.caption(
+                        ":blue[No uploaded rows are available for this section. "
+                        "Check the selected axis and uploaded column mappings.]"
+                    )
+            st.caption(
+                "Uploaded points are included in interpolation." if include_uploaded_in_section else
+                "Uploaded points are shown as an overlay only and are not used in interpolation."
             )
-        else:
-            uploaded_section_excluded = len(uploaded_df) - len(uploaded_section)
-            st.markdown(
-                f":blue[Uploaded overlay: {len(uploaded_section):,} / "
-                f"{len(uploaded_df):,} plotted in the section"
-                + (
-                    f" ({uploaded_section_excluded:,} excluded due to missing "
-                    "or invalid required values, or because they are outside "
-                    "the A-B corridor)."
-                    if uploaded_section_excluded
-                    else "."
-                )
-                + (
-                    " Uploaded rows are included in the section calculation.]"
-                    if include_uploaded_in_section
-                    else " Uploaded rows are not used for interpolation or "
-                    "seafloor estimation.]"
-                )
-            )
-        uploaded_quality_df = envgeo_utils.get_quality_rows(uploaded_df)
-        with st.expander("Uploaded data quality check", expanded=False):
-            envgeo_utils.render_quality_flag_criteria_note()
-            st.write(
-                f"Quality-flagged rows: {len(uploaded_quality_df):,} / "
-                f"{len(uploaded_df):,}"
-            )
-            if uploaded_quality_df.empty:
-                st.success("No uploaded rows triggered the current quality rules.")
-            else:
-                st.dataframe(uploaded_quality_df.astype(str))
+            uploaded_plot_status = st.empty()
 
     # ── Section variable ──────────────────────────────────────────────────────
     # 数値サマリーと断面図の表示変数を視覚的に分け、図の直前で選択できるようにする。
@@ -2146,14 +2406,117 @@ def main():
     # the choice immediately before the plot controls.
     # This remains before the row-limit guard so users can switch variables
     # even when the current selection cannot be plotted.
-    with st.container(border=True):
-        st.markdown("##### Section variable")
-        target_col = st.selectbox(
-            "Target parameter",
-            ["d18O", "Salinity", "Temperature_degC", "dD", "d-excess"],
-            key=target_state_key,
-        )
-        st.caption("Changes the section plot, colour scale, and map overlay.")
+    # Keep the figure controls above the section, with a bounded scrolling panel.
+    # 断面図の直上に設定をまとめ、パネル内でスクロールできるようにする。
+    st.subheader(
+        "Vertical Section Plot",
+        help=(
+            "Light shading marks original grid cells filled by nearest-neighbor extrapolation "
+            "where cubic and linear interpolation cannot provide values, including locations far "
+            "from observations. Check sample locations when interpreting the section. Smoothing "
+            "can spread their influence beyond the shading. Unshaded areas can also contain "
+            "interpolated values rather than observations. Where seafloor depth is unavailable, "
+            "values may be shown below the actual seafloor."
+            " To save a PNG, hover over the plot and click the camera icon in its upper-right toolbar."
+        ),
+    )
+    with st.popover(
+        f':blue-background[**{getattr(envgeo_utils, "FIGURE_CONTROLS_LABEL", "Figure controls")} (click to open)**]',
+        **envgeo_utils.stretch_width_kwargs(st.popover),
+    ):
+        figure_controls = st.container(height=240, border=False, key="vertical_section_figure_controls")
+        with figure_controls:
+            st.caption(":blue[**Changes in this section are applied automatically. Scroll to see all settings.**]")
+            st.markdown("**Plot parameter**")
+            target_col = st.selectbox(
+                "Target parameter",
+                ["d18O", "Salinity", "Temperature_degC", "dD", "d-excess"],
+                key=target_state_key,
+                help="Changes the section plot, color scale, and map overlay.",
+            )
+            # Reserve positions for controls whose ranges depend on section data.
+            # 断面データに依存する色・軸設定の表示位置を先に確保する。
+            color_controls_slot = st.empty()
+            axis_controls_slot = st.empty()
+            st.markdown("**Interpolation**")
+            interpolation_left, interpolation_right = st.columns(2)
+            with interpolation_left:
+                grid_res = st.select_slider("Resolution", options=[30, 50, 70, 90, 110, 130, 150, 180], value=70)
+            with interpolation_right:
+                smoothness = st.slider("Smoothing (visual only)", 0.0, 5.0, 1.0)
+            # Seafloor options affect the interpolation mask and fill.
+            # 海底設定は補間値のマスクと延長に影響する。
+            st.markdown("**Seafloor / bathymetry**")
+            show_seafloor = st.checkbox("Show seafloor", value=True, key="vertical_section_show_seafloor")
+            uploaded_bathy = None
+            bathy_source = BATHY_SOURCE_GEBCO
+            bottom_fill_limit_m = 250.0
+            bottom_is_observed = False
+            if show_seafloor:
+                # Keep numeric and source choices while their widgets are hidden.
+                # 設定欄の非表示中も選択した値を保持する。
+                source_key = "vertical_section_bathy_source"
+                fill_key = "vertical_section_bottom_fill_limit"
+                if source_key not in st.session_state:
+                    st.session_state[source_key] = st.session_state.get("vertical_section_saved_bathy_source", BATHY_SOURCE_GEBCO)
+                if fill_key not in st.session_state:
+                    st.session_state[fill_key] = st.session_state.get("vertical_section_saved_bottom_fill_limit", 250.0)
+                bathy_left, bathy_right = st.columns(2)
+                with bathy_left:
+                    bathy_source = st.selectbox(
+                        "Bathymetry source", [BATHY_SOURCE_OBSERVED, BATHY_SOURCE_GEBCO, BATHY_SOURCE_UPLOAD],
+                        key=source_key,
+                    )
+                with bathy_right:
+                    bottom_fill_limit_m = st.slider(
+                        "Bottom fill limit below deepest data (m)", 0.0, 1000.0, step=10.0, key=fill_key,
+                    )
+                st.session_state["vertical_section_saved_bathy_source"] = bathy_source
+                st.session_state["vertical_section_saved_bottom_fill_limit"] = bottom_fill_limit_m
+                if bathy_source == BATHY_SOURCE_UPLOAD:
+                    uploaded_bathy = st.file_uploader(
+                        "Upload bathymetry CSV/Excel", type=["csv", "txt", "xlsx", "xls"],
+                        key="vertical_section_bathy_upload",
+                        help="Columns like Longitude_degE, Latitude_degN, Depth_m are supported.",
+                    )
+                    # Reuse a file hidden by the seafloor toggle, with an explicit clear control.
+                    # 海底をオフにして隠したファイルは再利用し、解除方法も表示する。
+                    if uploaded_bathy is not None:
+                        st.session_state["vertical_section_saved_bathy_file"] = uploaded_bathy
+                        st.session_state["vertical_section_reuse_bathy_file"] = False
+                    elif st.session_state.get("vertical_section_reuse_bathy_file"):
+                        uploaded_bathy = st.session_state.get("vertical_section_saved_bathy_file")
+                        if uploaded_bathy is not None:
+                            st.caption(f"Using previously uploaded bathymetry: {uploaded_bathy.name}")
+                            if st.button("Clear previous bathymetry file", key="vertical_section_clear_saved_bathy"):
+                                st.session_state.pop("vertical_section_saved_bathy_file", None)
+                                st.session_state["vertical_section_reuse_bathy_file"] = False
+                                st.rerun()
+                    else:
+                        # The file was removed from the active uploader.
+                        # 表示中のアップローダーで解除されたファイルは再利用しない。
+                        st.session_state.pop("vertical_section_saved_bathy_file", None)
+                if bathy_source == BATHY_SOURCE_GEBCO:
+                    st.caption(GEBCO_ATTRIBUTION)
+            elif st.session_state.get("vertical_section_saved_bathy_source") == BATHY_SOURCE_UPLOAD:
+                if st.session_state.get("vertical_section_saved_bathy_file") is not None:
+                    st.session_state["vertical_section_reuse_bathy_file"] = True
+            st.markdown("**Figure formatting**")
+            figure_height = st.number_input(
+                "Figure height (px)", min_value=500, max_value=1200, value=620,
+                step=20, key="vertical_section_figure_height",
+                help="Adjust the height of the section plot and its downloaded image.",
+            )
+            legend_position = st.selectbox(
+                "Legend position",
+                ["Above", "Below", "Upper left", "Upper right", "Lower left", "Lower right", "None"],
+                key="vertical_section_legend_position",
+                help="Choose a position above or below the plot, inside a corner, or hide the legend.",
+            )
+            isotope_style = st.selectbox(
+                "Isotope label style", envgeo_utils.ISOTOPE_LABEL_STYLES,
+                key="vertical_section_isotope_label_style",
+            )
 
     # ここでの安全ガードは corridor 投影後に実際に griddata へ渡る行数
     # (len(df_section)) だけで判定する。投影前の件数 (section_plot_allowed)
@@ -2168,6 +2531,9 @@ def main():
     # block harmless wide-filter/narrow-corridor combinations for no
     # reason, since projection itself is a cheap vectorized step. Gate the
     # genuinely expensive step (griddata) on its real input size instead.
+    if section_pending:
+        return
+
     if len(df_section) > effective_max_rows_for_section_plot:
         hard_cap_note = (
             f" (clamped from your {max_rows_for_section_plot:,}-row setting by the "
@@ -2175,6 +2541,8 @@ def main():
             if max_rows_for_section_plot > MAX_ROWS_FOR_SECTION_INTERPOLATION_HARD_CAP
             else ""
         )
+        if uploaded_plot_status is not None:
+            uploaded_plot_status.info("Uploaded points are not plotted because the section exceeds the row limit.")
         st.warning(
             f"Section plotting is disabled because {len(df_section):,} rows remain "
             f"inside the corridor/section window, exceeding the "
@@ -2182,9 +2550,6 @@ def main():
             f"interpolation{hard_cap_note}. Please narrow the corridor half-width, "
             "the A-B section, or the Data filtering selection."
         )
-        return
-
-    if section_mode == "A-B section" and not section_ready_for_plot:
         return
 
     df_bathy_loaded = None
@@ -2207,8 +2572,12 @@ def main():
             df_bathy_loaded,
         )
         default_depth_max = min(slider_depth_max, max(10.0, float(df_section["Depth_m"].max())))
-        with st.sidebar.expander("Plot scale", expanded=True):
-            plot_depth_max = st.slider(
+        slider_depth_max = include_overlay_depth_in_limit(slider_depth_max, uploaded_overlay_section)
+        with axis_controls_slot.container():
+            st.markdown("**Axis range**")
+            # Enter an exact displayed depth while retaining the automatic default.
+            # 自動初期値を保ち、表示水深を数値で指定できるようにする。
+            plot_depth_max = st.number_input(
                 "Max plotting depth (m)",
                 min_value=10.0,
                 max_value=max(10.0, slider_depth_max),
@@ -2223,17 +2592,12 @@ def main():
         return
 
     if section_mode == "A-B section" and section_crosses_antimeridian(section_vertices):
-        st.warning(
-            "This A-B line crosses the antimeridian (180°/-180° longitude) "
-            "directly. The section's along-track distance, corridor, and "
-            "seafloor geometry all use a single flat local approximation "
-            "that is not designed for this case, so results below are not "
-            "scientifically validated for a dateline-crossing section — "
-            "treat them as a rough visual reference only."
-        )
+        st.info("This section crosses the antimeridian. Distances use a local planar approximation, which may be inaccurate for long sections or near the poles.")
 
     section_colorscale = envgeo_utils.get_plotly_colormap(target_col)
     section_colorbar_settings = None
+    section_rendered = False
+    initial_plot_bounds = None
     if len(df_section) > 5:
         # 測線方向距離 x 深度 の2次元格子を作って、そこへ観測値を補間する
         # Create a 2D grid of along-section distance and depth, then interpolate observations onto it.
@@ -2247,6 +2611,7 @@ def main():
             # 点配置に応じて安全な補間法へ切り替える
             # Choose a safe interpolation path based on the geometry of the sampled points.
             z_grid, extrapolated_mask = interpolate_section_grid(df_section, target_col, x_grid, y_grid)
+            nearest_only = bool(np.all(extrapolated_mask))
 
             if show_seafloor:
                 # 海底線データは GEBCO -> upload -> 観測最深点 の順で優先する
@@ -2261,7 +2626,7 @@ def main():
                         if bottom_profile is not None and not np.isfinite(bottom_profile).any():
                             bottom_profile = None
                     except Exception:
-                        bathy_message = "Built-in GEBCO could not be read, so observed maximum depth is being used instead."
+                        bathy_message = "Built-in GEBCO could not be read."
                         bottom_profile = None
                 elif df_bathy_loaded is not None and section_mode == "A-B section":
                     bottom_profile = sample_bathymetry_along_section(
@@ -2273,12 +2638,25 @@ def main():
                     if bottom_profile is not None and not np.isfinite(bottom_profile).any():
                         bottom_profile = None
                 else:
+                    bottom_is_observed = True
                     bottom_profile = build_bottom_profile_generic(df_section, "SectionDistance_km", xi)
 
                 if bottom_profile is None:
                     if bathy_source == BATHY_SOURCE_GEBCO and section_mode == "A-B section" and bathy_message is None:
-                        bathy_message = "Built-in GEBCO returned no valid profile here, so observed maximum depth is being used instead."
+                        bathy_message = "Built-in GEBCO returned no valid profile here."
                     bottom_profile = build_bottom_profile_from_observations(df_section, xi)
+                    bottom_is_observed = True
+                    if bathy_source == BATHY_SOURCE_UPLOAD and section_mode == "A-B section":
+                        fallback_note = ("Uploaded bathymetry is unavailable; observed deepest samples are used as an approximate line, not actual seafloor depth."
+                                         if bottom_profile is not None else "Uploaded bathymetry is unavailable, and an observed-depth line could not be estimated.")
+                        bathy_message = f"{bathy_message} {fallback_note}" if bathy_message else fallback_note
+                    elif bathy_source == BATHY_SOURCE_GEBCO and section_mode == "A-B section":
+                        bathy_message = ((bathy_message or "Built-in GEBCO is unavailable.") +
+                                         (" Observed deepest samples are used as an approximate line, not actual seafloor depth."
+                                          if bottom_profile is not None else " An observed-depth line could not be estimated."))
+                elif bathy_source == BATHY_SOURCE_UPLOAD and section_mode == "A-B section" and df_bathy_loaded is None:
+                    fallback_note = "Uploaded bathymetry is unavailable; observed deepest samples are used as an approximate line, not actual seafloor depth."
+                    bathy_message = f"{bathy_message} {fallback_note}" if bathy_message else fallback_note
             else:
                 bottom_profile = None
 
@@ -2328,13 +2706,45 @@ def main():
             value_max = float(min(scale_max, d_max))
             if value_min >= value_max:
                 value_min, value_max = scale_min, scale_max
-            with st.sidebar.expander("Color scale", expanded=True):
-                z_min, z_max = st.slider(
-                    f"{target_col} scale",
-                    scale_min,
-                    scale_max,
-                    (value_min, value_max),
+            with color_controls_slot.container():
+                st.markdown("**Colors**")
+                # Separate numeric bounds make small changes precise.
+                # 最小値・最大値を分けて入力し、細かい調整を可能にする。
+                color_left, color_right = st.columns(2)
+                with color_left:
+                    z_min = st.number_input(
+                        "Color minimum", min_value=scale_min, max_value=scale_max,
+                        value=value_min, step=0.01, format="%.2f",
+                        key=f"vertical_section_color_min::{target_col}::{value_min:.12g}::{scale_min:.12g}::{scale_max:.12g}",
+                    )
+                with color_right:
+                    z_max = st.number_input(
+                        "Color maximum", min_value=scale_min, max_value=scale_max,
+                        value=value_max, step=0.01, format="%.2f",
+                        key=f"vertical_section_color_max::{target_col}::{value_max:.12g}::{scale_min:.12g}::{scale_max:.12g}",
+                    )
+                if z_min >= z_max:
+                    st.warning("Color minimum must be less than the maximum; using the automatic range until corrected.")
+                    z_min, z_max = value_min, value_max
+                st.markdown("**Contour lines**")
+                label_color_col, label_line_col = st.columns(2)
+                with label_color_col:
+                    show_color_labels = st.checkbox("Show values on Color plot", value=False,
+                                                    key="vertical_section_color_contour_labels")
+                with label_line_col:
+                    show_line_labels = st.checkbox("Show values on Line plot", value=True,
+                                                   key="vertical_section_line_contour_labels")
+                span = z_max - z_min
+                spacing_digits = min(12, max(2, int(max(0, -np.floor(np.log10(span)))) + 3))
+                spacing_step = float(f"{span / 100:.{spacing_digits}f}") or 10.0 ** -spacing_digits
+                contour_spacing = st.number_input(
+                    "Contour interval", min_value=0.0, value=0.0, step=spacing_step,
+                    format=f"%.{spacing_digits}f", key=f"vertical_section_contour_spacing::{target_col}",
+                    help="0 = automatic. Set a larger interval for fewer contour lines and labels.",
                 )
+                if contour_spacing > 0 and span / contour_spacing > 300:
+                    st.warning("Contour interval is too small (more than 300 levels); using automatic spacing.")
+                    contour_spacing = 0.0
                 colormap_options = envgeo_utils.get_plotly_colormap_options(
                     target_col
                 )
@@ -2352,13 +2762,17 @@ def main():
                         "its matching uploaded-data markers."
                     ),
                 )
+                reverse_colormap = st.checkbox("Reverse colormap", value=False, key="vertical_section_reverse_colormap")
                 section_colorscale = envgeo_utils.get_plotly_colormap(
                     target_col,
                     selected_colormap_label,
+                    reverse=reverse_colormap,
                 )
+                # Place numeric colorbar dimensions side by side.
+                # カラーバーの長さと太さを数値入力で横に並べる。
                 colorbar_col1, colorbar_col2 = st.columns(2)
                 with colorbar_col1:
-                    colorbar_thickness = st.slider(
+                    colorbar_thickness = st.number_input(
                         "Colorbar thickness",
                         min_value=10,
                         max_value=40,
@@ -2376,7 +2790,7 @@ def main():
                         key="vertical_section_colorbar_font_size",
                     )
                 with colorbar_col2:
-                    colorbar_length = st.slider(
+                    colorbar_length = st.number_input(
                         "Colorbar length",
                         min_value=40,
                         max_value=100,
@@ -2407,7 +2821,26 @@ def main():
                     colorbar_font_size,
                     colorbar_tick_count,
                 )
+                # Format only the colorbar label / カラーバーの表記だけを変更する。
+                section_colorbar_settings["title"]["text"] = envgeo_utils.isotope_figure_label(target_col, isotope_style, plotly=True)
 
+            # Missing bottom data can also represent land; do not identify the cause.
+            # 欠損は陸地を含みうるため原因を断定しない。
+            bottom_unavailable = show_seafloor and (bottom_profile is None or not np.isfinite(bottom_profile).all())
+            if show_seafloor and bottom_is_observed and bottom_profile is not None and np.isfinite(bottom_profile).any():
+                if section_mode == "Axis-based" and bathy_source != BATHY_SOURCE_OBSERVED:
+                    st.caption(":blue[Axis-based sections use observed deepest samples; the selected bathymetry source is not used. This approximate line is not the actual seafloor.]")
+                else:
+                    st.caption(":blue[The line connects observed deepest samples as an approximation; it is not the actual seafloor.]")
+            if bottom_unavailable:
+                st.caption(":blue[Shaded bands indicate where seafloor is unavailable. Values remain visible, but may be below the actual seafloor; interpret with care.]")
+            extrapolation_notice = section_extrapolation_notice(extrapolated_mask, nearest_only)
+            if extrapolation_notice:
+                st.caption(f":blue[{extrapolation_notice}]")
+            initial_plot_bounds = section_plot_bounds(
+                xi, yi, df_section, uploaded_overlay_section, uploaded_style, plot_depth_max
+            )
+            range_notice = st.empty()
             envgeo_utils.render_card_tab_style()
             tab_color, tab_line = st.tabs(["🎨 Color", "📈 Line"])
             with tab_color:
@@ -2430,6 +2863,12 @@ def main():
                         colorscale=section_colorscale,
                         colorbar_settings=section_colorbar_settings,
                         extrapolated_mask=extrapolated_mask,
+                        legend_position=legend_position,
+                        figure_height=figure_height,
+                        show_contour_labels=show_color_labels,
+                        contour_spacing=contour_spacing,
+                        mark_unavailable_bottom=show_seafloor and bottom_profile is None,
+                        bottom_label="Observed deepest samples" if bottom_is_observed else "Seafloor",
                     ),
                     **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
                 )
@@ -2453,12 +2892,39 @@ def main():
                         colorscale=section_colorscale,
                         colorbar_settings=section_colorbar_settings,
                         extrapolated_mask=extrapolated_mask,
+                        legend_position=legend_position,
+                        figure_height=figure_height,
+                        show_contour_labels=show_line_labels,
+                        contour_spacing=contour_spacing,
+                        mark_unavailable_bottom=show_seafloor and bottom_profile is None,
+                        bottom_label="Observed deepest samples" if bottom_is_observed else "Seafloor",
                     ),
                     **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
                 )
+            section_rendered = True
+            if not uploaded_overlay_section.empty and uploaded_style:
+                classified = add_section_range_columns(
+                    uploaded_overlay_section, uploaded_overlay_section, initial_plot_bounds
+                )
+                outside_count = int(classified["Within plot range"].eq(False).sum())
+                if outside_count:
+                    range_notice.caption(
+                        f":blue[Uploaded points: {len(classified):,} added to the plot; "
+                        f"{outside_count:,} outside the initial axis range.]",
+                        help="Point centres are compared with the initial horizontal and depth axis limits. Zoom and legend changes are not reflected.",
+                    )
+            if uploaded_plot_status is not None:
+                uploaded_plot_status.caption(
+                    f"Uploaded section overlay: {len(uploaded_overlay_section):,} / {len(uploaded_df):,} "
+                    "filtered uploaded rows included in the section plot trace."
+                )
         except Exception as exc:
+            if uploaded_plot_status is not None:
+                uploaded_plot_status.info("Uploaded points are not plotted because section interpolation failed.")
             st.error(f"Interpolation error: {exc}")
     else:
+        if uploaded_plot_status is not None:
+            uploaded_plot_status.info("Uploaded points are not plotted because the section has insufficient data for interpolation.")
         if section_mode == "A-B section":
             st.warning(
                 f"Insufficient points inside the A-B corridor for interpolation. "
@@ -2472,15 +2938,27 @@ def main():
         st.info(bathy_message)
 
     st.markdown("---")
-    st.subheader("Section Map")
+    st.subheader("Section Overview Map")
+    # Explain this map's role and distinguish uploaded overlay from section inputs.
+    # 断面候補と全アップロード地点の違いを明示する。
+    map_note = "Review the section line and candidate locations."
+    if not uploaded_df.empty:
+        map_note += " All filtered uploaded locations with valid coordinates are shown, including those outside the section."
+    st.caption(map_note)
     # Map style is governed by the shared Map controls above; no duplicate widget here.
     # 地図スタイルは上部の共通 Map controls で設定済み。ここに同キーの widget は置かない。
     df_map_background = reference_df_f.dropna(
         subset=["Longitude_degE", "Latitude_degN"]
     ).copy()
+    # Uploaded samples remain in the section calculation but are drawn once
+    # by the overlay rather than also as reference section points.
+    # アップロード試料は断面計算に残し、地図上では重ね描きにまとめる。
+    reference_section_map = df_section.loc[
+        df_section['Dataset'].ne(envgeo_utils.UPLOADED_DATA_LABEL)
+    ].copy()
     if section_mode == "A-B section":
         map_fig = create_station_map(
-            df_section,
+            reference_section_map,
             section_vertices,
             sample_name="Samples used for section",
             line_name="A-B Section",
@@ -2492,12 +2970,12 @@ def main():
             show_corridor=show_section_corridor,
             corridor_km=corridor_km,
         )
-    else:
+    elif not df_section.empty:
         line_data = df_section.sort_values("SectionDistance_km")
         start_pt = line_data.iloc[0]
         end_pt = line_data.iloc[-1]
         map_fig = create_station_map(
-            df_section,
+            reference_section_map,
             section_vertices_from_ab(
                 float(start_pt["Latitude_degN"]),
                 float(start_pt["Longitude_degE"]),
@@ -2513,6 +2991,20 @@ def main():
             map_mode=map_mode,
         )
 
+    else:
+        # A blank section can still show the filtered station background.
+        # 断面対象が空でもフィルター済み観測点の背景地図を表示する。
+        map_fig = go.Figure()
+        if not df_map_background.empty:
+            map_fig.add_trace(go.Scattermapbox(
+                lat=df_map_background["Latitude_degN"], lon=df_map_background["Longitude_degE"],
+                mode="markers", marker=dict(size=6, color="lightgray", opacity=0.35),
+                name="Filtered stations",
+            ))
+        map_fig = envgeo_utils.apply_standard_map_layout(map_fig, height=480)
+        map_fig = envgeo_utils.apply_map_style(map_fig, map_mode)
+        envgeo_utils.add_coastline_overlay(map_fig)
+
     map_color_range = None
     if "z_min" in locals() and "z_max" in locals() and z_min < z_max:
         map_color_range = (z_min, z_max)
@@ -2524,12 +3016,20 @@ def main():
         colorscale=section_colorscale,
         color_range=map_color_range,
         show_nodata=True,
+        colorbar_title=envgeo_utils.isotope_figure_label(target_col, isotope_style, plotly=True),
     )
 
+    map_fig = envgeo_user_data.standardize_sampling_map_legend(map_fig)
     st.plotly_chart(
         map_fig,
         config={"scrollZoom": True},
         **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
+    )
+    envgeo_utils.download_map_html_with_help(
+        "Download map as HTML",
+        envgeo_utils.figure_to_self_contained_html(map_fig),
+        envgeo_utils.build_figure_filename("vertical_section_map", extension="html"),
+        key="vertical_section_map_html",
     )
     if not uploaded_df.empty:
         uploaded_map_excluded = len(uploaded_df) - uploaded_map_count
@@ -2544,34 +3044,75 @@ def main():
             )
         )
 
-    with st.expander("Section dataset (CSV)", expanded=False):
-        # 断面描画に実際に使ったデータだけを、見やすい列順で表示する
-        # Show only the dataset actually used for plotting, with a readable column order.
-        preferred_cols = [
-            "reference",
-            "Cruise",
-            "Station",
-            "Date",
-            "Year",
-            "Month",
-            "Longitude_degE",
-            "Latitude_degN",
-            "Depth_m",
-            "SectionDistance_km",
-            "CrossTrack_km",
-            "Temperature_degC",
-            "Salinity",
-            "d18O",
-            "dD",
-        ]
-        selected_cols = [col for col in preferred_cols if col in df_section.columns]
-        if not selected_cols:
-            selected_cols = df_section.columns.tolist()
+    # Match the downloadable filtered-data heading used on other pages.
+    # 他ページと同じ見出しでフィルター済みCSVを案内する。
+    st.subheader("Filtered Datasets (CSV Download)")
+    envgeo_utils.render_csv_download_guidance()
+    st.caption(
+        "Filtered datasets contain all rows after filtering, including rows not used in the section. "
+        "Section plot data contains interpolation inputs and uploaded overlay points."
+    )
+    for label, frame, plotted_frame, suffix in (
+        ('Filtered reference dataset (CSV)', reference_df_f, df_section, 'reference'),
+        ('Filtered uploaded dataset (CSV)', uploaded_df, uploaded_overlay_section, 'uploaded'),
+    ):
+        if suffix == 'uploaded' and frame.empty:
+            continue
+        table = frame.copy()
+        plotted_ids = plotted_frame.get('_section_export_row_id', pd.Series(dtype=int))
+        table['Plotted'] = table['_section_export_row_id'].isin(plotted_ids) & section_rendered
+        table['Plot exclusion reason'] = ''
+        reasons = pd.Series('', index=table.index, dtype=object)
+        for column in required_section_columns:
+            values = table[column] if column in table else pd.Series(float('nan'), index=table.index)
+            missing = ~np.isfinite(pd.to_numeric(values, errors='coerce'))
+            reasons.loc[missing] = reasons.loc[missing].apply(
+                lambda text: (text + '; ' if text else '') + f'Missing or invalid {column}'
+            )
+        latitude = pd.to_numeric(table.get('Latitude_degN', pd.Series(np.nan, index=table.index)), errors='coerce')
+        bad_latitude = np.isfinite(latitude) & ~latitude.between(-90, 90)
+        reasons.loc[bad_latitude] = reasons.loc[bad_latitude].apply(
+            lambda text: (text + '; ' if text else '') + 'Latitude outside valid range'
+        )
+        not_plotted = ~table['Plotted']
+        if not include_unknown_month:
+            missing_month = section_month_mask(table)
+            reasons.loc[not_plotted & missing_month] = reasons.loc[not_plotted & missing_month].apply(
+                lambda text: (text + '; ' if text else '') + 'Unknown month excluded by section setting'
+            )
+        reasons.loc[not_plotted & reasons.eq('')] = (
+            'Section plot unavailable' if not section_rendered else
+            'Outside section corridor or unavailable for section plotting'
+        )
+        table['Plot exclusion reason'] = reasons.where(not_plotted, '')
+        table = add_section_range_columns(table, plotted_frame, initial_plot_bounds, section_rendered)
+        table = table.drop(columns=['_section_export_row_id'])
+        with st.expander(label, expanded=False):
+            st.caption('Plotted means added to the section plot, not necessarily visible. Within plot range compares point centres with the initial axis limits; zoom and legend changes are not included. Blank means no point was added.')
+            st.dataframe(table.astype(str).replace(['<NA>', 'nan', 'NaT', 'None'], ''))
+            st.download_button(f'Download filtered {suffix} data (CSV)', table.to_csv(index=False).encode('utf-8-sig'),
+                               file_name=f'vertical_section_{suffix}.csv', mime='text/csv',
+                               key=f'vertical_section_filtered_{suffix}_csv')
 
-        df_section_table = df_section[selected_cols].copy()
-        df_section_table = df_section_table.dropna(how="all")
-        df_section_table = df_section_table.astype(str)
-        st.dataframe(df_section_table)
+    # Separate actual interpolation inputs from uploaded overlay-only rows.
+    # 補間に使った行とアップロード点のみを表示した行を区別する。
+    with st.expander("Section plot data (CSV)", expanded=False):
+        st.caption(
+            "Rows used for interpolation and uploaded points drawn on the section. "
+            "Columns identify each role; rows beyond the displayed depth may still be used in interpolation. "
+            "This list reflects the original plot, not interactive legend visibility."
+        )
+        if section_rendered:
+            section_export = build_section_plot_export(df_section, uploaded_overlay_section, initial_plot_bounds)
+            st.caption(f"Section plot data: {len(section_export):,} unique rows.")
+            st.dataframe(section_export.astype(str).replace(['<NA>', 'nan', 'NaT', 'None'], ''))
+            st.download_button(
+                'Download section plot data (CSV)', section_export.to_csv(index=False).encode('utf-8-sig'),
+                file_name='vertical_section_plot_data.csv', mime='text/csv',
+                key='vertical_section_plot_data_csv',
+            )
+        else:
+            st.caption("No section plot was created, so there are no plotted rows to export.")
 
 
 if __name__ == "__main__":
