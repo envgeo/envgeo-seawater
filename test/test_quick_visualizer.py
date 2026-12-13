@@ -225,7 +225,7 @@ def test_quick_caption_distinguishes_invalid_axes_from_hidden_missing_color(p05)
 def test_geographic_view_handles_no_plottable_rows(p05):
     frame = pd.DataFrame({"Longitude_degE": [None, 130.], "Latitude_degN": [30., 31.],
                           "Depth_m": [10., 20.], "color": [1., None]})
-    figure, count = p05.create_geographic(frame, "color", {}, False, "None")
+    figure, count = p05.create_geographic(frame, "color", {}, False)
     assert figure is None
     assert count == 0
 
@@ -351,21 +351,19 @@ def test_origin_col_not_in_hover_body(p05):
     )
 
 
-def test_sample_rows_prioritizes_upload_and_keeps_csv_source_unchanged(p05):
+def test_sample_rows_keeps_csv_source_unchanged(p05):
     origin = p05._ORIGIN_COL
     frame = pd.DataFrame({origin: ["Reference data"] * 100 + ["User-uploaded data"] * 3,
                           "value": range(103)})
     selected, sampled = p05.sample_rows(frame, 10)
     assert sampled and len(selected) == 10
-    assert set(selected.loc[selected[origin].eq("User-uploaded data"), "value"]) == {100, 101, 102}
     assert len(frame) == 103
     assert selected.equals(p05.sample_rows(frame, 10)[0])
 
 
 def test_sample_rows_caps_uploads_when_they_exceed_limit(p05):
     origin = p05._ORIGIN_COL
-    frame = pd.DataFrame({origin: ["Reference data"] * 3 + ["User-uploaded data"] * 12,
-                          "value": range(15)})
+    frame = pd.DataFrame({origin: ["User-uploaded data"] * 15, "value": range(15)})
     selected, sampled = p05.sample_rows(frame, 10)
     assert sampled and len(selected) == 10
     assert selected[origin].eq("User-uploaded data").all()

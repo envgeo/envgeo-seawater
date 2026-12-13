@@ -75,7 +75,7 @@ along with selected beta and local-development pages:
   Interactive 3D/4D seawater visualizer for longitude, latitude, depth, and selected variables.
 
 - `pages/05_[Utils]_User_Data_Check_Quick_Visualizer.py`
-  User Data Check & Quick Visualizer for reference and CSV/XLSX upload data. It combines shared filtering, missing-value and quality review, 2D Map, Salinity-d18O, Temperature-Salinity, arbitrary 2D/3D/4D, geographic 3D, and filtered CSV export.
+  User Data Check & Quick Visualizer for CSV/XLSX uploads. It combines shared filtering, missing-value and quality review, 2D Map, Salinity-d18O, Temperature-Salinity, arbitrary 2D/3D/4D, geographic 3D, and filtered CSV export.
 
 - `pages/06_[Utils]_Data_Overlap_Check.py`
   Read-only cross-dataset overlap screening for bundled reference datasets and one session-only uploaded table. It separates Strong and Review candidates, exports matching evidence, and supports optional reversible display screening while preserving all source records.

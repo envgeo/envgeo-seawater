@@ -37,7 +37,7 @@ stable-release workflow.
 - Some workflows call existing page files for compatibility.
 - Individual visualization pages remain first-class workflows. The public
   **User Data Check & Quick Visualizer** now provides the upload-first
-  validation, reference comparison, and simple diagnostic role formerly
+  validation and simple diagnostic role formerly
   planned as an independent User Data Validator.
 - Integrated Visualizer remains a permanent development workspace, rather than a
   normal public workflow or a stable-release feature.

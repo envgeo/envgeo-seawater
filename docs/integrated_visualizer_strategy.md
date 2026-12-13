@@ -27,7 +27,7 @@ historical migration notes below describe the former implementation and plan.
 
 The planned independent User Data Validator is now implemented as the public
 **User Data Check & Quick Visualizer** (page 05). It provides the upload-first
-quality review, missing-value checks, reference comparison, shared Data
+quality review, missing-value checks, shared Data
 filtering, simple 2D--4D plots, maps, and filtered CSV export. Page 90 remains
 a transitional integration/development page; do not move new public workflow
 features back into it.
@@ -39,8 +39,8 @@ local section calculation. Pages 03 and 04 remain outside the upload rollout.
 ## Decision
 
 Individual visualization pages remain first-class EnvGeo-Seawater workflows.
-Uploaded-data validation and comparison are provided by the public User Data
-Check & Quick Visualizer. Integrated Visualizer remains a permanent
+Uploaded-data validation is provided by the public User Data Check & Quick
+Visualizer; comparison with bundled data is available on individual visualization pages. Integrated Visualizer remains a permanent
 development workspace rather than a normal public workflow. Its default role
 is to retain session-only uploads while testing existing-page workflows.
 

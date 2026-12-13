@@ -14,10 +14,8 @@ shared Data filtering, and simple 2D–4D exploration.
 2. Review the recognized columns. Any numeric columns can be used as 2D/3D
    axes; assign longitude, latitude, and depth in **Uploaded data columns**
    when a geographic map or geographic 3D view is needed.
-3. Keep **Comparison data source** as `None` for an upload-only view, or add a
-   curated reference source for context.
-4. In Data filtering, choose `Uploaded data`, reference datasets, or both, and
-   click **Apply settings**.
+3. Use Data filtering to select the uploaded data and click **Apply settings**.
+4. To compare with bundled data, use the other visualization pages.
 5. Review **Figure candidates preview and filtered CSV** and **Overview & Quality**. Open **Shared figure controls** for axes, color, palette, missing-color visibility, row limit, and map region; use each tab's controls for settings specific to that view.
 6. Choose a plot or map tab and download its interactive HTML, or download all filtered rows as CSV from the preview or **Data & Export**.
 
@@ -51,16 +49,15 @@ browser-session upload. It does not modify any local file or bundled dataset.
   and depth columns.
 - **Data & Export**: filtered table and CSV download.
 
-When the row limit is reached, uploaded rows are selected first and reference rows fill the remaining slots. If uploaded rows alone exceed the limit, they are sampled to that limit; this affects figure candidates, not the full filtered CSV.
+When uploaded rows exceed the row limit, a reproducible sample is used for figures; the filtered CSV still contains all filtered rows.
 
-The preview contains the figure candidates after the row limit is applied; the CSV contains all filtered rows. Each figure reports plotted and excluded candidate rows. Map counts can include eligible locations outside the visible map extent. For color-mapped data, missing-color reference and uploaded points can be shown or hidden separately; uploaded fixed-color points do not require a color value unless it is also an axis. **Reverse colormap** applies to all four figure/map tabs and is off by default.
+The preview contains the figure candidates after the row limit is applied; the CSV contains all filtered rows. Each figure reports plotted and excluded candidate rows. Map counts can include eligible locations outside the visible map extent. Missing-color uploaded points can be shown or hidden; fixed-color points do not require a color value unless it is also an axis. **Reverse colormap** applies to all four figure/map tabs and is off by default.
 
 ## Performance And Data Handling
 
 The default **Maximum plotted rows** is 5,000 for responsive Plotly figures.
 The information message states when this cap is active; raise it to at most
-50,000 when the browser and dataset permit. Uploaded files and temporary
-reference-plus-upload data remain in the current Streamlit session only and
+50,000 when the browser and dataset permit. Uploaded files remain in the current Streamlit session only and
 are not saved by the app. Uploading does not alter bundled reference datasets
 or optional persistent **User Excel data**.
 

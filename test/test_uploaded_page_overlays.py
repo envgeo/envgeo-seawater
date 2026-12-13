@@ -94,6 +94,8 @@ def test_uploaded_geographic_filter_switch_preserves_map(page_name):
         'dD':[-2.,-1.,-3.,0.],
     }
     app = _run_page(page_name, data)
+    if page_name.startswith('31_'):
+        assert any(item.label.startswith('Area map: EnvGeo Dataset') for item in app.sidebar.expander)
     select = next(x for x in app.sidebar.selectbox if x.label == 'Area filter preset')
     select.set_value('Japan and surrounding area')
     next(x for x in app.button if x.label == 'Apply settings').click()
@@ -1340,17 +1342,31 @@ def test_mapping_warns_for_narrow_linear_contour():
     assert not any("Nearest-neighbor interpolation is used" in str(item.value) for item in app.warning)
 
 
-def test_quick_visualizer_supports_shared_uploaded_4d_data():
+def test_quick_visualizer_supports_shared_uploaded_4d_data(monkeypatch):
+    import io
+    import streamlit as st
+
+    def unexpected_reference_load(*args, **kwargs):
+        raise AssertionError("Quick Visualizer must not load bundled comparison data")
+    monkeypatch.setattr(envgeo_utils, "load_isotope_data", unexpected_reference_load)
+    downloads = []
+    original_download = st.download_button
+    def capture_download(label, data, *args, **kwargs):
+        if label == "Download filtered uploaded data (CSV)":
+            downloads.append(data)
+        return original_download(label, data, *args, **kwargs)
+    monkeypatch.setattr(st, "download_button", capture_download)
     app = _run_page(
         "05_[Utils]_User_Data_Check_Quick_Visualizer.py",
         {
-            "Longitude_degE": [135.0, 136.0, 137.0],
+            "Longitude_degE": [135.0, 136.0, "139°46′01″"],
             "Latitude_degN": [35.0, 36.0, 37.0],
             "Depth_m": [10.0, 20.0, 30.0],
             "Salinity": [34.5, 34.7, 34.9],
             "d18O": [0.1, 0.2, 0.3],
             "dD": [1.0, 2.0, 3.0],
             "Temperature_degC": [18.0, 17.0, 16.0],
+            "Custom note": ["alpha", "beta", "gamma"],
         },
     )
 
@@ -1359,10 +1375,9 @@ def test_quick_visualizer_supports_shared_uploaded_4d_data():
         {item.label for item in app.tabs}
     )
     assert len(app.get("popover")) > 0
-    comparison_source = next(
-        item for item in app.radio if item.label.startswith("Comparison data source")
-    )
-    assert comparison_source.value == "None"
+    assert not any(item.label.startswith("Comparison data source") for item in app.radio)
+    assert not any(item.label.startswith("Reference context") for item in app.selectbox)
+    assert not any(item.label.startswith("Area map: EnvGeo Dataset") for item in app.sidebar.expander)
     dataset_selector = next(
         item for item in app.sidebar.multiselect if item.label == "Choose datasets"
     )
@@ -1375,6 +1390,11 @@ def test_quick_visualizer_supports_shared_uploaded_4d_data():
         if item.label == "Color / fourth dimension (optional)"
     ).value == "Temperature_degC"
     assert len(app.get("plotly_chart")) == 4
+    assert downloads and all(data.startswith(b"\xef\xbb\xbf") for data in downloads)
+    saved = pd.read_csv(io.BytesIO(downloads[-1]))
+    assert saved["Custom note"].tolist() == ["alpha", "beta", "gamma"]
+    assert "139°46′01″" in saved.to_string()
+    assert "could not be read as a number" in saved.to_string()
 
 
 def test_quick_visualizer_2d_map_enables_mouse_wheel_zoom():
@@ -1471,7 +1491,6 @@ def test_quick_visualizer_geographic_scene_has_page04_style_projection(monkeypat
         "Temperature_degC",
         {"color": "#cccccc", "size": 16, "marker": "D", "alpha": 0.9, "outline_width": 1, "outline_color": "#111111"},
         True,
-        "None",
     )
 
     assert count == 3

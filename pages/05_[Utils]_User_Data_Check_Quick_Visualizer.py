@@ -29,7 +29,6 @@ import envgeo_utils
 # =============================================================================
 version = "1.3.6.dev0"
 NO_COLOR = "No color"
-NO_COMPARISON_DATA = "None"
 PLOTLY_MARKERS = {"D": "diamond", "o": "circle", "s": "square", "^": "triangle-up", "*": "star", "X": "x"}
 MAX_HOVER_COLUMNS = 30
 MAX_HOVER_VALUE_LENGTH = 120
@@ -250,19 +249,10 @@ def add_quick_traces(figure, dataframe, axes, color_column, style, palette_label
 
 
 def sample_rows(dataframe, maximum_rows):
-    """Keep uploaded rows first within the reproducible figure candidate limit."""
+    """Sample figure candidates reproducibly without changing CSV data."""
     if len(dataframe) <= maximum_rows:
         return dataframe, False
-    if _ORIGIN_COL not in dataframe.columns:
-        return dataframe.sample(n=maximum_rows, random_state=42), True
-    uploaded_mask = dataframe[_ORIGIN_COL].eq("User-uploaded data").fillna(False)
-    uploaded = dataframe.loc[uploaded_mask]
-    reference = dataframe.loc[~uploaded_mask]
-    if len(uploaded) >= maximum_rows:
-        return uploaded.sample(n=maximum_rows, random_state=42), True
-    available = maximum_rows - len(uploaded)
-    selected_reference = reference.sample(n=available, random_state=42)
-    return pd.concat([selected_reference, uploaded]), True
+    return dataframe.sample(n=maximum_rows, random_state=42), True
 
 
 def marker_settings(style, color=None, color_column=None, palette_label=None):
@@ -480,7 +470,7 @@ def _geographic_scene(rows, region_bounds=None, longitude_center=0):
 
 
 def create_geographic(
-    dataframe, color_column, style, coastline, reference_source, region_bounds=None,
+    dataframe, color_column, style, coastline, region_bounds=None,
     palette_label=None, longitude_center=0,
 ):
     """Create the page-04-style map-depth view / 04ページ準拠の地理3D図を作成する。"""
@@ -495,11 +485,6 @@ def create_geographic(
     scene, depth_top, depth_bottom = _geographic_scene(rows, region_bounds, longitude_center)
     lon_range = scene["xaxis"]["range"]
     lat_range = scene["yaxis"]["range"]
-    if reference_source != "None":
-        reference = envgeo_utils.load_isotope_data(reference_source)
-        if not reference.empty:
-            reference = plot_rows(reference, columns)
-            figure.add_trace(go.Scatter3d(x=_normalize_longitude(reference[columns[0]], longitude_center), y=reference[columns[1]], z=reference[columns[2]], mode="markers", name="Reference context", marker={"size": 2, "color": "#999999", "opacity": 0.28}, hoverinfo="skip", showlegend=False))
     if coastline:
         coastline_lon, coastline_lat = envgeo_utils.load_coastline_data(envgeo_utils.data_source_GLOBAL, resolution="50m")
         coast_lon = _normalize_longitude(coastline_lon, longitude_center)
@@ -648,7 +633,7 @@ def _user_facing_df(df):
 def main():
     """Render the upload-first visualizer / アップロード優先の可視化画面を表示する。"""
     envgeo_utils.page_heading('User Data Check & Quick Visualizer', version)
-    st.caption("Combine reference and uploaded data, check quality and missing values, then explore the filtered data as 2D–4D figures.")
+    st.caption("Check uploaded data for quality and missing values, then explore it as 2D–4D figures. Use the other pages to compare with bundled datasets.")
     # Shared session upload and editable role assignment / 共通セッションの読込と列の役割設定。
     uploaded_df = envgeo_user_data.render_upload_panel("quick_visualizer", "Any numeric columns can be used for 2D/3D axes. Assign longitude, latitude, and depth below to enable the geographic 3D view.")
     uploaded_df = envgeo_user_data.render_column_controls(uploaded_df, {}, "quick_visualizer", optional_roles={"Longitude column (optional)": "Longitude_degE", "Latitude column (optional)": "Latitude_degN", "Depth column (optional)": "Depth_m"})
@@ -666,69 +651,27 @@ def main():
         outline_width_default=0.1,
     )
 
-    # Optional comparison data / 比較用の参照データは必要な場合だけ選択する。
-    ref_data = st.radio(
-        "Comparison data source (optional):",
-        (NO_COMPARISON_DATA, envgeo_utils.data_source_ENVGEO, envgeo_utils.data_source_AROUND_JAPAN, envgeo_utils.data_source_GLOBAL),
-        horizontal=True,
-        key="quick_visualizer_data_source",
-    )
-
-    # -------------------------------------------------------------------------
-    # Selected-source details / 選択した参照データの出典情報
-    # Keep the Quick Visualizer consistent with the analytical pages: the
-    # compact selector name identifies the collection, while this line retains
-    # the primary citation and the scope of the selected comparison data.
-    # Quick Visualizerでも他の解析ページと同じ出典説明を表示し、短い選択名と
-    # 原典引用・収録範囲を分けて示す。
-    # -------------------------------------------------------------------------
-    if ref_data == envgeo_utils.data_source_ENVGEO:
-        st.write(envgeo_utils.refs_ENVGEO)
-    elif ref_data == envgeo_utils.data_source_AROUND_JAPAN:
-        st.write(envgeo_utils.refs_AROUND_JAPAN)
-    elif ref_data == envgeo_utils.data_source_GLOBAL:
-        st.write(envgeo_utils.refs_GLOBAL)
-
-    reference_df = (
-        pd.DataFrame()
-        if ref_data == NO_COMPARISON_DATA
-        else envgeo_utils.load_isotope_data(ref_data)
-    )
-    if ref_data != NO_COMPARISON_DATA and reference_df.empty:
-        st.warning("No reference data are available for the selected source.")
-        return
-    # Attach internal origin column before combining so it survives filtering.
-    # combine_reference_and_uploaded_for_filtering is not modified (shared across pages).
-    # 内部出所列を結合前に付与し、フィルター後も残るようにする。
-    _USER_EXCEL_LABEL = getattr(envgeo_utils, "USER_EXCEL_DATA_LABEL", "__USER_EXCEL__")
-    _ref_to_combine = reference_df.copy() if not reference_df.empty else reference_df
-    if not _ref_to_combine.empty:
-        if "Dataset" in _ref_to_combine.columns:
-            _ref_to_combine[_ORIGIN_COL] = _ref_to_combine["Dataset"].apply(
-                lambda d: "User Excel data" if d == _USER_EXCEL_LABEL else "Reference data"
-            )
-        else:
-            _ref_to_combine[_ORIGIN_COL] = "Reference data"
     _upl_to_combine = uploaded_df.copy() if not uploaded_df.empty else uploaded_df
     if not _upl_to_combine.empty:
         _upl_to_combine[_ORIGIN_COL] = "User-uploaded data"
-    combined_df = envgeo_utils.combine_reference_and_uploaded_for_filtering(_ref_to_combine, _upl_to_combine)
+    combined_df = envgeo_utils.combine_reference_and_uploaded_for_filtering(pd.DataFrame(), _upl_to_combine)
     combined_df = ensure_common_filter_columns(combined_df)
     if combined_df.empty:
         if st.session_state.get("quick_visualizer_upload_issue"):
-            st.info("No uploaded data rows are available. Check the upload message in the sidebar or select a comparison data source.")
+            st.info("No uploaded data rows are available. Check the upload message in the sidebar.")
         else:
-            st.info("Upload a CSV/XLSX file, or select a comparison data source to begin.")
+            st.info("Upload a CSV/XLSX file to begin.")
         st.download_button("Download CSV template", envgeo_utils.build_upload_template_csv(), "envgeo_seawater_upload_template.csv", "text/csv")
         return
     filter_result = envgeo_utils.sidebar_filter_and_display(
         combined_df,
         # The filter helper needs one reference profile for default ranges.
         # Upload-only mode uses the global profile but does not load its rows.
-        envgeo_utils.data_source_GLOBAL if ref_data == NO_COMPARISON_DATA else ref_data,
+        envgeo_utils.data_source_GLOBAL,
         envgeo_utils.data_source_ENVGEO,
         envgeo_utils.data_source_AROUND_JAPAN,
         show_result_count=False,
+        show_survey_area_map=False,
     )
     filtered_df = filter_result[0]
     # Count uploaded rows from internal origin column; fall back to split_uploaded_rows if column absent.
@@ -791,22 +734,18 @@ def main():
                 help="Sets the displayed longitude-latitude extent for the 2D and 3D maps; it does not filter rows.",
             )
         if color_column != NO_COLOR:
-            missing_left, missing_right = st.columns(2)
-            with missing_left:
-                style["show_reference_missing_color"] = st.checkbox("Show reference points without color values", value=True, key="quick_ref_missing_color")
-            with missing_right:
-                style["show_uploaded_missing_color"] = st.checkbox("Show uploaded points without color values", value=True, key="quick_upload_missing_color", help="Fixed-color uploaded points are shown regardless of this option.")
+            style["show_uploaded_missing_color"] = st.checkbox("Show uploaded points without color values", value=True, key="quick_upload_missing_color", help="Fixed-color uploaded points are shown regardless of this option.")
 
     # Keep interactive figures responsive / インタラクティブ図の応答性を保つため表示行を制限する。
     displayed_df, sampled = sample_rows(filtered_df, int(maximum_rows))
     with summary_container:
-        st.subheader("Filtered integrated data")
-        st.write(f"{len(filtered_df):,} rows available (Uploaded data: {_uploaded_count:,})")
+        st.subheader("Filtered uploaded data")
+        st.write(f"{len(filtered_df):,} uploaded rows available")
         if sampled:
             shown_uploads = int(displayed_df[_ORIGIN_COL].eq("User-uploaded data").sum()) if _ORIGIN_COL in displayed_df else 0
             st.info(
                 f"Figure candidates: {len(displayed_df):,} of {len(filtered_df):,} filtered rows "
-                f"(uploaded: {shown_uploads:,} / {_uploaded_count:,}). Uploaded rows are prioritized; "
+                f"(uploaded: {shown_uploads:,} / {_uploaded_count:,}). "
                 f"Maximum plotted rows is {int(maximum_rows):,}. "
                 "Increase the setting (up to 50,000) to plot more rows."
             )
@@ -830,7 +769,7 @@ def main():
             )
             quality_rows = envgeo_utils.get_quality_rows(filtered_df)
             st.caption(f"Quality-flagged rows: {len(quality_rows):,} / {len(filtered_df):,}. See Overview & Quality for details.")
-            st.download_button("Download filtered integrated data (CSV)", _user_facing_df(filtered_df).to_csv(index=False).encode("utf-8-sig"), "envgeo_seawater_filtered_integrated_data.csv", "text/csv")
+            st.download_button("Download filtered uploaded data (CSV)", _user_facing_df(filtered_df).to_csv(index=False).encode("utf-8-sig"), "envgeo_seawater_filtered_uploaded_data.csv", "text/csv")
 
     # Use shared Streamlit-version-compatible tabs / 対応Streamlit版共通のタブ表示を使う。
     render_tab_style()
@@ -920,11 +859,6 @@ def main():
                 "Map longitude center", ["Atlantic (0°)", "Pacific (180°)"], horizontal=True,
                 help="Pacific-centred mode places the dateline near the center of the map for a continuous view of the Pacific.",
             )
-            reference_source = st.selectbox(
-                "Reference context in geographic 3D view",
-                ["None", envgeo_utils.data_source_ENVGEO, envgeo_utils.data_source_AROUND_JAPAN, envgeo_utils.data_source_GLOBAL],
-                help="Optional light-gray context points. They are not merged with uploaded data.",
-            )
         # Geographic 3-D needs assigned longitude, latitude, and depth columns.
         # 地理3Dには経度・緯度・深度の列割当が必要である。
         required = {"Longitude_degE", "Latitude_degN", "Depth_m"}
@@ -942,7 +876,6 @@ def main():
                     color_column,
                     style,
                     show_coastline,
-                    reference_source,
                     region_bounds,
                     palette_label,
                     180 if center_option.startswith("Pacific") else 0,
@@ -951,7 +884,7 @@ def main():
                 st.warning(f"Geographic 3D view could not be created: {exc}")
             else:
                 st.caption(quick_caption(displayed_df, ["Longitude_degE", "Latitude_degN", "Depth_m"], color_column, style, geographic=True))
-                st.caption("Plotted counts eligible locations, including those outside the current map view; optional reference context is not included.")
+                st.caption("Plotted counts eligible locations, including those outside the current map view.")
                 if count == 0:
                     st.info("No locations can be plotted. Check the longitude, latitude and depth columns and the missing-color display settings in Shared figure controls.")
                 else:
@@ -965,11 +898,11 @@ def main():
                     st.plotly_chart(figure, **envgeo_utils.stretch_width_kwargs(st.plotly_chart))
                     download_figure(figure, "integrated_data_geographic_3d", "quick_visualizer_download_geographic", help_text=envgeo_utils.COASTLINE_HTML_HELP)
     with tab_data:
-        st.subheader("Filtered integrated dataset")
+        st.subheader("Filtered uploaded dataset")
         st.caption("The table and CSV contain all filtered rows; figures use at most the configured maximum number of rows. This is the same CSV as in the preview above.")
         envgeo_utils.render_csv_download_guidance()
         st.dataframe(envgeo_utils.arrow_display_dataframe(_user_facing_df(filtered_df)), **envgeo_utils.stretch_width_kwargs(st.dataframe))
-        st.download_button("Download filtered integrated data (CSV)", _user_facing_df(filtered_df).to_csv(index=False).encode("utf-8-sig"), "envgeo_seawater_filtered_integrated_data.csv", "text/csv", key="quick_visualizer_download_filtered")
+        st.download_button("Download filtered uploaded data (CSV)", _user_facing_df(filtered_df).to_csv(index=False).encode("utf-8-sig"), "envgeo_seawater_filtered_uploaded_data.csv", "text/csv", key="quick_visualizer_download_filtered")
 
 
 if __name__ == "__main__":

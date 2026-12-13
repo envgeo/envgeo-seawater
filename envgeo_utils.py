@@ -3505,6 +3505,7 @@ def sidebar_filter_and_display(
     allow_upload_geographic_bypass=False,
     restored_filters=None,
     restore_prefix=None,
+    show_survey_area_map=True,
 ):
     """Render shared sidebar filters and return filtered data plus UI settings.
 
@@ -3521,6 +3522,7 @@ def sidebar_filter_and_display(
         uploaded_dataset_label: Optional Dataset chooser label for uploaded rows.
         show_result_count: Whether to render the default filtered-row count.
             件数表示を呼び出し側が行う場合はFalseにする。
+        show_survey_area_map: Whether to show the bundled EnvGeo survey map.
 
     Returns:
         tuple: (filtered_df, map_settings, colorscale_configs)
@@ -3719,10 +3721,11 @@ def sidebar_filter_and_display(
         # -------------------------------------------------------------------
         # Survey-area map for the EnvGeo core dataset / EnvGeo中核データの調査海域地図
         # -------------------------------------------------------------------
-        with st.expander("Area map: EnvGeo Dataset [ECS–Japan Sea]", expanded=False):
-            st.write('Cruise tracks and study area (2015–2021)')
-            st.caption('Click top right to expand.')
-            st.image(str(envgeo_assets.asset_path("data/sites_20230515.gif")))
+        if show_survey_area_map:
+            with st.expander("Area map: EnvGeo Dataset [ECS–Japan Sea]", expanded=False):
+                st.write('Cruise tracks and study area (2015–2021)')
+                st.caption('Click top right to expand.')
+                st.image(str(envgeo_assets.asset_path("data/sites_20230515.gif")))
 
 
             

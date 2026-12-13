@@ -63,7 +63,7 @@ EnvGeo-Seawater は、異なるデータセットとその出典情報を一体�
   経度、緯度、水深、選択変数を扱う 3D/4D 可視化ページ。
 
 - `pages/05_[Utils]_User_Data_Check_Quick_Visualizer.py`
-  参照・CSV/XLSXアップロードデータを扱う User Data Check & Quick Visualizer。共通フィルタ、欠損・品質確認、2D Map、Salinity-d18O、Temperature-Salinity、任意2D/3D/4D、地理3D、フィルタ済みCSV出力を一つの入口へまとめます。
+  CSV/XLSXアップロードデータを扱う User Data Check & Quick Visualizer。共通フィルタ、欠損・品質確認、2D Map、Salinity-d18O、Temperature-Salinity、任意2D/3D/4D、地理3D、フィルタ済みCSV出力を一つの入口へまとめます。
 
 - `pages/06_[Utils]_Data_Overlap_Check.py`
   同梱する参照データセットと、セッション限定の一つのアップロード表について、データ重複候補を読取り専用で確認するページです。Strong／Review候補と照合根拠を出力し、元の観測値を保持したまま、任意の可逆的な表示スクリーンにも対応します。
