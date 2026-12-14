@@ -4011,8 +4011,27 @@ def test_depth_profile_restored_filters_and_fingerprint_follow_new_upload(monkey
     marker = next(x for x in app.color_picker if x.label == 'Fixed marker color')
     assert marker.value.lower() == '#d4d4d4'
     marker.set_value('#123456').run(timeout=90)
+    size = next(x for x in app.number_input if x.label == 'Marker size')
+    assert size.value == 10
+    size.set_value(37).run(timeout=90)
+    outline = next(x for x in app.number_input if x.label == 'Outline width')
+    assert outline.value == pytest.approx(1.2)
+    outline.set_value(2.5).run(timeout=90)
+    opacity = next(x for x in app.slider if x.label == 'Opacity')
+    assert opacity.value == pytest.approx(0.95)
+    opacity.set_value(0.65).run(timeout=90)
+    line = next(x for x in app.number_input if x.key == 'depth_profile_uploaded_line_width')
+    assert line.value == pytest.approx(2.0)
+    line.set_value(3.3).run(timeout=90)
+    next(x for x in app.selectbox if x.label == 'Marker shape').select('Square').run(timeout=90)
+    next(x for x in app.selectbox if x.label == 'Line style').select('Dashed').run(timeout=90)
     assert state['manifest']
-    state['settings'] = FakeUpload('settings.json', state['manifest'])
+    manifest = json.loads(state['manifest'])
+    manifest['display'].update(show_background=False, show_title=False, show_legend=False,
+                               depth_limits_m=[10, 400], figure_size_inches=[9, 11],
+                               tick_font_size=13, axis_label_font_size=18,
+                               legend_font_size=12, tick_counts=[7, 8])
+    state['settings'] = FakeUpload('settings.json', json.dumps(manifest).encode('utf-8'))
     new = pd.DataFrame(data).assign(reference='Fictional B', Cruise='B')
     state['upload'] = FakeUpload('missing.csv', new.drop(columns=['Depth_m']).to_csv(index=False).encode('utf-8'))
     app.run(timeout=90)
@@ -4022,12 +4041,39 @@ def test_depth_profile_restored_filters_and_fingerprint_follow_new_upload(monkey
     app.run(timeout=90)
     assert any('Uploaded input differs from the saved data' in text for text in _visible_text(app))
     assert not any(x.label == 'Clear restored filters' for x in app.button)
+    next(x for x in app.number_input if x.label == 'Marker size').set_value(19).run(timeout=90)
+    assert next(x for x in app.number_input if x.label == 'Marker size').value == 19
+    next(x for x in app.number_input if x.label == 'Outline width').set_value(0.5).run(timeout=90)
+    assert next(x for x in app.number_input if x.label == 'Outline width').value == pytest.approx(0.5)
+    next(x for x in app.slider if x.label == 'Opacity').set_value(0.4).run(timeout=90)
+    next(x for x in app.number_input if x.key == 'depth_profile_uploaded_line_width').set_value(1.1).run(timeout=90)
+    next(x for x in app.selectbox if x.label == 'Marker shape').select('Circle').run(timeout=90)
+    next(x for x in app.selectbox if x.label == 'Line style').select('Solid').run(timeout=90)
     state['upload'] = FakeUpload('a.csv', pd.DataFrame(data).to_csv(index=False).encode('utf-8'))
+    import streamlit.elements.lib.policies as widget_policies
+    monkeypatch.setattr(widget_policies, '_shown_default_value_warning', False)
     caplog.clear()
     app.run(timeout=90)
     assert any('Uploaded input and column mapping match' in text for text in _visible_text(app))
     assert not app.exception
+    assert not any('was created with a default value but also had its value set' in record.message for record in caplog.records)
+    assert not next(x for x in app.checkbox if x.key == 'depth_profile_show_background').value
+    assert not next(x for x in app.checkbox if x.key == 'depth_profile_show_title').value
+    assert not next(x for x in app.checkbox if x.key == 'depth_profile_show_legend').value
+    assert next(x for x in app.number_input if x.label == 'Depth minimum (m)').value == 10
+    assert next(x for x in app.number_input if x.label == 'Depth maximum (m)').value == 400
+    assert next(x for x in app.number_input if x.label == 'Figure width').value == pytest.approx(9)
+    assert next(x for x in app.number_input if x.label == 'Figure height').value == pytest.approx(11)
     assert next(x for x in app.color_picker if x.label == 'Fixed marker color').value.lower() == '#123456'
+    assert next(x for x in app.number_input if x.label == 'Marker size').value == 37
+    assert not any('depth_profile_uploaded_marker_size' in record.message and 'default value' in record.message for record in caplog.records)
+    assert next(x for x in app.number_input if x.label == 'Outline width').value == pytest.approx(2.5)
+    assert next(x for x in app.slider if x.label == 'Opacity').value == pytest.approx(0.65)
+    assert next(x for x in app.number_input if x.key == 'depth_profile_uploaded_line_width').value == pytest.approx(3.3)
+    assert next(x for x in app.selectbox if x.label == 'Marker shape').value == 'Square'
+    assert next(x for x in app.selectbox if x.label == 'Line style').value == 'Dashed'
+    assert not any('depth_profile_uploaded_' in record.message and 'default value' in record.message for record in caplog.records)
+    assert not any('depth_profile_uploaded_outline_width' in record.message and 'default value' in record.message for record in caplog.records)
     assert not any('depth_profile_uploaded_marker_color' in record.message and 'default value' in record.message for record in caplog.records)
     assert any('Saved filters are active' in text for text in _visible_text(app))
     new = pd.DataFrame(data).assign(reference='Fictional B', Cruise='B')

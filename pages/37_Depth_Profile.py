@@ -851,6 +851,11 @@ def clear_restored_profile_filters():
     st.session_state["depth_profile_restore_cleared"] = True
 
 
+def _widget_default(key, value):
+    """Set a widget default only when session state has no restored value."""
+    return {} if key in st.session_state else {"value": value}
+
+
 def apply_pending_profile_restore():
     """Apply before widgets exist / ウィジェット生成前に保存設定を適用する。"""
     manifest = st.session_state.pop("depth_profile_pending_restore", None)
@@ -1224,14 +1229,14 @@ def main():
             display_left, display_right = st.columns(2)
             with display_left:
                 plot_all_data = st.checkbox(
-                    "Show background data", value=True,
+                    "Show background data", **_widget_default("depth_profile_show_background", True),
                     help=getattr(envgeo_utils, "BACKGROUND_DATA_HELP_TEXT", "Show the unfiltered dataset behind the currently filtered data for context."),
                     key="depth_profile_show_background",
                 )
-                show_legend = st.checkbox("Show legend", value=True, key="depth_profile_show_legend",
+                show_legend = st.checkbox("Show legend", **_widget_default("depth_profile_show_legend", True), key="depth_profile_show_legend",
                                           help="Show or hide the legend in the figure and downloaded image.")
             with display_right:
-                show_figure_title = st.checkbox("Show figure title", value=True, key="depth_profile_show_title",
+                show_figure_title = st.checkbox("Show figure title", **_widget_default("depth_profile_show_title", True), key="depth_profile_show_title",
                                                 help="Show or hide the title and filter conditions in the figure and downloaded image.")
                 # Unconnected points are hidden initially / 線のない点は初期状態で非表示。
                 show_unconnected = st.checkbox(
@@ -1241,7 +1246,7 @@ def main():
                 )
             st.number_input(
                 "Profile distance limit (m)", min_value=1.0, max_value=100000.0,
-                value=100.0, step=100.0, key="depth_profile_distance_m",
+                **_widget_default("depth_profile_distance_m", 100.0), step=100.0, key="depth_profile_distance_m",
                 help="Maximum distance from the first sample when inferring a profile without an ID. "
                      "For example, enter 500 or 1000 m. Same-day samples can still be different casts; "
                      "time differences do not automatically split a profile.",
@@ -1280,7 +1285,7 @@ def main():
             color_column = profile_color.removeprefix("Category: ") if color_categorical else profile_color
             if profile_color == "Single color":
                 with cmap_col:
-                    profile_single_color = st.color_picker("Line color", value="#2864c7", key="depth_profile_single_color")
+                    profile_single_color = st.color_picker("Line color", **_widget_default("depth_profile_single_color", "#2864c7"), key="depth_profile_single_color")
             elif color_categorical:
                 st.caption("Profiles with no valid category or conflicting values use gray.")
             elif profile_color != "3-month groups":
@@ -1294,12 +1299,12 @@ def main():
             line_col, style_col = st.columns(2)
             with line_col:
                 profile_line_width = st.number_input(
-                    "Line width", min_value=0.1, max_value=10.0, value=0.6, step=0.1,
+                    "Line width", min_value=0.1, max_value=10.0, **_widget_default("depth_profile_reference_line_width", 0.6), step=0.1,
                     key="depth_profile_reference_line_width",
                     help="Line width for filtered reference profiles.",
                 )
                 profile_point_size = st.number_input(
-                    "Point size", min_value=1.0, max_value=30.0, value=3.0, step=1.0,
+                    "Point size", min_value=1.0, max_value=30.0, **_widget_default("depth_profile_reference_point_size", 3.0), step=1.0,
                     key="depth_profile_reference_point_size",
                     help="Size of unconnected points and optional markers on profile lines.",
                 )
@@ -1317,7 +1322,7 @@ def main():
             profile_line_style = envgeo_user_data.LINE_STYLE_OPTIONS[profile_line_label]
             alpha_selected = st.slider(
                 "Transparency (Filtered Plot)", min_value=0.0, max_value=1.0,
-                value=1.0, step=0.05, key="depth_profile_reference_transparency",
+                **_widget_default("depth_profile_reference_transparency", 1.0), step=0.05, key="depth_profile_reference_transparency",
             )
 
     # Reuse source boundaries after filtering. / 絞り込み後も元の区切りを使う。
@@ -1329,7 +1334,7 @@ def main():
             # Inferred lines are not confirmed casts / 推定線は同一観測の確定ではない。
             inferred_sources = set()
             if inferred_lookup and st.checkbox(
-                "Show inferred bundled profiles", value=True,
+                "Show inferred bundled profiles", **_widget_default("depth_profile_infer_global", True),
                 help=("Group adjacent rows in each original bundled workbook using reference, coordinates, year, month, available day, cruise, station and profile/cast ID before filtering. "
                       "Missing values can match; profiles may combine separate observations or repeated depths. "
                       "Uploads use their own observation identifiers."),
@@ -1344,7 +1349,7 @@ def main():
                 # Uploaded rows without month information / 月情報がないアップロード行
                 show_nodata_uploaded = st.checkbox(
                     "Show uploaded data without Month information",
-                    value=True,
+                    **_widget_default(f"depth_profile_show_nodata_uploaded::{plot_element}", True),
                     key=f"depth_profile_show_nodata_uploaded::{plot_element}",
                     help=(
                         "Include uploaded rows with a missing or invalid month in the profile "
@@ -1366,20 +1371,20 @@ def main():
             min_col, max_col = st.columns(2)
             with min_col:
                 fig_depth_min = st.number_input(
-                    "Depth minimum (m)", min_value=0, value=0, step=1,
+                    "Depth minimum (m)", min_value=0, **_widget_default(f"{range_key}::depth_min", 0), step=1,
                     key=f"{range_key}::depth_min",
                 )
                 lim_min_X = st.number_input(
-                    "X-axis minimum", value=float(fig_x_min), step=0.1, format="%.2f",
+                    "X-axis minimum", **_widget_default(f"{range_key}::{plot_element}::x_min", float(fig_x_min)), step=0.1, format="%.2f",
                     key=f"{range_key}::{plot_element}::x_min",
                 )
             with max_col:
                 fig_depth_max = st.number_input(
-                    "Depth maximum (m)", min_value=0, value=depth_default_max, step=1,
+                    "Depth maximum (m)", min_value=0, **_widget_default(f"{range_key}::depth_max", depth_default_max), step=1,
                     key=f"{range_key}::depth_max",
                 )
                 lim_max_X = st.number_input(
-                    "X-axis maximum", value=float(fig_x_max), step=0.1, format="%.2f",
+                    "X-axis maximum", **_widget_default(f"{range_key}::{plot_element}::x_max", float(fig_x_max)), step=0.1, format="%.2f",
                     key=f"{range_key}::{plot_element}::x_max",
                 )
             invalid_axis_ranges = fig_depth_min >= fig_depth_max or lim_min_X >= lim_max_X
@@ -1400,7 +1405,7 @@ def main():
                     "Figure width",
                     min_value=1.0,
                     max_value=40.0,
-                    value=8.0,
+                    **_widget_default(f"depth_profile_figure_width::{plot_element}", 8.0),
                     step=0.5,
                     key=f"depth_profile_figure_width::{plot_element}",
                     help="Set the figure width in inches.",
@@ -1410,7 +1415,7 @@ def main():
                     "Figure height",
                     min_value=1.0,
                     max_value=40.0,
-                    value=12.0,
+                    **_widget_default(f"depth_profile_figure_height::{plot_element}", 12.0),
                     step=0.5,
                     key=f"depth_profile_figure_height::{plot_element}",
                     help="Set the figure height in inches.",
@@ -1425,7 +1430,7 @@ def main():
                     "Tick font size",
                     min_value=4,
                     max_value=40,
-                    value=16,
+                    **_widget_default(f"depth_profile_tick_font_size::{plot_element}", 16),
                     step=1,
                     key=f"depth_profile_tick_font_size::{plot_element}",
                 )
@@ -1434,7 +1439,7 @@ def main():
                     "Label font size",
                     min_value=4,
                     max_value=40,
-                    value=20,
+                    **_widget_default(f"depth_profile_label_font_size::{plot_element}", 20),
                     step=1,
                     key=f"depth_profile_label_font_size::{plot_element}",
                 )
@@ -1444,7 +1449,7 @@ def main():
             with legend_size_col:
                 legend_font_size = st.number_input(
                     "Legend font size", min_value=4, max_value=40,
-                    value=int(sld_font_size_min_S), step=1,
+                    **_widget_default("depth_profile_legend_font_size", int(sld_font_size_min_S)), step=1,
                     key="depth_profile_legend_font_size",
                     help="Adjust the legend text independently of tick labels.",
                 )
@@ -1464,7 +1469,7 @@ def main():
                     "X tick count",
                     min_value=4,
                     max_value=40,
-                    value=11,
+                    **_widget_default(f"depth_profile_x_tick_count::{plot_element}", 11),
                     step=1,
                     key=f"depth_profile_x_tick_count::{plot_element}",
                 )
@@ -1473,7 +1478,7 @@ def main():
                     "Y tick count",
                     min_value=4,
                     max_value=40,
-                    value=11,
+                    **_widget_default(f"depth_profile_y_tick_count::{plot_element}", 11),
                     step=1,
                     key=f"depth_profile_y_tick_count::{plot_element}",
                 )
@@ -1897,7 +1902,7 @@ def main():
         map_mode = st.radio(
             "Map style",
             envgeo_utils.MAP_MODE_OPTIONS,
-            index=envgeo_utils.MAP_MODE_DEFAULT_INDEX,
+            **({"index": envgeo_utils.MAP_MODE_DEFAULT_INDEX} if "map_style_depth_profile" not in st.session_state else {}),
             horizontal=True,
             key="map_style_depth_profile",
             help=getattr(envgeo_utils, "MAP_STYLE_HELP_TEXT", "Choose the background map style for the sampling-location map."),
