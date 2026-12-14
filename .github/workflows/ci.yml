@@ -26,7 +26,7 @@ jobs:
       ENVGEO_DISABLE_LOCAL_USER_DATA: "1"
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Reject tracked internal planning and maintenance logs
         shell: bash
@@ -38,7 +38,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -74,7 +74,7 @@ jobs:
           PYTHONNOUSERSITE=1 "$RUNNER_TEMP/envgeo-wheel-venv/bin/python" -c "import importlib.resources as resources; import pathlib; import envgeo_seawater; root = resources.files('envgeo_seawater'); pages = {path.name for path in root.joinpath('pages').iterdir() if path.suffix == '.py'}; expected = {'03_[Interactive]_2Dplus_Visualizer.py', '04_[Interactive]_3D_4D_Visualizer.py', '05_[Utils]_User_Data_Check_Quick_Visualizer.py', '06_[Utils]_Data_Overlap_Check.py', '31_Salinity-d18O_Relationship.py', '32_Isotope_Hydrographic_Mapping.py', '34_T-S_diagram.py', '35_Custom_Parameter_Plot.py', '37_Depth_Profile.py', '53_Vertical_Section_Visualizer.py', '80_Correlation_Overview.py'}; assert pages == expected; assert not any(root.joinpath(f'pages/{name}').is_file() for name in {'90_Integrated_Visualizer_beta.py', '91_EnvGeo_Earthquake.py', '99_Environment_Check.py'}); assert root.joinpath('tools/env_check_streamlit.py').is_file(); assert not root.joinpath('data_beta/make_lightweight_gebco.py').is_file(); assert 'site-packages' in str(pathlib.Path(envgeo_seawater.__file__).resolve())"
 
       - name: Upload wheel for workflow inspection
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: envgeo-seawater-wheel-${{ matrix.artifact-suffix }}
           path: dist/envgeo_seawater-*.whl
