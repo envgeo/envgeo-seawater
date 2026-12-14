@@ -601,6 +601,8 @@ INTEGRATED_EMBEDDED_PAGE_KEY = "envgeo_integrated_embedded_page"
 # Upload-column aliases / アップロード列名の別名
 # -------------------------------------------------------------------
 UPLOAD_COLUMN_ALIASES = {
+    "Year": ["year"],
+    "Day": ["day"],
     "Month": [
         "month",
         "sampling_month",
@@ -1146,7 +1148,7 @@ def quality_flag_criteria_text():
         "Quality flags: invalid values are converted to NaN "
         "(Depth_m < 0, Temperature_degC outside -5 to 45, Salinity outside 0 to 50). "
         "Out-of-range or non-finite coordinates are retained and flagged; unreadable "
-        "coordinate values are recorded in quality details. Invalid month or day numbers are flagged."
+        "numeric values are recorded in quality details. Invalid month or day numbers are flagged."
     )
 
 
@@ -1301,16 +1303,17 @@ def prepare_uploaded_data(df, dataset_label=UPLOADED_DATA_LABEL):
     # プレースホルダ '**' をNaNへ置換する（メインデータの読み込みと同じ処理）
     prepared = prepared.mask(prepared.eq('**'), np.nan)
 
-    # Capture unreadable, nonempty coordinate inputs before numeric coercion.
-    # 空欄はフラグ対象にせず、数値に変換できない入力だけを保存する。
-    unreadable_coordinates = {}
-    for column in ("Longitude_degE", "Latitude_degN"):
+    # Preserve unreadable nonempty inputs before coercion. CSV/Excel default
+    # NA tokens and the intentional ** placeholder are already missing here.
+    # 空欄と既存の欠損コードを除き、数値化できない元値を記録する。
+    unreadable_numeric = {}
+    for column in ("Year", "Month", "Day", *UPLOAD_NUMERIC_COLUMNS, "d-excess"):
         if column in prepared.columns:
             source = prepared[column].copy()
             nonempty = source.notna() & source.astype("string").str.strip().ne("").fillna(False)
             unreadable = nonempty & coerce_numeric_values(source).isna()
             if unreadable.any():
-                unreadable_coordinates[column] = (unreadable, source)
+                unreadable_numeric[column] = (unreadable, source)
 
     # Convert Year and Month to nullable integers to prevent Arrow serialization errors
     # Year・Month を nullable 整数型に変換してArrowシリアライズエラーを防ぐ
@@ -1336,7 +1339,11 @@ def prepare_uploaded_data(df, dataset_label=UPLOADED_DATA_LABEL):
                 prepared["Longitude_original_degE"] = longitude.copy()
             prepared.loc[convert, "Longitude_degE"] = normalize_longitude_deg(longitude[convert])
 
+    previous_flags = prepared.get(QUALITY_FLAG_COLUMN, pd.Series("", index=prepared.index)).fillna("").astype(str)
+    previous_details = prepared.get(QUALITY_ORIGINAL_VALUE_COLUMN, pd.Series("", index=prepared.index)).fillna("").astype(str)
     prepared = normalize_quality_values(prepared)
+    prepared[QUALITY_FLAG_COLUMN] = [_merge_quality_text(old, new) for old, new in zip(previous_flags, prepared[QUALITY_FLAG_COLUMN])]
+    prepared[QUALITY_ORIGINAL_VALUE_COLUMN] = [_merge_quality_text(old, new) for old, new in zip(previous_details, prepared[QUALITY_ORIGINAL_VALUE_COLUMN])]
 
     def record_quality(mask, message, originals):
         flag_col = prepared.columns.get_loc(QUALITY_FLAG_COLUMN)
@@ -1345,10 +1352,10 @@ def prepare_uploaded_data(df, dataset_label=UPLOADED_DATA_LABEL):
             flag = prepared.iat[position, flag_col]
             details = prepared.iat[position, detail_col]
             detail = f"{message} (original={originals.iloc[position]})"
-            prepared.iat[position, flag_col] = f"{flag}; {message}" if flag else message
-            prepared.iat[position, detail_col] = f"{details}; {detail}" if details else detail
+            prepared.iat[position, flag_col] = _merge_quality_text(flag, message)
+            prepared.iat[position, detail_col] = _merge_quality_text(details, detail)
 
-    for column, (mask, originals) in unreadable_coordinates.items():
+    for column, (mask, originals) in unreadable_numeric.items():
         record_quality(mask, f"{column} could not be read as a number", originals)
     for column, lower, upper in (("Month", 1, 12), ("Day", 1, 31)):
         if column in prepared.columns:
@@ -1979,10 +1986,10 @@ def bundled_overlap_display_candidates():
 def filter_bundled_overlap_display_rows(df, display_mode):
     """Hide opted-in overlap candidates without mutating any source values.
 
-    Returns ``(filtered_dataframe, hidden_row_count)``.  Browser-uploaded and
-    other untracked rows remain visible because they have no bundled provenance
-    key.  The broad Strong mode is deliberately labelled as a screen, not a
-    confirmed duplicate decision.
+    Returns ``(filtered_dataframe, hidden_row_count)``. Browser-uploaded rows
+    remain visible even when a re-uploaded CSV retains bundled provenance keys.
+    Other untracked rows remain visible. The broad Strong mode is deliberately
+    labelled as a screen, not a confirmed duplicate decision.
     """
     result = df.copy()
     if (
@@ -1997,7 +2004,11 @@ def filter_bundled_overlap_display_rows(df, display_mode):
         return result, 0
     target_keys = set(zip(targets[OVERLAP_SOURCE_COLUMN], targets[OVERLAP_SOURCE_ROW_COLUMN]))
     row_keys = list(zip(result[OVERLAP_SOURCE_COLUMN], result[OVERLAP_SOURCE_ROW_COLUMN]))
-    keep = ~pd.Series(row_keys, index=result.index).isin(target_keys)
+    matching = pd.Series(row_keys, index=result.index).isin(target_keys)
+    if "Dataset" in result.columns:
+        uploaded = result["Dataset"].eq(UPLOADED_DATA_LABEL).fillna(False)
+        matching &= ~uploaded
+    keep = ~matching
     return result.loc[keep].copy(), int((~keep).sum())
 
 

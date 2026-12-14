@@ -1310,6 +1310,30 @@ def test_overlap_display_filter_is_reversible_and_leaves_untracked_rows_visible(
     assert strong[source_column].tolist() == ["NASA GISS global", "Uploaded data"]
 
 
+@pytest.mark.parametrize("mode", [envgeo_utils.OVERLAP_DISPLAY_ONE_TO_ONE, envgeo_utils.OVERLAP_DISPLAY_STRONG])
+def test_reuploaded_bundled_provenance_is_not_hidden(monkeypatch, mode):
+    import io
+    source_col = envgeo_utils.OVERLAP_SOURCE_COLUMN
+    row_col = envgeo_utils.OVERLAP_SOURCE_ROW_COLUMN
+    csv = pd.DataFrame({source_col: ["NASA GISS global"], row_col: [4],
+                        "Salinity": [34.0], "Note": ["original"]}).to_csv(index=False)
+    upload = envgeo_utils.prepare_uploaded_data(pd.read_csv(io.StringIO(csv)))
+    reference = pd.DataFrame({source_col: ["NASA GISS global"], row_col: [4],
+                              "Dataset": ["EnvGeo Dataset"], "Salinity": [34.0]})
+    combined = envgeo_utils.combine_reference_and_uploaded_for_filtering(reference, upload)
+    candidates = pd.DataFrame({source_col: ["NASA GISS global"], row_col: [4],
+                               "Display_Mode": [mode]})
+    monkeypatch.setattr(envgeo_utils, "bundled_overlap_display_candidates", lambda: candidates)
+    result, hidden = envgeo_utils.filter_bundled_overlap_display_rows(combined, mode)
+    assert hidden == 1
+    assert result["Dataset"].tolist() == [envgeo_utils.UPLOADED_DATA_LABEL]
+    assert result["Note"].tolist() == ["original"]
+    assert result[source_col].tolist() == ["NASA GISS global"]
+    assert result[row_col].tolist() == [4]
+    restored, hidden = envgeo_utils.filter_bundled_overlap_display_rows(combined, envgeo_utils.OVERLAP_DISPLAY_ALL)
+    assert hidden == 0 and len(restored) == 2
+
+
 def test_overlap_screening_requires_valid_matching_year_and_month():
     row = {
         "Latitude_degN": [35.0], "Longitude_degE": [140.0],
@@ -1444,3 +1468,56 @@ def test_page_heading_keeps_title_and_renders_smaller_version(monkeypatch):
     assert calls[0][0].startswith("## Data overlap check ")
     assert 'font-size:0.55em' in calls[0][0]
     assert "(1.3.6.dev0)" in calls[0][0]
+
+
+def test_uploaded_lowercase_year_and_day_are_standardized_without_overwriting():
+    frame = pd.DataFrame({'year': [2020, 2020], 'month': [5, 5], 'day': [1, 1]})
+    prepared = envgeo_utils.prepare_uploaded_data(frame)
+    assert prepared['Year'].tolist() == [2020, 2020]
+    assert prepared['Month'].tolist() == [5, 5]
+    assert prepared['Day'].tolist() == [1, 1]
+    both = envgeo_utils.prepare_uploaded_data(pd.DataFrame({'Year': [2021], 'year': [2020], 'Day': [2], 'day': [1]}))
+    assert both['Year'].tolist() == [2021] and both['year'].tolist() == [2020]
+    assert both['Day'].tolist() == [2] and both['day'].tolist() == [1]
+
+
+@pytest.mark.parametrize('column', ['Year', 'Month', 'Day', 'Longitude_degE', 'Latitude_degN',
+    'Depth_m', 'Temperature_degC', 'Salinity', 'd18O', 'dD', 'd-excess'])
+@pytest.mark.parametrize('bad', ['abc', 'n.d.'])
+def test_unreadable_numeric_input_reports_original_and_survives_reupload(column, bad):
+    import io
+    source = pd.DataFrame({column: [bad], 'user_note': ['keep']})
+    prepared = envgeo_utils.prepare_uploaded_data(source)
+    flag = prepared.loc[0, envgeo_utils.QUALITY_FLAG_COLUMN]
+    detail = prepared.loc[0, envgeo_utils.QUALITY_ORIGINAL_VALUE_COLUMN]
+    assert f'{column} could not be read as a number' in flag
+    assert f'original={bad}' in detail
+    assert len(envgeo_utils.get_quality_rows(prepared)) == 1
+    serialized = pd.read_csv(io.StringIO(prepared.to_csv(index=False)))
+    repeated = envgeo_utils.prepare_uploaded_data(serialized)
+    assert repeated.loc[0, envgeo_utils.QUALITY_FLAG_COLUMN] == flag
+    assert repeated.loc[0, envgeo_utils.QUALITY_ORIGINAL_VALUE_COLUMN] == detail
+    assert repeated.loc[0, 'user_note'] == 'keep'
+    if column == 'd-excess':
+        assert repeated.loc[0, 'd-excess (uploaded)'] == bad
+
+
+def test_missing_codes_and_blank_are_not_reported_as_unreadable():
+    import io
+    f = NamedBytesIO(b'Year,Month,Day,Depth_m,Latitude_degN\nNA,**, ,NA,**\n', 'test.csv')
+    result = envgeo_utils.prepare_uploaded_data(envgeo_utils.read_uploaded_table(f))
+    assert envgeo_utils.get_quality_rows(result).empty
+    assert pd.isna(result.loc[0, 'Year']) and pd.isna(result.loc[0, 'Depth_m'])
+    assert pd.isna(result.loc[0, 'Month']) and pd.isna(result.loc[0, 'Latitude_degN'])
+    assert result.loc[0, 'Day'] == ' '
+
+
+def test_unreadable_numeric_values_from_excel_are_flagged():
+    import io
+    file = io.BytesIO()
+    pd.DataFrame({'Depth_m': ['n.d.'], 'd18O': ['abc']}).to_excel(file, index=False)
+    f = NamedBytesIO(file.getvalue(), 'test.xlsx')
+    result = envgeo_utils.prepare_uploaded_data(envgeo_utils.read_uploaded_table(f))
+    details = result.loc[0, envgeo_utils.QUALITY_ORIGINAL_VALUE_COLUMN]
+    assert 'Depth_m could not be read as a number (original=n.d.)' in details
+    assert 'd18O could not be read as a number (original=abc)' in details

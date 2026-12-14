@@ -28,7 +28,7 @@ interpolation** in Section controls determines whether eligible rows enter inter
 and the observed-depth seafloor fallback or are displayed only as points. Deselecting
 **Uploaded data** in Data filtering removes those rows from both calculation and display. Uploaded samples remain
 distinct foreground markers in the selector map, section plots, and Section Overview Map.
-The page reports valid and missing/invalid counts for the selected target parameter.
+The page reports valid and missing/invalid counts for the selected target parameter. Rows without valid longitude and latitude are omitted from the section-selection map but remain in the uploaded data.
 
 **Include uploaded data in interpolation** is on by default; review this setting before interpreting the section.
 

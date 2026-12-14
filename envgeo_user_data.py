@@ -586,8 +586,8 @@ def render_marker_style_controls(
         )
         marker_color = st.color_picker(
             "Fixed marker color",
-            value="#D4D4D4",
             key=f"{page_key}_uploaded_marker_color",
+            **({"value": "#D4D4D4"} if f"{page_key}_uploaded_marker_color" not in st.session_state else {}),
             disabled=controls_disabled or match_reference,
             help="Also used when a shared color value is missing.",
         )
@@ -631,8 +631,8 @@ def render_marker_style_controls(
             )
             outline_color = st.color_picker(
                 "Outline color",
-                value="#111111",
                 key=f"{page_key}_uploaded_outline_color",
+                **({"value": "#111111"} if f"{page_key}_uploaded_outline_color" not in st.session_state else {}),
                 disabled=controls_disabled or match_reference,
             )
 

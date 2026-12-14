@@ -17,6 +17,7 @@ import platform
 import textwrap
 from datetime import datetime, timezone
 import types
+import uuid
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -122,7 +123,36 @@ def build_inferred_profile_lookup(frame, x_column=None, distance_m=100.0, upload
     return lookup
 
 
-def assign_uploaded_profile_groups(frame, distance_m=100.0):
+PROFILE_METADATA_MARKER = "EnvGeo profile metadata schema"
+PROFILE_METADATA_FIELDS = (
+    "EnvGeo profile export ID", "EnvGeo source", "EnvGeo source row (0-based)",
+    "EnvGeo profile group ID", "EnvGeo profile grouping method", "EnvGeo profile display state",
+)
+
+
+def saved_profile_metadata(frame):
+    """Return a validated schema and its column mapping, or None."""
+    for marker in frame.columns:
+        if marker != PROFILE_METADATA_MARKER and not marker.startswith(PROFILE_METADATA_MARKER + " ("):
+            continue
+        values = frame[marker].dropna().astype(str).unique()
+        if len(values) != 1 or len(frame[marker].dropna()) != len(frame):
+            continue
+        try:
+            schema = json.loads(values[0])
+            mapping = schema["columns"]
+            if (schema.get("schema") == "envgeo-depth-profile-csv/1"
+                    and set(mapping) == set(PROFILE_METADATA_FIELDS)
+                    and len(set(mapping.values())) == len(mapping)
+                    and marker not in mapping.values()
+                    and all(isinstance(x, str) and x in frame.columns for x in mapping.values())):
+                return marker, mapping
+        except (ValueError, TypeError, KeyError, AttributeError):
+            continue
+    return None
+
+
+def assign_uploaded_profile_groups(frame, distance_m=100.0, restore_saved=False):
     """Attach temporary source-scoped groups to the complete upload.
 
     全アップロード行に、フィルター前の一時的なグループを付与する。
@@ -138,6 +168,19 @@ def assign_uploaded_profile_groups(frame, distance_m=100.0):
     pairs = [lookup.get(("__depth_upload__", i), (None, "insufficient observation identifiers")) for i in range(len(work))]
     result[UPLOAD_GROUP_COLUMN] = [str(group[2]) if group is not None else "" for group, _ in pairs]
     result[UPLOAD_METHOD_COLUMN] = [method for _, method in pairs]
+    metadata = saved_profile_metadata(result)
+    saved_columns = metadata[1] if metadata else {name: name for name in PROFILE_METADATA_FIELDS}
+    if restore_saved and saved_columns["EnvGeo profile group ID"] in result.columns:
+        def saved_text(value):
+            return "" if pd.isna(value) else str(value).strip()
+        ids = result[saved_columns["EnvGeo profile group ID"]].map(saved_text)
+        batches = result.get(saved_columns["EnvGeo profile export ID"], pd.Series("legacy", index=result.index)).map(saved_text)
+        sources = result.get(saved_columns["EnvGeo source"], pd.Series("", index=result.index)).map(saved_text)
+        for pos, (group_id, batch, source) in enumerate(zip(ids, batches, sources)):
+            if group_id and batch:
+                result.iloc[pos, result.columns.get_loc(UPLOAD_GROUP_COLUMN)] = json.dumps(
+                    [batch, source, group_id], ensure_ascii=False, separators=(",", ":"))
+                result.iloc[pos, result.columns.get_loc(UPLOAD_METHOD_COLUMN)] = "saved profile group"
     # Store the prepared input row before filtering, not its later table index.
     # フィルター後の行番号ではなく、整形後の元行位置を保持する。
     result[UPLOAD_ROW_COLUMN] = np.arange(len(result))
@@ -294,31 +337,62 @@ def profile_export_rows(frame, x_column, show_unconnected, allow_missing_month=T
         depths = selected.groupby("_profile_group", sort=False)["_depth_numeric"].transform("nunique")
         line_indices = selected.index[selected["_profile_group"].notna() & sizes.ge(2) & depths.ge(2)]
         state[line_indices] = "profile line"
-    # Group IDs are local to the saved run, not permanent cast identifiers.
-    # グループIDは保存時の識別子であり、恒久的なCast IDではない。
-    ids = [json.dumps(list(g), ensure_ascii=False, default=str, separators=(",", ":"))
-           if isinstance(g, tuple) else "" for g in groups]
+    # Compact IDs avoid nesting previous IDs on each round trip.  The export
+    # UUID scopes these IDs when independently saved CSVs are combined.
+    group_numbers = {}
+    ids = []
+    for group in groups:
+        if isinstance(group, tuple):
+            if group not in group_numbers:
+                group_numbers[group] = str(len(group_numbers) + 1)
+            ids.append(group_numbers[group])
+        else:
+            ids.append("")
     source = data.get(envgeo_utils.OVERLAP_SOURCE_COLUMN, pd.Series("", index=data.index)).fillna("").astype(str)
     is_upload = data.get(UPLOAD_METHOD_COLUMN, pd.Series("", index=data.index)).fillna("").astype(str).ne("")
     source.loc[is_upload] = "Uploaded data"
     source_row = data.get(envgeo_utils.OVERLAP_SOURCE_ROW_COLUMN, pd.Series(pd.NA, index=data.index)).copy()
     if UPLOAD_ROW_COLUMN in data:
         source_row.loc[is_upload] = data.loc[is_upload, UPLOAD_ROW_COLUMN]
+    metadata = saved_profile_metadata(data)
+    if metadata:
+        # Preserve the original provenance while updating current grouping.
+        previous = metadata[1]
+        source.loc[is_upload] = data.loc[is_upload, previous["EnvGeo source"]].fillna("").astype(str)
+        source_row.loc[is_upload] = data.loc[is_upload, previous["EnvGeo source row (0-based)"]]
+    elif "EnvGeo source" in data.columns:
+        # Legacy metadata is reused only after the user explicitly restored it.
+        restored = data.get(UPLOAD_METHOD_COLUMN, pd.Series("", index=data.index)).eq("saved profile group")
+        source.loc[restored] = data.loc[restored, "EnvGeo source"].fillna("").astype(str)
+        if "EnvGeo source row (0-based)" in data.columns:
+            source_row.loc[restored] = data.loc[restored, "EnvGeo source row (0-based)"]
+    export_id = str(uuid.uuid4())
     fields = {
+        "EnvGeo profile export ID": [export_id] * len(data),
         "EnvGeo source": source.tolist(),
         "EnvGeo source row (0-based)": source_row.tolist(),
         "EnvGeo profile group ID": ids,
         "EnvGeo profile grouping method": classified["_profile_method"].tolist(),
         "EnvGeo profile display state": state.tolist(),
     }
-    actual = {}
+    if metadata:
+        marker, actual = metadata
+    else:
+        # Unidentified and legacy columns are user data: never overwrite them.
+        used = set(result.columns)
+        def available(label):
+            name, suffix = label, 2
+            while name in used:
+                name = f"{label} ({suffix})"
+                suffix += 1
+            used.add(name)
+            return name
+        actual = {label: available(label) for label in fields}
+        marker = available(PROFILE_METADATA_MARKER)
     for label, values in fields.items():
-        name, suffix = label, 2
-        while name in result.columns:
-            name = f"{label} ({suffix})"
-            suffix += 1
-        result[name] = values
-        actual[label] = name
+        result[actual[label]] = values
+    result[marker] = json.dumps({"schema": "envgeo-depth-profile-csv/1", "columns": actual},
+                                ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return result, actual
 
 
@@ -624,15 +698,24 @@ def draw_profile_groups(ax, frame, x_column, *, color, linewidth, linestyle, alp
 
 
 def render_profile_restore(loaded_code_fingerprints):
-    """Preview and explicitly apply a saved configuration / 設定を確認してから復元する。"""
-    with st.sidebar.expander("Restore profile settings (JSON)"):
-        st.caption("Load the original uploaded data first. Review the saved settings and compatibility before applying.")
-        file = st.file_uploader("Saved profile settings", type=["json"], key="depth_profile_restore_file")
+    """Validate and apply each compatible settings file once."""
+    with st.expander("Restore profile settings (JSON)"):
+        st.caption("Load the original uploaded data first. Compatible settings are applied automatically once.")
+        generation = st.session_state.get("depth_profile_restore_file_generation", 0)
+        file = st.file_uploader("Saved profile settings", type=["json"], key=f"depth_profile_restore_file_{generation}")
         if file is None:
+            st.session_state.pop("depth_profile_auto_applied_file", None)
+            st.session_state.pop("depth_profile_seen_settings_file", None)
             return
         if file.size > 1024 * 1024:
             st.error("Settings file is too large (maximum 1 MB).")
             return
+        # A fresh selection of identical content has a new Streamlit file ID.
+        # Keep the ID alongside the hash so it can be applied again after clear.
+        file_token = (str(getattr(file, "file_id", "")), hashlib.sha256(file.getvalue()).hexdigest())
+        if st.session_state.get("depth_profile_seen_settings_file") != file_token:
+            st.session_state["depth_profile_seen_settings_file"] = file_token
+            st.session_state.pop("depth_profile_auto_applied_file", None)
         try:
             manifest = json.loads(file.getvalue().decode("utf-8-sig"), parse_constant=lambda v: (_ for _ in ()).throw(ValueError("non-finite value")))
             if not isinstance(manifest, dict) or manifest.get("schema") != "envgeo-depth-profile-settings/1":
@@ -700,7 +783,8 @@ def render_profile_restore(loaded_code_fingerprints):
         blocked = False
         reference = envgeo_utils.load_isotope_data(source)
         if profile_input_fingerprint(reference) != inp.get("reference_prepared_sha256_csv_utf8"):
-            st.warning("Bundled input differs from the saved data; restored results may differ.")
+            st.warning("Bundled input differs from the saved data; load the original data to automatically apply these settings.")
+            blocked = True
         else:
             st.success("Bundled input matches the saved fingerprint.")
         upload = envgeo_utils.get_uploaded_data()
@@ -713,7 +797,8 @@ def render_profile_restore(loaded_code_fingerprints):
             else:
                 mapped = envgeo_utils.apply_uploaded_column_mapping(upload, {k:v for k,v in mapping.items() if v and v != envgeo_user_data.COLUMN_NOT_ASSIGNED})
                 if profile_input_fingerprint(mapped) != inp.get("upload_prepared_sha256_csv_utf8"):
-                    st.warning("Uploaded input differs from the saved data; restored results may differ.")
+                    st.warning("Uploaded input differs from the saved data; load the original data to automatically apply these settings.")
+                    blocked = True
                 else:
                     st.success("Uploaded input and column mapping match the saved fingerprint.")
         elif inp.get("upload_prepared_rows", 0):
@@ -745,9 +830,25 @@ def render_profile_restore(loaded_code_fingerprints):
         if manifest.get("missing_filter_fields"):
             st.warning("The saved file lacks some filter settings: " + ", ".join(map(str, manifest["missing_filter_fields"])) + ". Those filters use their defaults.")
         st.caption("Settings do not contain the original data. Identical inputs, code and dependencies are needed for reproducibility.")
-        if st.button("Apply saved profile settings", disabled=blocked, key="depth_profile_apply_saved_settings"):
+        if not blocked and st.session_state.get("depth_profile_auto_applied_file") != file_token:
+            st.session_state["depth_profile_auto_applied_file"] = file_token
             st.session_state["depth_profile_pending_restore"] = manifest
             st.rerun()
+        elif blocked:
+            st.info("Automatic application requires matching data and the required columns.")
+
+
+def clear_restored_profile_filters():
+    """Clear restored filters and detach the selected JSON before widgets render."""
+    for key in list(st.session_state):
+        if key.startswith("depth_profile_restore::"):
+            st.session_state.pop(key, None)
+    for key in ("depth_profile_restored_filters", "depth_profile_restore_generation",
+                "depth_profile_auto_applied_file", "depth_profile_seen_settings_file",
+                "depth_profile_pending_restore", "depth_profile_restore_applied"):
+        st.session_state.pop(key, None)
+    st.session_state["depth_profile_restore_file_generation"] = st.session_state.get("depth_profile_restore_file_generation", 0) + 1
+    st.session_state["depth_profile_restore_cleared"] = True
 
 
 def apply_pending_profile_restore():
@@ -816,7 +917,8 @@ def main():
     # 読込済みコードの指紋は保存時と復元時に同じ実行位置で取得する。
     loaded_code_fingerprints = profile_loaded_function_fingerprints()
     apply_pending_profile_restore()
-    render_profile_restore(loaded_code_fingerprints)
+    restore_slot = st.sidebar.empty()
+    restore_filter_notice_slot = st.sidebar.empty()
     if st.session_state.pop('depth_profile_restore_applied', False):
         st.success('Saved settings applied. Check any warnings and the resulting figure and filters.')
 
@@ -978,10 +1080,31 @@ def main():
             "Longitude (Longitude_degE)": "Longitude_degE",
         },
     )
+    # Validate after the upload widget has updated shared session data, while
+    # retaining the restore panel's original position in the sidebar.
+    with restore_slot.container():
+        render_profile_restore(loaded_code_fingerprints)
+    with restore_filter_notice_slot.container():
+        if st.session_state.pop("depth_profile_restore_cleared", False):
+            st.success("Restored filters and the selected settings file were cleared.")
+        if st.session_state.get("depth_profile_restored_filters") is not None:
+            st.info("Saved filters are active. They remain applied when uploaded data changes; review Reference and other filters if rows are missing.")
+            st.button("Clear restored filters", key="depth_profile_clear_restored_filters", on_click=clear_restored_profile_filters)
     # Keep the mapped, unfiltered input for the reproducibility fingerprint.
     # 列対応後・フィルター前の入力を照合用に保持する。
     uploaded_full_input = uploaded_df.copy()
-    uploaded_df = assign_uploaded_profile_groups(uploaded_df, profile_distance)
+    restore_saved = False
+    saved_metadata = saved_profile_metadata(uploaded_df)
+    if saved_metadata or "EnvGeo profile group ID" in uploaded_df.columns:
+        restore_saved = st.checkbox(
+            "Use saved profile groups from uploaded CSV",
+            value=False,
+            help="Restore the groups recorded by Depth Profile. Filter and display settings can still change the visible lines.",
+            key="depth_profile_restore_saved_groups",
+        )
+        if restore_saved and not saved_metadata and "EnvGeo profile export ID" not in uploaded_df.columns:
+            st.warning("This older CSV has no export ID. Do not combine rows from different exports: matching group IDs could connect unrelated profiles.")
+    uploaded_df = assign_uploaded_profile_groups(uploaded_df, profile_distance, restore_saved=restore_saved)
     uploaded_style = envgeo_user_data.render_marker_style_controls(
         uploaded_df,
         "depth_profile",
@@ -998,6 +1121,9 @@ def main():
     has_uploaded_data = not uploaded_df.empty
     # Shared sidebar filtering / 共通サイドバーによるデータ絞り込み
     # =============================================================================
+    # Remember upload-only columns before combining: they must not become
+    # apparent reference columns after the combined table is split again.
+    upload_only_columns = uploaded_df.columns.difference(df1.columns)
     (df1,
      sld_year_min, sld_year_max,
      selected_months,
@@ -1023,6 +1149,7 @@ def main():
     df1, uploaded_df = envgeo_utils.split_uploaded_rows(
         filtered_profile_df, envgeo_utils.UPLOADED_DATA_LABEL
     )
+    df1 = df1.drop(columns=upload_only_columns, errors="ignore")
 
     # Count rows with both the selected parameter and depth; dD/d-excess can be sparse.
     # アップロード行だけの選択にも対応するため、絞り込み後の統合テーブルで数える。
@@ -2078,6 +2205,18 @@ def main():
             'File hashes identify on-disk files, not necessarily cached modules; selected loaded function hashes do not cover all dependencies.',
         ],
     }
+    st.subheader('Filtered Datasets (CSV Download)')
+    envgeo_utils.display_separate_filtered_tables(
+        reference_export, uploaded_export, [X_data, 'Depth_m'],
+        'depth_profile',
+        reference_condition=lambda frame: csv_profile_condition(frame, True),
+        uploaded_condition=lambda frame: csv_profile_condition(frame, show_nodata_uploaded),
+        condition_reason=reference_exclusion_reason,
+        uploaded_condition_reason=upload_exclusion_reason,
+        require_finite=True,
+    )
+    st.subheader('Save Profile Settings')
+    st.write('Save the current dataset selection, filters, display ranges, colors, and other plot settings as a JSON file. To restore them, use Restore profile settings (JSON) in the sidebar. If you used uploaded data, keep the original CSV or Excel file and upload it again before restoring the settings.')
     if missing_filter_fields:
         st.caption('Restart the app to record all reference and overlap filter settings in the JSON.')
     st.caption('Profile IDs are run-specific inferred groups. Keep the original ordered data and settings JSON to reproduce the grouping. The filename uses the settings preparation time in UTC.')
@@ -2088,15 +2227,6 @@ def main():
                    allow_nan=False).encode('utf-8'),
         file_name=settings_filename, mime='application/json', key='depth_profile_settings_json',
         help='Settings may include source labels and input fingerprints. Share this file only when appropriate.',
-    )
-    envgeo_utils.display_separate_filtered_tables(
-        reference_export, uploaded_export, [X_data, 'Depth_m'],
-        'depth_profile',
-        reference_condition=lambda frame: csv_profile_condition(frame, True),
-        uploaded_condition=lambda frame: csv_profile_condition(frame, show_nodata_uploaded),
-        condition_reason=reference_exclusion_reason,
-        uploaded_condition_reason=upload_exclusion_reason,
-        require_finite=True,
     )
 
 if __name__ == '__main__':

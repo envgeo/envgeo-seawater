@@ -471,7 +471,7 @@ def extract_section_vertices_from_draw_result(draw_result):
 
 def valid_map_coordinates(frame):
     coordinates = frame.reindex(columns=["Latitude_degN", "Longitude_degE"]).apply(pd.to_numeric, errors="coerce")
-    valid = np.isfinite(coordinates).all(axis=1) & coordinates["Latitude_degN"].between(-90, 90)
+    valid = np.isfinite(coordinates).fillna(False).all(axis=1) & coordinates["Latitude_degN"].between(-90, 90).fillna(False)
     result = frame.loc[valid].copy()
     for column in coordinates.columns:
         result[column] = coordinates.loc[valid, column]

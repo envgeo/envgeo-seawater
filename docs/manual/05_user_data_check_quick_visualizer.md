@@ -32,7 +32,7 @@ depends on the browser and operating system.
 The application recognizes common English and unambiguous Japanese column
 names. Automatic recognition remains editable. Numeric values that cannot be
 interpreted after standard cleanup are treated as missing and appear in the
-quality review. Internal application metadata is excluded from previews,
+quality review. For recognized numeric fields, unreadable nonempty values are flagged and their original values are recorded in the quality details. Internal application metadata is excluded from previews,
 downloads, and axis menus.
 
 Use **Clear shared uploaded data** in the upload panel to remove the shared

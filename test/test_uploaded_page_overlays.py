@@ -3943,3 +3943,112 @@ def test_vertical_section_axis_limit_does_not_claim_uploads_are_plotted():
     assert "2,223 interpolation candidates (2,222 reference; 1 uploaded)" in text
     assert "Uploaded points are not plotted because the section exceeds the row limit" in text
     assert "filtered uploaded rows plotted in the section" not in text
+
+
+def test_depth_profile_reference_csv_unaffected_by_uploaded_metadata(monkeypatch):
+    import io
+    import streamlit as st
+    exports = {}
+    original = st.download_button
+    def capture(label, data, *args, **kwargs):
+        key = kwargs.get('key')
+        if key in ('depth_profile_filtered_reference_csv', 'depth_profile_filtered_uploaded_csv'):
+            exports[key] = pd.read_csv(io.BytesIO(data))
+        return original(label, data, *args, **kwargs)
+    monkeypatch.setattr(st, 'download_button', capture)
+    data = {'Longitude_degE': [135., 135.], 'Latitude_degN': [35., 35.],
+            'year': [2020, 2020], 'month': [5, 5], 'day': [1, 1],
+            'Cruise': ['A', 'A'], 'Station': ['S', 'S'],
+            'Depth_m': [0., 100.], 'd18O': [-.3, -.1],
+            'EnvGeo source': ['fictional source', 'fictional source'],
+            'EnvGeo profile group ID': ['one', 'one'],
+            'EnvGeo profile grouping method': ['source inferred', 'source inferred'],
+            'EnvGeo profile display state': ['profile line', 'profile line'],
+            'Custom_note': ['alpha', 'beta']}
+    app = _run_page('37_Depth_Profile.py', data)
+    assert not app.exception
+    reference = exports['depth_profile_filtered_reference_csv']
+    uploaded = exports['depth_profile_filtered_uploaded_csv']
+    for name in ('EnvGeo source', 'EnvGeo profile group ID',
+                 'EnvGeo profile grouping method', 'EnvGeo profile display state'):
+        assert name in reference and reference[name].notna().any()
+        assert f'{name} (2)' not in reference
+    assert 'Custom_note' not in reference
+    assert uploaded['Custom_note'].tolist() == ['alpha', 'beta']
+    assert uploaded['Year'].tolist() == [2020, 2020]
+    assert uploaded['Day'].tolist() == [1, 1]
+    assert uploaded['Plotted'].tolist() == [True, True]
+
+
+def test_depth_profile_restored_filters_and_fingerprint_follow_new_upload(monkeypatch, caplog):
+    import io
+    import streamlit as st
+    class FakeUpload:
+        def __init__(self, name, data, file_id='initial'):
+            self.name, self.data, self.size, self.file_id = name, data, len(data), file_id
+        def getvalue(self):
+            return self.data
+    state = {'settings': None, 'settings_generation': 0, 'upload': None, 'manifest': None}
+    old_file, old_download = st.file_uploader, st.download_button
+    def uploader(*args, **kwargs):
+        key = kwargs.get('key', '')
+        if key.startswith('depth_profile_restore_file_'):
+            return state['settings'] if key == f"depth_profile_restore_file_{state['settings_generation']}" else None
+        if key.startswith('depth_profile_uploaded_file_') and state['upload']:
+            return state['upload']
+        return old_file(*args, **kwargs)
+    def download(label, data, *args, **kwargs):
+        if kwargs.get('key') == 'depth_profile_settings_json':
+            state['manifest'] = bytes(data)
+        return old_download(label, data, *args, **kwargs)
+    monkeypatch.setattr(st, 'file_uploader', uploader)
+    monkeypatch.setattr(st, 'download_button', download)
+    data = {'reference': ['Fictional A'] * 2, 'Cruise': ['A'] * 2, 'Station': ['S'] * 2,
+            'Year': [2020] * 2, 'Month': [5] * 2, 'Day': [1] * 2,
+            'Longitude_degE': [135.] * 2, 'Latitude_degN': [35.] * 2,
+            'Depth_m': [0., 100.], 'd18O': [-.3, -.1]}
+    app = _run_page('37_Depth_Profile.py', data)
+    marker = next(x for x in app.color_picker if x.label == 'Fixed marker color')
+    assert marker.value.lower() == '#d4d4d4'
+    marker.set_value('#123456').run(timeout=90)
+    assert state['manifest']
+    state['settings'] = FakeUpload('settings.json', state['manifest'])
+    new = pd.DataFrame(data).assign(reference='Fictional B', Cruise='B')
+    state['upload'] = FakeUpload('missing.csv', new.drop(columns=['Depth_m']).to_csv(index=False).encode('utf-8'))
+    app.run(timeout=90)
+    assert any('Saved uploaded columns are unavailable' in text for text in _visible_text(app))
+    assert not any(x.label == 'Clear restored filters' for x in app.button)
+    state['upload'] = FakeUpload('b.csv', new.to_csv(index=False).encode('utf-8'))
+    app.run(timeout=90)
+    assert any('Uploaded input differs from the saved data' in text for text in _visible_text(app))
+    assert not any(x.label == 'Clear restored filters' for x in app.button)
+    state['upload'] = FakeUpload('a.csv', pd.DataFrame(data).to_csv(index=False).encode('utf-8'))
+    caplog.clear()
+    app.run(timeout=90)
+    assert any('Uploaded input and column mapping match' in text for text in _visible_text(app))
+    assert not app.exception
+    assert next(x for x in app.color_picker if x.label == 'Fixed marker color').value.lower() == '#123456'
+    assert not any('depth_profile_uploaded_marker_color' in record.message and 'default value' in record.message for record in caplog.records)
+    assert any('Saved filters are active' in text for text in _visible_text(app))
+    new = pd.DataFrame(data).assign(reference='Fictional B', Cruise='B')
+    state['upload'] = FakeUpload('b.csv', new.to_csv(index=False).encode('utf-8'))
+    app.run(timeout=90)
+    texts = _visible_text(app)
+    assert any('Uploaded input differs from the saved data' in text for text in texts)
+    assert not any('Uploaded input and column mapping match' in text for text in texts)
+    assert any('Uploaded data: 0' in text for text in texts)
+    assert any('Saved filters are active' in text for text in texts)
+    next(x for x in app.button if x.label == 'Clear restored filters').click().run(timeout=90)
+    assert not app.exception
+    assert not any('Saved filters are active' in text for text in _visible_text(app))
+    assert any('Restored filters and the selected settings file were cleared' in text for text in _visible_text(app))
+    assert next(x for x in app.color_picker if x.label == 'Fixed marker color').value.lower() == '#123456'
+    assert not any('Bundled input matches the saved fingerprint' in text for text in _visible_text(app))
+    assert any('Uploaded data: 2' in text for text in _visible_text(app))
+    state['upload'] = FakeUpload('a.csv', pd.DataFrame(data).to_csv(index=False).encode('utf-8'))
+    app.run(timeout=90)
+    assert not any('Saved filters are active' in text for text in _visible_text(app))
+    state['settings_generation'] = 1
+    state['settings'] = FakeUpload('settings.json', state['settings'].data, file_id='reselected')
+    app.run(timeout=90)
+    assert any('Saved filters are active' in text for text in _visible_text(app))

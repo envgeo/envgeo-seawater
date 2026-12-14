@@ -5,11 +5,15 @@ Detailed development log for recent EnvGeo-Seawater updates.
 ## 1.3.6.dev0 (unreleased; post-v1.3.5)
 
 - Added Excel sheet selection; the first sheet is read initially, and an empty or unreadable selection clears the previous upload.
-- Quick Visualizer prioritizes uploaded rows when applying its plot-candidate limit; the filtered CSV retains all rows.
+- Quick Visualizer now focuses on uploaded data; comparisons with bundled datasets are available on the individual visualization pages. When the plot-candidate limit is exceeded, uploaded rows are sampled for figures while the filtered CSV retains all rows.
 - Salinity–δ¹⁸O can include or exclude uploaded points from regression (on by default), and Mapping offers an optional positioned legend. Vertical Section upload interpolation remains on by default.
 - Dataset selection and CSV distinguish EnvGeo Dataset, Around Japan and uploaded data.
 
 ### Recent changes and representative checks
+
+- Depth Profile restores compatible settings JSON automatically. Clearing restored filters also clears the selected JSON. Re-uploaded profile CSVs can retain their source and saved line groups without repeatedly adding metadata columns; reference CSV columns remain stable.
+- Unreadable values in recognized numeric upload columns are flagged with their original values, and lowercase `year` and `day` are recognized. Re-uploaded rows remain visible when bundled-data overlap candidates are hidden.
+- Vertical Section omits rows without valid coordinates from the section-selection map while retaining the uploaded data.
 
 - Isolated static Matplotlib figures and serialized their page processing to prevent overlapping sessions from mixing figures or saved images. Representative simultaneous sessions and PNG exports were checked; concurrent users may wait for other static-figure pages to finish.
 - Removed Integrated Visualizer's process-wide data-loader replacement. Correlation Overview no longer combines uploaded data; workflows with native upload support retain their existing behavior. A synthetic concurrent-session check verified that the shared loader is not replaced.

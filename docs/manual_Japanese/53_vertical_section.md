@@ -17,7 +17,7 @@
 
 ## アップロードデータを含む断面計算
 
-経度、緯度、水深、選択中の対象パラメーターを含むデータをアップロードするか、同じセッションの共有データを再利用できます。A-B モードでは現在の corridor 内のアップロード点を測線へ投影し、Axis-based モードでは参照データと同じ軸座標・距離原点を使います。共通の Data filtering で **Uploaded data** を選択したうえで、Section controlsの **Include uploaded data in interpolation** により、有効なアップロード行を補間・観測最深点による海底線に含めるか、点だけ重ねて表示するかを選べます。Data filteringで **Uploaded data** の選択を解除すると、計算・表示の両方から外れます。アップロード点は選択地図、断面図、Section Overview Map の最前面に別マーカーで表示されます。選択中の対象パラメーターについて、有効値・欠損／不正値の件数も確認できます。
+経度、緯度、水深、選択中の対象パラメーターを含むデータをアップロードするか、同じセッションの共有データを再利用できます。A-B モードでは現在の corridor 内のアップロード点を測線へ投影し、Axis-based モードでは参照データと同じ軸座標・距離原点を使います。共通の Data filtering で **Uploaded data** を選択したうえで、Section controlsの **Include uploaded data in interpolation** により、有効なアップロード行を補間・観測最深点による海底線に含めるか、点だけ重ねて表示するかを選べます。Data filteringで **Uploaded data** の選択を解除すると、計算・表示の両方から外れます。アップロード点は選択地図、断面図、Section Overview Map の最前面に別マーカーで表示されます。選択中の対象パラメーターについて、有効値・欠損／不正値の件数も確認できます。経度・緯度が有効でない行は測線選択地図には表示しませんが、アップロードデータには残ります。
 
 **Include uploaded data in interpolation**は初期設定でオンです。断面を解釈する前に設定を確認してください。
 

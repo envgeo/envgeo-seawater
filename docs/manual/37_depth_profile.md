@@ -46,7 +46,7 @@ shown together.
 - Sampling-location map showing one shallowest valid-coordinate sample per displayed filtered profile line, plus unconnected points when enabled. If the shallowest sample has no valid coordinates, the next shallowest sample with valid coordinates is used; profiles with no valid coordinates are omitted. Background profiles are not mapped.
 - Downloadable PNG figure
 - Expandable table for the filtered data used by the current view
-- Reference and uploaded CSVs with group IDs, methods and plot status; a settings JSON can be downloaded and reviewed before restoration via **Restore profile settings (JSON)** in the sidebar.
+- Reference and uploaded CSVs with group IDs, methods and plot status; a settings JSON can be downloaded and automatically restored after input validation via **Restore profile settings (JSON)** in the sidebar.
 
 ## Notes And Limitations
 
@@ -61,3 +61,9 @@ shown together.
 - Browser uploads exist only for the current browser session. They do not modify
   reference datasets or persistent **User Excel data**.
 - Long filter-condition titles are wrapped in downloaded images.
+
+When re-uploading a Depth Profile CSV, select **Use saved profile groups from uploaded CSV** to reuse its saved line groups. The original `EnvGeo source` remains in the uploaded data. New exports include an export ID to keep groups from different exports separate. Older CSVs do not have that ID: do not combine rows from different exports before restoring groups. Filtering and display settings can still change the visible lines.
+
+Depth Profile CSVs produced in the current format identify their own metadata columns. Re-uploading and saving them updates those columns rather than adding another set; original source and user columns are retained. Older files are preserved as supplied and receive a new set of managed columns on their first new export.
+
+Restored filters remain active when uploaded data changes. Review the input compatibility warning and filters, or select **Clear restored filters** to clear the restored filters and selected settings JSON. Other figure settings remain as currently shown.

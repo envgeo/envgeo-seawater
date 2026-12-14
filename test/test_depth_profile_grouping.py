@@ -425,3 +425,83 @@ def test_shared_sampling_map_view_world_and_empty():
     assert -90 <= lat <= 90 and -180 <= lon <= 180 and 1 <= zoom <= 2
     assert module.envgeo_utils.sampling_map_view(pd.DataFrame({
         'Longitude_degE': [], 'Latitude_degN': []})) == (36., 138., 4.)
+
+
+def test_saved_groups_restore_with_separate_export_ids_and_original_source():
+    source, row = module.envgeo_utils.OVERLAP_SOURCE_COLUMN, module.envgeo_utils.OVERLAP_SOURCE_ROW_COLUMN
+    original = pd.DataFrame({source: ['NASA GISS global'] * 2, row: [10, 11],
+        'Latitude_degN': [35., 35.], 'Longitude_degE': [135., 135.],
+        'Year': [2020, 2020], 'Month': [5, 5],
+        'Depth_m': [0., 100.], 'd18O': [-.3, -.1]})
+    lookup = module.build_inferred_profile_lookup(original)
+    first, _ = module.profile_export_rows(original, 'd18O', False, True, lookup, {'NASA GISS global'})
+    second, _ = module.profile_export_rows(original, 'd18O', False, True, lookup, {'NASA GISS global'})
+    assert first['EnvGeo profile export ID'].iloc[0] != second['EnvGeo profile export ID'].iloc[0]
+    uploaded = pd.concat([first, second], ignore_index=True).drop(columns=[source, row])
+    without = module.classify_profile_rows(module.assign_uploaded_profile_groups(uploaded))
+    assert without['_profile_group'].isna().all()
+    restored = module.assign_uploaded_profile_groups(uploaded, restore_saved=True)
+    classified = module.classify_profile_rows(restored)
+    groups = classified['_profile_group'].tolist()
+    assert groups[0] == groups[1] and groups[2] == groups[3] and groups[0] != groups[2]
+    assert restored['EnvGeo source'].tolist() == ['NASA GISS global'] * 4
+    assert restored['d18O'].tolist() == [-.3, -.1, -.3, -.1]
+    out, names = module.profile_export_rows(restored, 'd18O', False)
+    assert out[names['EnvGeo profile display state']].tolist() == ['profile line'] * 4
+
+
+def test_legacy_saved_group_can_be_restored_explicitly():
+    frame = pd.DataFrame({'EnvGeo source': ['Around Japan'] * 2,
+                          'EnvGeo profile group ID': ['legacy-group'] * 2,
+                          'Month': [5, 5], 'Depth_m': [0., 100.], 'd18O': [0., 1.]})
+    restored = module.assign_uploaded_profile_groups(frame, restore_saved=True)
+    assert module.classify_profile_rows(restored)['_profile_group'].nunique() == 1
+
+
+def test_csv_roundtrips_keep_columns_values_provenance_and_grouping():
+    import io
+    source = module.envgeo_utils.OVERLAP_SOURCE_COLUMN
+    row = module.envgeo_utils.OVERLAP_SOURCE_ROW_COLUMN
+    original = pd.DataFrame({source: ['NASA GISS global'] * 2, row: [10, 11],
+        'Latitude_degN': [35., 35.], 'Longitude_degE': [135., 135.],
+        'Year': [2020, 2020], 'Month': [5, 5], 'Depth_m': [0., 100.],
+        'd18O': [-.3, -.1], 'EnvGeo profile group ID': ['user A', 'user B'],
+        'EnvGeo profile metadata schema': ['user schema A', 'user schema B'],
+        'user note': ['alpha', 'beta']})
+    lookup = module.build_inferred_profile_lookup(original)
+    exported, names = module.profile_export_rows(original, 'd18O', False, True, lookup, {'NASA GISS global'})
+    exported = exported.drop(columns=[source, row])
+    initial_columns = list(exported.columns)
+    for _ in range(3):
+        loaded = pd.read_csv(io.StringIO(exported.to_csv(index=False)))
+        loaded = module.envgeo_utils.prepare_uploaded_data(loaded)
+        assigned = module.assign_uploaded_profile_groups(loaded, restore_saved=True)
+        classified = module.classify_profile_rows(assigned)
+        assert classified['_profile_group'].iloc[0] == classified['_profile_group'].iloc[1]
+        exported, names = module.profile_export_rows(assigned, 'd18O', False)
+        # Normal preparation may add columns once; future exports must not add metadata columns.
+        exported = exported.drop(columns=[c for c in (source, row, module.UPLOAD_GROUP_COLUMN,
+            module.UPLOAD_METHOD_COLUMN, module.UPLOAD_ROW_COLUMN) if c in exported])
+        if _ == 0:
+            stable_columns = list(exported.columns)
+        else:
+            assert list(exported.columns) == stable_columns
+        assert set(initial_columns).issubset(exported.columns)
+        assert exported['EnvGeo profile group ID'].tolist() == ['user A', 'user B']
+        assert exported['EnvGeo profile metadata schema'].tolist() == ['user schema A', 'user schema B']
+        assert exported['user note'].tolist() == ['alpha', 'beta']
+        assert exported[names['EnvGeo source']].tolist() == ['NASA GISS global'] * 2
+        assert exported[names['EnvGeo source row (0-based)']].tolist() == [10, 11]
+        assert exported[names['EnvGeo profile display state']].tolist() == ['profile line'] * 2
+        assert exported['Depth_m'].tolist() == [0., 100.]
+        assert exported['d18O'].tolist() == [-.3, -.1]
+
+
+def test_unrecognized_schema_never_overwrites_user_columns():
+    frame = pd.DataFrame({'EnvGeo profile metadata schema': ['not envgeo'] * 2,
+                          'EnvGeo source': ['user source'] * 2,
+                          'Depth_m': [0., 100.], 'd18O': [-.3, -.1]})
+    out, names = module.profile_export_rows(frame, 'd18O', False)
+    assert out['EnvGeo source'].tolist() == ['user source'] * 2
+    assert out['EnvGeo profile metadata schema'].tolist() == ['not envgeo'] * 2
+    assert names['EnvGeo source'] != 'EnvGeo source'
