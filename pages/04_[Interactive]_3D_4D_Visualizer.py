@@ -1573,6 +1573,8 @@ def main():
         upload_set = set(uploaded_positions)
         color_curves = {0: [i for i in range(len(df_map)) if i not in upload_set], uploaded_curve: uploaded_positions}
     envgeo_user_data.split_missing_color_traces(target_fig, df_map, t_col, color_curves, uploaded_style)
+    # Keep legend entries above the 3D scene so they do not use its right side.
+    target_fig.update_layout(legend=dict(orientation="h", x=0, xanchor="left", y=1.02, yanchor="bottom"))
     # Render selected 3D/4D figure / 選択した3D/4D図を描画する。
     st.caption(
         "3D camera controls: drag to rotate. Use the Plotly toolbar at the upper "
