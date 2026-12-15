@@ -13,13 +13,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.12"]
+        include:
+          - python-version: "3.10"
+            artifact-suffix: py310
+          - python-version: "3.12"
+            artifact-suffix: py312
     env:
       PYTHONNOUSERSITE: "1"
       PYTHONDONTWRITEBYTECODE: "1"
       ENVGEO_DISABLE_LOCAL_USER_DATA: "1"
     steps:
       - uses: actions/checkout@v6
+      - name: Reject tracked internal planning and maintenance logs
+        shell: bash
+        run: |
+          tracked=$(git ls-files -- TODO.md TODO_Japanese.md 'docs/post_release_maintenance_log*.md')
+          if [ -n "$tracked" ]; then
+            echo "Internal planning or maintenance files must not be tracked in the public repository:"
+            printf '%s\n' "$tracked"
+            exit 1
+          fi
+
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
@@ -35,3 +49,26 @@ jobs:
           python -m pip install -r requirements-dev.txt 'pytest-xdist>=3,<4'
       - name: Run full test suite with two workers
         run: python -m pytest -q -n 2 test
+
+      - name: Build wheel
+        run: python -m pip wheel . --no-deps --wheel-dir dist
+
+      - name: Check wheel excludes internal records
+        run: >-
+          python -c "import glob, zipfile; paths = ('/TODO.md', '/TODO_Japanese.md', '/post_release_maintenance_log.md', '/post_release_maintenance_log_Japanese.md'); wheel = glob.glob('dist/envgeo_seawater-*.whl')[0]; archive = zipfile.ZipFile(wheel); found = [name for name in archive.namelist() if name.endswith(paths)]; assert not found, f'Internal records in wheel: {found}'"
+
+      - name: Verify isolated wheel contents and imports
+        shell: bash
+        run: |
+          test -f dist/envgeo_seawater-*.whl
+          python -m venv "$RUNNER_TEMP/envgeo-wheel-venv"
+          "$RUNNER_TEMP/envgeo-wheel-venv/bin/python" -m pip install dist/envgeo_seawater-*.whl
+          cd "$RUNNER_TEMP"
+          PYTHONNOUSERSITE=1 "$RUNNER_TEMP/envgeo-wheel-venv/bin/python" -c "import importlib.resources as resources; import pathlib; import envgeo_seawater; root = resources.files('envgeo_seawater'); pages = {path.name for path in root.joinpath('pages').iterdir() if path.suffix == '.py'}; expected = {'03_[Interactive]_2Dplus_Visualizer.py', '04_[Interactive]_3D_4D_Visualizer.py', '05_[Utils]_User_Data_Check_Quick_Visualizer.py', '06_[Utils]_Data_Overlap_Check.py', '31_Salinity-d18O_Relationship.py', '32_Isotope_Hydrographic_Mapping.py', '34_T-S_diagram.py', '35_Custom_Parameter_Plot.py', '37_Depth_Profile.py', '53_Vertical_Section_Visualizer.py', '80_Correlation_Overview.py'}; assert pages == expected; assert not any(root.joinpath(f'pages/{name}').is_file() for name in {'90_Integrated_Visualizer_beta.py', '91_EnvGeo_Earthquake.py', '99_Environment_Check.py'}); assert root.joinpath('tools/env_check_streamlit.py').is_file(); assert not root.joinpath('data_beta/make_lightweight_gebco.py').is_file(); assert 'site-packages' in str(pathlib.Path(envgeo_seawater.__file__).resolve())"
+
+      - name: Upload wheel for workflow inspection
+        uses: actions/upload-artifact@v6
+        with:
+          name: envgeo-seawater-wheel-${{ matrix.artifact-suffix }}
+          path: dist/envgeo_seawater-*.whl
+          if-no-files-found: error
