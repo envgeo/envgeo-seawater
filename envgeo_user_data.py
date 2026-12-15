@@ -557,6 +557,21 @@ def render_marker_style_controls(
     アップロード点の共通marker設定と、必要時のline設定を表示する。
     """
     controls_disabled = uploaded_df.empty
+    available_markers = marker_options or list(MARKER_OPTIONS)
+    defaults = {
+        "marker_color": "#D4D4D4",
+        "marker_shape": marker_shape_default if marker_shape_default in available_markers else available_markers[0],
+        "marker_size": marker_size_default,
+        "outline_width": outline_width_default,
+        "marker_opacity": marker_opacity_default,
+        "outline_color": "#111111",
+    }
+    if include_line:
+        defaults["line_width"] = 2.0
+    for suffix, default in defaults.items():
+        key = f"{page_key}_uploaded_{suffix}"
+        if key not in st.session_state:
+            st.session_state[key] = default
     with st.sidebar.expander("Uploaded marker style", expanded=False):
         st.caption(envgeo_utils.AUTO_APPLY_NOTE)
         if controls_disabled:
@@ -587,16 +602,12 @@ def render_marker_style_controls(
         marker_color = st.color_picker(
             "Fixed marker color",
             key=f"{page_key}_uploaded_marker_color",
-            **({"value": "#D4D4D4"} if f"{page_key}_uploaded_marker_color" not in st.session_state else {}),
             disabled=controls_disabled or match_reference,
             help="Also used when a shared color value is missing.",
         )
-        available_markers = marker_options or list(MARKER_OPTIONS)
         marker_label = st.selectbox(
             "Marker shape",
             available_markers,
-            **({"index": available_markers.index(marker_shape_default) if marker_shape_default in available_markers else 0}
-               if f"{page_key}_uploaded_marker_shape" not in st.session_state else {}),
             key=f"{page_key}_uploaded_marker_shape",
             disabled=controls_disabled or match_reference,
         )
@@ -606,7 +617,6 @@ def render_marker_style_controls(
                 "Marker size",
                 min_value=marker_size_min,
                 max_value=600,
-                **({"value": marker_size_default} if f"{page_key}_uploaded_marker_size" not in st.session_state else {}),
                 step=marker_size_step,
                 key=f"{page_key}_uploaded_marker_size",
                 disabled=controls_disabled or match_reference,
@@ -615,7 +625,6 @@ def render_marker_style_controls(
                 "Outline width",
                 min_value=0.0,
                 max_value=5.0,
-                **({"value": outline_width_default} if f"{page_key}_uploaded_outline_width" not in st.session_state else {}),
                 step=outline_width_step,
                 key=f"{page_key}_uploaded_outline_width",
                 disabled=controls_disabled or match_reference,
@@ -625,7 +634,6 @@ def render_marker_style_controls(
                 "Opacity",
                 min_value=0.1,
                 max_value=1.0,
-                **({"value": marker_opacity_default} if f"{page_key}_uploaded_marker_opacity" not in st.session_state else {}),
                 step=0.05,
                 key=f"{page_key}_uploaded_marker_opacity",
                 disabled=controls_disabled or match_reference,
@@ -633,7 +641,6 @@ def render_marker_style_controls(
             outline_color = st.color_picker(
                 "Outline color",
                 key=f"{page_key}_uploaded_outline_color",
-                **({"value": "#111111"} if f"{page_key}_uploaded_outline_color" not in st.session_state else {}),
                 disabled=controls_disabled or match_reference,
             )
 
@@ -646,7 +653,6 @@ def render_marker_style_controls(
                     "Line width",
                     min_value=0.1,
                     max_value=10.0,
-                    **({"value": 2.0} if f"{page_key}_uploaded_line_width" not in st.session_state else {}),
                     step=0.1,
                     key=f"{page_key}_uploaded_line_width",
                     disabled=controls_disabled or match_reference,

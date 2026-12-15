@@ -939,8 +939,10 @@ def clear_restored_profile_filters():
 
 
 def _widget_default(key, value):
-    """Set a widget default only when session state has no restored value."""
-    return {} if key in st.session_state else {"value": value}
+    """Initialize state without changing widget identity across reruns."""
+    if key not in st.session_state:
+        st.session_state[key] = value
+    return {}
 
 
 def apply_pending_profile_restore():
@@ -1991,10 +1993,11 @@ def main():
     with st.popover(
         "Map controls", **envgeo_utils.stretch_width_kwargs(st.popover)
     ):
+        if "map_style_depth_profile" not in st.session_state:
+            st.session_state["map_style_depth_profile"] = envgeo_utils.MAP_MODE_OPTIONS[envgeo_utils.MAP_MODE_DEFAULT_INDEX]
         map_mode = st.radio(
             "Map style",
             envgeo_utils.MAP_MODE_OPTIONS,
-            **({"index": envgeo_utils.MAP_MODE_DEFAULT_INDEX} if "map_style_depth_profile" not in st.session_state else {}),
             horizontal=True,
             key="map_style_depth_profile",
             help=getattr(envgeo_utils, "MAP_STYLE_HELP_TEXT", "Choose the background map style for the sampling-location map."),

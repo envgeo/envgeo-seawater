@@ -1695,6 +1695,27 @@ def test_depth_profile_distance_rebuilds_upload_plot_map_and_csv(monkeypatch):
     assert any('1 reference; 1 uploaded' in text or '(0 reference; 1 uploaded)' in text for text in _visible_text(app))
 
 
+def test_depth_profile_defaults_and_edits_survive_unrelated_reruns():
+    data = {'Longitude_degE': [135., 135.], 'Latitude_degN': [35., 35.],
+            'Year': [2020, 2020], 'Month': [5, 5], 'Day': [1, 1],
+            'Depth_m': [0., 100.], 'd18O': [-.5, -.2]}
+    app = _run_page('37_Depth_Profile.py', data)
+    def value(label):
+        return next(x for x in app.number_input if x.label == label).value
+    assert value('Marker size') == 10
+    assert value('Outline width') == pytest.approx(1.2)
+    assert value('Profile distance limit (m)') == 100
+    background = next(x for x in app.checkbox if x.label == 'Show background data')
+    background.set_value(not background.value).run(timeout=90)
+    assert value('Marker size') == 10
+    assert value('Outline width') == pytest.approx(1.2)
+    assert value('Profile distance limit (m)') == 100
+    next(x for x in app.number_input if x.label == 'Profile distance limit (m)').set_value(500).run(timeout=90)
+    background = next(x for x in app.checkbox if x.label == 'Show background data')
+    background.set_value(not background.value).run(timeout=90)
+    assert value('Profile distance limit (m)') == 500
+
+
 def test_depth_profile_saved_settings_reproduce_uploaded_groups(monkeypatch):
     """Reapply saved settings to original input and compare the exported rows.
 
