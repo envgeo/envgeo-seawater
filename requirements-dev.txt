@@ -4,4 +4,5 @@
 # このファイルはStreamlit Community Cloudでは使用しない。
 -r requirements.txt
 pytest>=8,<10
+pytest-xdist>=3,<4
 tomli>=2.0.1; python_version < "3.11"

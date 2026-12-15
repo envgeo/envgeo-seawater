@@ -18,6 +18,8 @@ CI runs the suite on Python 3.10 and 3.12, builds a wheel and checks an isolated
 
 The current workflow runs this full check for every push and pull request, and can also be started manually. It builds a wheel but does not build a source distribution. The action versions and exact steps are defined in `.github/workflows/ci.yml`; changing how often the full suite runs or adding source-distribution checks remains a separate decision.
 
+CI uses two pytest-xdist workers for the full suite. To reproduce this locally, install `requirements-dev.txt` and run `python -m pytest -q -n 2 --durations=20 test`. For a serial comparison, run `python -m pytest -q -n 0 --durations=20 test`. When starting the CI workflow manually, select `0` for the `workers` input to run serially; pushes and pull requests use `2`. Both modes retain the wheel checks. Review failures, warnings and test durations when assessing parallel execution; results and runtime can vary between environments.
+
 ## Test files
 
 | File in `test/` | Main scope |

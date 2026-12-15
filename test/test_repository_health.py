@@ -22,13 +22,13 @@ def _markdown_image_paths(markdown_text: str):
 
 # Every stable Streamlit page should at least be valid Python syntax.
 # 安定版ページがPython構文として壊れていないことを確認する。
-def test_stable_streamlit_pages_compile():
+def test_stable_streamlit_pages_compile(tmp_path):
     python_files = [ROOT / "home.py", ROOT / "envgeo_utils.py"]
     python_files.extend(sorted((ROOT / "pages").glob("*.py")))
     python_files.extend(sorted((ROOT / "tools").glob("*.py")))
 
-    for path in python_files:
-        py_compile.compile(str(path), doraise=True)
+    for index, path in enumerate(python_files):
+        py_compile.compile(str(path), cfile=str(tmp_path / f"{index}.pyc"), doraise=True)
 
 
 # Matplotlib figures must be saved explicitly, and Cartopy data must be drawn on GeoAxes.
@@ -113,8 +113,7 @@ def test_key_project_documents_exist():
         assert (ROOT / filename).exists(), f"{filename} is missing"
 
 
-# The 3D/4D visualizer has its own selected-data table, so it must include quality columns explicitly.
-# 3D/4D Visualizerは独自の選択データ表を持つため、品質情報列を明示的に含める必要がある。
+# The shared filtered-data exporter preserves all columns, including quality fields.
 def test_3d_4d_visualizer_selected_table_includes_quality_columns():
     page_text = (ROOT / "pages" / "04_[Interactive]_3D_4D_Visualizer.py").read_text(encoding="utf-8")
 
@@ -327,8 +326,12 @@ def test_integrated_beta_excludes_user_data_quick_visualizer_from_full_page_work
     assert "User Data Check & Quick Visualizer" not in workflow_block
 
 
-# Native upload support must match each workflow implementation.
-# アップロード対応ページの宣言と実装を一致させる。
+# NATIVE_UPLOAD_OVERLAY_PAGES must match, page for page, which FULL_PAGE_WORKFLOWS pages
+# actually implement their own upload panel and Integrated-embedding check. A page missing
+# from this set runs without an upload overlay.
+# NATIVE_UPLOAD_OVERLAY_PAGESは、独自のアップロードパネルとIntegrated埋め込み判定を
+# 実際に持つFULL_PAGE_WORKFLOWSページと過不足なく一致していなければならない。ここから
+# 漏れた場合はアップロードデータが表示されない。
 def test_native_upload_overlay_pages_match_actual_page_implementations():
     integrated_text = (ROOT / "pages" / "90_Integrated_Visualizer_beta.py").read_text(
         encoding="utf-8"
@@ -371,7 +374,8 @@ def test_native_upload_overlay_pages_match_actual_page_implementations():
         else:
             assert filename not in declared_native_pages, (
                 f"{filename} is listed in NATIVE_UPLOAD_OVERLAY_PAGES but does not "
-                "implement embedded upload handling."
+                "implement envgeo_user_data.render_upload_panel / "
+                "INTEGRATED_EMBEDDED_PAGE_KEY yet."
             )
 
 

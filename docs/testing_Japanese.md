@@ -18,6 +18,8 @@ CIではPython 3.10・3.12でテストし、wheelを作成して隔離環境に�
 
 現在のworkflowは、すべてのpushとpull requestでこの全体確認を実行し、手動でも開始できます。wheelは作成しますが、ソース配布物は作成しません。使用するActionsの版と具体的な手順は `.github/workflows/ci.yml` に定義されています。全体テストの実行頻度の変更やソース配布物の確認追加は、別途方針を決める課題です。
 
+CIでは全テストをpytest-xdistの2ワーカーで並列実行します。手元で再現するには `requirements-dev.txt` をインストールし、`python -m pytest -q -n 2 --durations=20 test` を実行します。直列で比較する場合は `python -m pytest -q -n 0 --durations=20 test` を使います。CIを手動開始する際も `workers` に `0` を選ぶと直列になり、pushとpull requestでは `2` が使われます。どちらの場合もwheelの確認は行います。並列実行の評価では、失敗や警告、テスト時間を確認してください。結果や所要時間は環境によって変わることがあります。
+
 ## テストファイル
 
 | `test/` 内のファイル | 主な確認内容 |

@@ -4,6 +4,13 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      workers:
+        description: 'Test workers (0 runs tests serially)'
+        type: choice
+        options: ['2', '0']
+        default: '2'
+        required: true
 
 permissions:
   contents: read
@@ -55,7 +62,9 @@ jobs:
           python -m pip install -r requirements-dev.txt
 
       - name: Run tests without runtime network dependency
-        run: python -m pytest -q test
+        env:
+          WORKERS: ${{ inputs.workers || '2' }}
+        run: python -m pytest -q -n "$WORKERS" --durations=20 test
 
       - name: Build wheel
         run: python -m pip wheel . --no-deps --wheel-dir dist
