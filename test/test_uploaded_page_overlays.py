@@ -4031,6 +4031,30 @@ def test_depth_profile_restored_filters_and_fingerprint_follow_new_upload(monkey
                                depth_limits_m=[10, 400], figure_size_inches=[9, 11],
                                tick_font_size=13, axis_label_font_size=18,
                                legend_font_size=12, tick_counts=[7, 8])
+    no_upload_manifest = json.loads(json.dumps(manifest))
+    no_upload_manifest['inputs']['upload_prepared_rows'] = 0
+    no_upload_manifest['inputs']['upload_prepared_sha256_csv_utf8'] = None
+    state['settings'] = FakeUpload('without-upload.json', json.dumps(no_upload_manifest).encode('utf-8'))
+    app.run(timeout=90)
+    texts = _visible_text(app)
+    assert any('No uploaded data was used when these settings were saved' in text and 'Clear shared uploaded data' in text and 'select this settings JSON again' in text for text in texts)
+    assert not any('load the original data to automatically apply' in text for text in texts)
+    assert not any(x.label == 'Clear restored filters' for x in app.button)
+    unavailable_manifest = json.loads(json.dumps(manifest))
+    unavailable_manifest['filters']['selected_dataset'] = ['Dataset that does not exist']
+    state['settings'] = FakeUpload('missing-dataset.json', json.dumps(unavailable_manifest).encode('utf-8'))
+    app.run(timeout=90)
+    assert any('Saved datasets are unavailable' in text for text in _visible_text(app))
+    assert not any(x.label == 'Clear restored filters' for x in app.button)
+    changed_manifest = json.loads(json.dumps(manifest))
+    changed_manifest['inputs']['reference_prepared_sha256_csv_utf8'] = 'different-data'
+    changed_manifest['code_sha256']['37_Depth_Profile.py'] = 'different-code'
+    state['settings'] = FakeUpload('changed-data.json', json.dumps(changed_manifest).encode('utf-8'))
+    app.run(timeout=90)
+    assert any('differs from the current version' in text for text in _visible_text(app))
+    assert any('Code differs from the saved run, so results may differ' in text for text in _visible_text(app))
+    assert not any('Settings can be applied' in text for text in _visible_text(app))
+    assert not any(x.label == 'Clear restored filters' for x in app.button)
     state['settings'] = FakeUpload('settings.json', json.dumps(manifest).encode('utf-8'))
     new = pd.DataFrame(data).assign(reference='Fictional B', Cruise='B')
     state['upload'] = FakeUpload('missing.csv', new.drop(columns=['Depth_m']).to_csv(index=False).encode('utf-8'))
@@ -4075,7 +4099,25 @@ def test_depth_profile_restored_filters_and_fingerprint_follow_new_upload(monkey
     assert not any('depth_profile_uploaded_' in record.message and 'default value' in record.message for record in caplog.records)
     assert not any('depth_profile_uploaded_outline_width' in record.message and 'default value' in record.message for record in caplog.records)
     assert not any('depth_profile_uploaded_marker_color' in record.message and 'default value' in record.message for record in caplog.records)
-    assert any('Saved filters are active' in text for text in _visible_text(app))
+    assert any('Filters were previously restored from a settings file' in text for text in _visible_text(app))
+    state['settings'] = FakeUpload('blocked-after-restore.json', json.dumps(unavailable_manifest).encode('utf-8'), file_id='blocked-after-restore')
+    app.run(timeout=90)
+    texts = _visible_text(app)
+    assert any('Saved datasets are unavailable' in text for text in texts)
+    assert any('selected JSON was not applied' in text and 'previous restoration remain in effect' in text for text in texts)
+    assert next(x for x in app.number_input if x.label == 'Marker size').value == 37
+    assert next(x for x in app.multiselect if x.label == 'Choose datasets').value == manifest['filters']['selected_dataset']
+    state['settings'] = FakeUpload('settings.json', json.dumps(manifest).encode('utf-8'), file_id='restored-again')
+    app.run(timeout=90)
+    assert not any('selected JSON was not applied' in text for text in _visible_text(app))
+    next(x for x in app.radio if x.label == 'Data source (see Home > About):').set_value(envgeo_utils.data_source_AROUND_JAPAN).run(timeout=90)
+    assert any('Current bundled data' in text and 'differs from the saved selection' in text for text in _visible_text(app))
+    assert not any('Current bundled data (' in text and 'matches the saved data' in text for text in _visible_text(app))
+    state['settings'] = FakeUpload('settings.json', json.dumps(manifest).encode('utf-8'), file_id='new-selection')
+    app.run(timeout=90)
+    assert next(x for x in app.radio if x.label == 'Data source (see Home > About):').value == manifest['inputs']['reference_source_selection']
+    assert next(x for x in app.multiselect if x.label == 'Choose datasets').value == manifest['filters']['selected_dataset']
+    assert any('Saved settings applied. Bundled data:' in text for text in _visible_text(app))
     new = pd.DataFrame(data).assign(reference='Fictional B', Cruise='B')
     state['upload'] = FakeUpload('b.csv', new.to_csv(index=False).encode('utf-8'))
     app.run(timeout=90)
@@ -4083,18 +4125,19 @@ def test_depth_profile_restored_filters_and_fingerprint_follow_new_upload(monkey
     assert any('Uploaded input differs from the saved data' in text for text in texts)
     assert not any('Uploaded input and column mapping match' in text for text in texts)
     assert any('Uploaded data: 0' in text for text in texts)
-    assert any('Saved filters are active' in text for text in texts)
+    assert any('Filters were previously restored from a settings file' in text for text in texts)
+    assert any('Uploaded data is selected under Select sub-dataset' in text for text in texts)
     next(x for x in app.button if x.label == 'Clear restored filters').click().run(timeout=90)
     assert not app.exception
-    assert not any('Saved filters are active' in text for text in _visible_text(app))
+    assert not any('Filters were previously restored from a settings file' in text for text in _visible_text(app))
     assert any('Restored filters and the selected settings file were cleared' in text for text in _visible_text(app))
     assert next(x for x in app.color_picker if x.label == 'Fixed marker color').value.lower() == '#123456'
-    assert not any('Bundled input matches the saved fingerprint' in text for text in _visible_text(app))
+    assert not any('matches the saved data' in text for text in _visible_text(app))
     assert any('Uploaded data: 2' in text for text in _visible_text(app))
     state['upload'] = FakeUpload('a.csv', pd.DataFrame(data).to_csv(index=False).encode('utf-8'))
     app.run(timeout=90)
-    assert not any('Saved filters are active' in text for text in _visible_text(app))
+    assert not any('Filters were previously restored from a settings file' in text for text in _visible_text(app))
     state['settings_generation'] = 1
     state['settings'] = FakeUpload('settings.json', state['settings'].data, file_id='reselected')
     app.run(timeout=90)
-    assert any('Saved filters are active' in text for text in _visible_text(app))
+    assert any('Filters were previously restored from a settings file' in text for text in _visible_text(app))

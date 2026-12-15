@@ -697,18 +697,80 @@ def draw_profile_groups(ax, frame, x_column, *, color, linewidth, linestyle, alp
             int(data["_profile_method"].eq("site, cruise and date").sum()))
 
 
+def validate_profile_filters(filters):
+    """Reject malformed saved filters before they reach Streamlit widgets."""
+    def finite_number(value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return False
+        try:
+            return math.isfinite(value)
+        except OverflowError:
+            return False
+
+    for key in ("show", "apply_reference_filters", "uploaded_dataset_mode",
+                "include_uploaded_dataset", "apply_upload_geography"):
+        if key in filters and not isinstance(filters[key], bool):
+            raise ValueError(f"Invalid filter {key}.")
+    for key in ("selected_dataset", "selected_references", "selected_cruise"):
+        if key in filters and (not isinstance(filters[key], list) or any(
+            not isinstance(value, str) and not finite_number(value) for value in filters[key]
+        )):
+            raise ValueError(f"Invalid filter {key}.")
+    months = filters.get("selected_months")
+    if "selected_months" in filters and (not isinstance(months, list) or any(
+        isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 12
+        for value in months
+    )):
+        raise ValueError("Invalid filter selected_months.")
+    for key in ("year_range", "longitude_range", "latitude_range", "depth_range",
+                "salinity_range", "d18o_range", "temperature_range"):
+        if key in filters:
+            values = filters[key]
+            if (not isinstance(values, list) or len(values) != 2
+                    or not all(finite_number(value) for value in values)
+                    or values[0] > values[1]):
+                raise ValueError(f"Invalid filter {key}.")
+    options = {
+        "overlap_display_mode": (envgeo_utils.OVERLAP_DISPLAY_ALL,
+                                 envgeo_utils.OVERLAP_DISPLAY_ONE_TO_ONE,
+                                 envgeo_utils.OVERLAP_DISPLAY_STRONG),
+        "area_filter_preset": (envgeo_utils.AREA_FILTER_MANUAL, *envgeo_utils.MAP_REGION_PRESETS),
+    }
+    for key, allowed in options.items():
+        if key in filters and filters[key] not in allowed:
+            raise ValueError(f"Invalid filter {key}.")
+
+
+def unavailable_profile_datasets(reference, filters):
+    """Find saved datasets that the current bundled input cannot provide."""
+    available = []
+    if "Dataset" in reference:
+        available = reference["Dataset"].fillna("no_name").replace(
+            {"nan": "no_name", "None": "no_name", "": "no_name"}
+        ).unique().tolist()
+    available.append(envgeo_utils.UPLOADED_DATA_LABEL)
+    return [value for value in filters.get("selected_dataset", []) if value not in available]
+
+
 def render_profile_restore(loaded_code_fingerprints):
     """Validate and apply each compatible settings file once."""
-    with st.expander("Restore profile settings (JSON)"):
+    def explain_previous_filters():
+        if st.session_state.get("depth_profile_restored_filters") is not None:
+            st.info("The selected JSON was not applied. Filters from a previous restoration remain in effect; "
+                    "they may have been changed since then. Review the current filters or use Clear restored filters.")
+
+    generation = st.session_state.get("depth_profile_restore_file_generation", 0)
+    file_key = f"depth_profile_restore_file_{generation}"
+    with st.expander("Restore profile settings (JSON)", expanded=st.session_state.get(file_key) is not None):
         st.caption("Load the original uploaded data first. Compatible settings are applied automatically once.")
-        generation = st.session_state.get("depth_profile_restore_file_generation", 0)
-        file = st.file_uploader("Saved profile settings", type=["json"], key=f"depth_profile_restore_file_{generation}")
+        file = st.file_uploader("Saved profile settings", type=["json"], key=file_key)
         if file is None:
             st.session_state.pop("depth_profile_auto_applied_file", None)
             st.session_state.pop("depth_profile_seen_settings_file", None)
             return
         if file.size > 1024 * 1024:
             st.error("Settings file is too large (maximum 1 MB).")
+            explain_previous_filters()
             return
         # A fresh selection of identical content has a new Streamlit file ID.
         # Keep the ID alongside the hash so it can be applied again after clear.
@@ -723,6 +785,10 @@ def render_profile_restore(loaded_code_fingerprints):
             for section in ("inputs", "grouping", "filters", "display"):
                 if not isinstance(manifest.get(section), dict):
                     raise ValueError(f"Missing or invalid {section} section.")
+            validate_profile_filters(manifest["filters"])
+            missing = manifest.get("missing_filter_fields", [])
+            if not isinstance(missing, list) or any(not isinstance(value, str) for value in missing):
+                raise ValueError("Invalid missing filter fields.")
             inp, group, display = manifest["inputs"], manifest["grouping"], manifest["display"]
             source = inp.get("reference_source_selection")
             if source not in (envgeo_utils.data_source_ENVGEO, envgeo_utils.data_source_AROUND_JAPAN, envgeo_utils.data_source_GLOBAL):
@@ -776,20 +842,39 @@ def render_profile_restore(loaded_code_fingerprints):
             single = display.get("single_color")
             if single is not None and (not isinstance(single, str) or len(single) != 7 or not single.startswith("#") or any(c not in "0123456789abcdefABCDEF" for c in single[1:])):
                 raise ValueError("Invalid single line color.")
-        except (ValueError, TypeError, UnicodeError, json.JSONDecodeError) as exc:
+        except (ValueError, TypeError, OverflowError, RecursionError) as exc:
             st.error(f"Cannot read settings: {exc}")
+            explain_previous_filters()
             return
         st.json({"source": source, "grouping": group, "filters": manifest["filters"], "display": display, "upload_column_mapping": inp["upload_column_mapping"]}, expanded=False)
         blocked = False
         reference = envgeo_utils.load_isotope_data(source)
         if profile_input_fingerprint(reference) != inp.get("reference_prepared_sha256_csv_utf8"):
-            st.warning("Bundled input differs from the saved data; load the original data to automatically apply these settings.")
+            st.warning(f"Saved bundled data ({source}) differs from the current version. Settings cannot be applied automatically.")
             blocked = True
         else:
-            st.success("Bundled input matches the saved fingerprint.")
+            current_source = st.session_state.get("depth_profile_data_source")
+            if current_source != source:
+                if st.session_state.get("depth_profile_auto_applied_file") == file_token:
+                    st.warning(f"Current bundled data ({current_source}) differs from the saved selection ({source}). "
+                               "Select the JSON again to restore the saved selection.")
+                else:
+                    st.info(f"Saved bundled data: {source}. Current selection: {current_source}. "
+                            "If the inputs match, restoring will switch to the saved data.")
+            else:
+                st.success(f"Current bundled data ({source}) matches the saved data. "
+                           "This does not compare the current filters or plot settings.")
+        missing_datasets = unavailable_profile_datasets(reference, manifest["filters"])
+        if missing_datasets:
+            st.warning(f"Saved datasets are unavailable: {missing_datasets}. Settings cannot be applied automatically.")
+            blocked = True
         upload = envgeo_utils.get_uploaded_data()
         mapping = inp["upload_column_mapping"]
-        if not upload.empty:
+        if not upload.empty and inp.get("upload_prepared_rows") == 0:
+            st.warning("No uploaded data was used when these settings were saved. "
+                       "In Uploaded data overlay, click Clear shared uploaded data, then select this settings JSON again to restore it.")
+            blocked = True
+        elif not upload.empty:
             missing = [v for v in mapping.values() if v and v != envgeo_user_data.COLUMN_NOT_ASSIGNED and v not in upload.columns]
             if missing:
                 st.error(f"Saved uploaded columns are unavailable: {missing}. Load the original file first.")
@@ -815,7 +900,7 @@ def render_profile_restore(loaded_code_fingerprints):
         if not stable_loaded_hashes:
             st.caption("This older JSON uses a legacy function fingerprint; code files are compared instead.")
         if file_differences or loaded_differences:
-            st.warning("Code differs from the saved run. Settings can be applied, but results may differ; restart after code updates.")
+            st.warning("Code differs from the saved run, so results may differ. Restart after code updates.")
             if file_differences:
                 st.caption("Changed files: " + ", ".join(file_differences))
             if loaded_differences:
@@ -836,6 +921,8 @@ def render_profile_restore(loaded_code_fingerprints):
             st.rerun()
         elif blocked:
             st.info("Automatic application requires matching data and the required columns.")
+            if st.session_state.get("depth_profile_auto_applied_file") != file_token:
+                explain_previous_filters()
 
 
 def clear_restored_profile_filters():
@@ -907,7 +994,9 @@ def apply_pending_profile_restore():
     st.session_state.update(settings)
     st.session_state["depth_profile_restored_filters"] = manifest["filters"]
     st.session_state["depth_profile_restore_generation"] = st.session_state.get("depth_profile_restore_generation", 0) + 1
-    st.session_state["depth_profile_restore_applied"] = True
+    st.session_state["depth_profile_restore_applied"] = {
+        "source": source, "datasets": manifest["filters"].get("selected_dataset")
+    }
 
 
 @envgeo_utils.synchronized_matplotlib_page
@@ -924,8 +1013,11 @@ def main():
     apply_pending_profile_restore()
     restore_slot = st.sidebar.empty()
     restore_filter_notice_slot = st.sidebar.empty()
-    if st.session_state.pop('depth_profile_restore_applied', False):
-        st.success('Saved settings applied. Check any warnings and the resulting figure and filters.')
+    restored_summary = st.session_state.pop('depth_profile_restore_applied', None)
+    if restored_summary:
+        datasets = restored_summary.get("datasets")
+        dataset_message = f" Selected datasets: {', '.join(map(str, datasets)) or '(none)'}." if datasets is not None else ""
+        st.success(f"Saved settings applied. Bundled data: {restored_summary['source']}.{dataset_message} Check the resulting figure and filters.")
 
     # =============================================================================
     # Data-source selection / データソースの選択
@@ -1093,7 +1185,7 @@ def main():
         if st.session_state.pop("depth_profile_restore_cleared", False):
             st.success("Restored filters and the selected settings file were cleared.")
         if st.session_state.get("depth_profile_restored_filters") is not None:
-            st.info("Saved filters are active. They remain applied when uploaded data changes; review Reference and other filters if rows are missing.")
+            st.info("Filters were previously restored from a settings file. You can change them; current filters remain in effect when uploaded data changes. If uploaded rows are missing, check that Uploaded data is selected under Select sub-dataset, and review Reference and other filters.")
             st.button("Clear restored filters", key="depth_profile_clear_restored_filters", on_click=clear_restored_profile_filters)
     # Keep the mapped, unfiltered input for the reproducibility fingerprint.
     # 列対応後・フィルター前の入力を照合用に保持する。

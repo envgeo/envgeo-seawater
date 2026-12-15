@@ -12,6 +12,7 @@ Detailed development log for recent EnvGeo-Seawater updates.
 ### Recent changes and representative checks
 
 - Depth Profile restores compatible settings JSON automatically. Clearing restored filters also clears the selected JSON. Re-uploaded profile CSVs can retain their source and saved line groups without repeatedly adding metadata columns; reference CSV columns remain stable.
+- Depth Profile now rejects invalid settings and stops automatic restoration when saved inputs or selected datasets are unavailable. The restore panel identifies the data selection, explains mismatches and upload-clearing steps, and makes clear when a rejected JSON leaves previously restored filters in place.
 - Unreadable values in recognized numeric upload columns are flagged with their original values, and lowercase `year` and `day` are recognized. Re-uploaded rows remain visible when bundled-data overlap candidates are hidden.
 - Vertical Section omits rows without valid coordinates from the section-selection map while retaining the uploaded data.
 
