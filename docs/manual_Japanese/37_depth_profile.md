@@ -29,7 +29,7 @@
 - **Profile distance limit (m)** — 明示的なプロファイルIDがない推定グループで、最初の採水点から許す最大距離。初期値100 m。時刻差だけでは自動分割しません。
 - **Line width / Line style / Transparency (Filtered Plot)** — フィルター後の同梱プロファイルの線を調整します。
 - **Point size / Show markers on profile lines** — 点の大きさと、接続された測定点のマーカー表示を設定します。アップロードの同梱データ一致設定にも反映されます。
-- **Show inferred profiles (Around Japan and Global)**
+- **Show inferred bundled profiles** — 同梱データの推定線を表示します。画面でオフにすると **Show points without connecting lines** が自動でオンになり、線につながらない点を表示します。点の表示は後からオフにできます。設定JSONの復元時は、保存された両方の設定を維持します。
 - **Figure width / height**
 - **Tick font size / Label font size**
 - **X tick count / Y tick count**
@@ -48,6 +48,7 @@
 
 ## 注意点
 
+- 各軸の最小値は最大値より小さくしてください。範囲が不正な場合は図を描画せず、地図・CSV・設定JSONは利用できます。JSONでは不正な軸だけ初期範囲を保存するため、希望する範囲を保存するには数値を修正してください。図を表示できない間、CSVの `Plotted` は範囲修正後に描画対象となる行を示します。
 - 選択したパラメーターと深度の両方が有効な数値である必要があります。dD と d-excess は
   欠損値が多い場合があり、除外行数が表示されます。
 - 線はProfile／Cast IDや観測情報に基づいて区切り、一部の同梱出典では隣接行に基づく

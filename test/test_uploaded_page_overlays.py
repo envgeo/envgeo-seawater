@@ -3392,6 +3392,19 @@ def test_depth_profile_numeric_axis_ranges(monkeypatch):
         figures.append(fig)
         return original(fig, *args, **kwargs)
     monkeypatch.setattr(st, 'pyplot', capture)
+    downloads = {}
+    maps = []
+    original_download = st.download_button
+    original_map = st.plotly_chart
+    def capture_download(label, data, *args, **kwargs):
+        if kwargs.get('key') in ('depth_profile_settings_json', 'depth_profile_filtered_uploaded_csv'):
+            downloads[kwargs['key']] = data
+        return original_download(label, data, *args, **kwargs)
+    def capture_map(fig, *args, **kwargs):
+        maps.append(fig)
+        return original_map(fig, *args, **kwargs)
+    monkeypatch.setattr(st, 'download_button', capture_download)
+    monkeypatch.setattr(st, 'plotly_chart', capture_map)
     app = _run_page('37_Depth_Profile.py', {
         'Longitude_degE': [135., 135.], 'Latitude_degN': [35., 35.],
         'Year': [2020, 2020], 'Month': [5, 5], 'Day': [1, 1],
@@ -3409,11 +3422,35 @@ def test_depth_profile_numeric_axis_ranges(monkeypatch):
     assert field('X-axis minimum').value == -1.35
     assert figures[-1].axes[0].get_ylim() == (125., 0.)
     assert figures[-1].axes[0].get_xlim() == (-1.35, 0.6)
+    prior_figures = len(figures)
+    prior_maps = len(maps)
     field('X-axis minimum').set_value(2.0)
     app.run(timeout=60)
     assert not app.exception
     assert any('minimum must be less than the maximum' in str(item.value) for item in app.warning)
     assert field('X-axis maximum').value == 0.6
+    assert len(figures) == prior_figures
+    assert len(maps) > prior_maps
+    assert any('profile figure cannot be drawn' in str(item.value) for item in app.warning)
+    assert any(item.value == 'Filtered Datasets (CSV Download)' for item in app.subheader)
+    assert any(item.value == 'Save Profile Settings' for item in app.subheader)
+    assert 'depth_profile_filtered_uploaded_csv' in downloads
+    saved = json.loads(downloads['depth_profile_settings_json'])
+    assert saved['display']['x_limits'] == [-1.4, 0.6]
+    assert saved['display']['depth_limits_m'] == [0, 125]
+    assert any('JSON will use the default range' in str(item.value) for item in app.warning)
+    field('X-axis minimum').set_value(-1.35)
+    field('Depth maximum (m)').set_value(0)
+    app.run(timeout=60)
+    assert not app.exception
+    saved = json.loads(downloads['depth_profile_settings_json'])
+    assert saved['display']['x_limits'] == [-1.35, 0.6]
+    assert saved['display']['depth_limits_m'] == [0, 500]
+    field('Depth maximum (m)').set_value(125)
+    app.run(timeout=60)
+    assert not app.exception
+    assert len(figures) > prior_figures
+    assert not any('profile figure cannot be drawn' in str(item.value) for item in app.warning)
 
 
 def test_depth_profile_around_japan_inference_switch_matches_reference_csv(monkeypatch):
@@ -3441,9 +3478,21 @@ def test_depth_profile_around_japan_inference_switch_matches_reference_csv(monke
     toggle.set_value(False)
     app.run(timeout=120)
     assert not app.exception
+    points = next(x for x in app.checkbox if x.label == 'Show points without connecting lines')
+    assert points.value is True
+    shown = exports['reference']['Plotted'].sum()
+    assert shown >= on
+    assert any(f'Selected profile: {shown:,} /' in text for text in _visible_text(app))
+    assert any('Map profiles and points:' in text for text in _visible_text(app))
+    points.set_value(False).run(timeout=120)
+    assert not app.exception
     off = exports['reference']['Plotted'].sum()
     assert on > off
     assert any(f'Selected profile: {off:,} /' in text for text in _visible_text(app))
+    assert any('Inferred bundled profiles and unconnected points are off' in text for text in _visible_text(app))
+    assert next(x for x in app.checkbox if x.label == 'Show points without connecting lines').value is False
+    next(x for x in app.checkbox if x.label == 'Show inferred bundled profiles').set_value(True).run(timeout=120)
+    assert next(x for x in app.checkbox if x.label == 'Show points without connecting lines').value is False
 
 
 def test_depth_profile_title_legend_switches_and_png(monkeypatch):
@@ -3999,6 +4048,47 @@ def test_depth_profile_reference_csv_unaffected_by_uploaded_metadata(monkeypatch
     assert uploaded['Year'].tolist() == [2020, 2020]
     assert uploaded['Day'].tolist() == [1, 1]
     assert uploaded['Plotted'].tolist() == [True, True]
+
+
+def test_depth_profile_restore_preserves_explicitly_disabled_points(monkeypatch):
+    """A saved inference-off, points-off choice must survive restoration."""
+    import streamlit as st
+    state = {}
+    old_upload, old_download = st.file_uploader, st.download_button
+    class Upload:
+        name = 'settings.json'
+        file_id = 'saved-settings'
+        def __init__(self, data):
+            self.data, self.size = data, len(data)
+        def getvalue(self):
+            return self.data
+    def uploader(*args, **kwargs):
+        if kwargs.get('key', '').startswith('depth_profile_restore_file_'):
+            return state.get('upload')
+        return old_upload(*args, **kwargs)
+    def download(label, data, *args, **kwargs):
+        if kwargs.get('key') == 'depth_profile_settings_json':
+            state['json'] = bytes(data)
+        return old_download(label, data, *args, **kwargs)
+    monkeypatch.setattr(st, 'file_uploader', uploader)
+    monkeypatch.setattr(st, 'download_button', download)
+    data = {'Longitude_degE': [135., 135.], 'Latitude_degN': [35., 35.],
+            'Year': [2020, 2020], 'Month': [5, 5], 'Day': [1, 1],
+            'Depth_m': [0., 100.], 'd18O': [-.5, -.2]}
+    app = _run_page('37_Depth_Profile.py', data)
+    next(x for x in app.checkbox if x.label == 'Show inferred bundled profiles').set_value(False).run(timeout=90)
+    assert next(x for x in app.checkbox if x.label == 'Show points without connecting lines').value is True
+    next(x for x in app.checkbox if x.label == 'Show points without connecting lines').set_value(False).run(timeout=90)
+    saved = state['json']
+    manifest = json.loads(saved)
+    assert manifest['grouping']['bundled_inference_enabled'] is False
+    assert manifest['display']['show_unconnected'] is False
+    next(x for x in app.checkbox if x.label == 'Show inferred bundled profiles').set_value(True).run(timeout=90)
+    state['upload'] = Upload(saved)
+    app.run(timeout=90)
+    assert not app.exception
+    assert next(x for x in app.checkbox if x.label == 'Show inferred bundled profiles').value is False
+    assert next(x for x in app.checkbox if x.label == 'Show points without connecting lines').value is False
 
 
 def test_depth_profile_restored_filters_and_fingerprint_follow_new_upload(monkeypatch, caplog):

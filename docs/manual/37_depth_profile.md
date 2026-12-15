@@ -30,7 +30,7 @@ shown together.
 - **Profile distance limit (m)** — maximum distance from the first sample for inferred groups without an explicit profile ID; default 100 m. Time differences do not automatically split a profile.
 - **Line width / Line style / Transparency (Filtered Plot)** — adjust filtered reference profiles.
 - **Point size / Show markers on profile lines** — set point size and optionally mark each connected measurement. The upload match setting follows these profile styles.
-- **Show inferred profiles (Around Japan and Global)**
+- **Show inferred bundled profiles** — show inferred lines for bundled data. Turning this off in the controls also turns on **Show points without connecting lines**; you can turn the point display off again. Restoring a settings JSON preserves both saved choices.
 - **Figure width / height**
 - **Tick font size / Label font size**
 - **X tick count / Y tick count**
@@ -50,6 +50,7 @@ shown together.
 
 ## Notes And Limitations
 
+- Each axis minimum must be less than its maximum. If a range is invalid, the figure is not drawn, but the map, CSVs and settings download remain available. The JSON uses the default range for each invalid axis; correct the range to save your chosen limits. While the figure is unavailable, CSV `Plotted` values indicate which rows would be eligible after correcting the ranges.
 - The selected parameter and depth must both be valid numeric values. dD and
   d-excess may have many missing values; excluded-row counts are reported.
 - Lines use profile/cast IDs or observation-based grouping; some bundled

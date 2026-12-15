@@ -939,10 +939,17 @@ def clear_restored_profile_filters():
 
 
 def _widget_default(key, value):
-    """Initialize state without changing widget identity across reruns."""
-    if key not in st.session_state:
-        st.session_state[key] = value
+    """Keep the current value synchronized when an interrupted run remounts a widget."""
+    # Reassign even existing state before registering the widget: Streamlit then
+    # sends the value to a newly mounted frontend instead of its implicit default.
+    st.session_state[key] = st.session_state.get(key, value)
     return {}
+
+
+def show_points_when_inference_disabled():
+    """Show unconnected points when the user disables inferred lines."""
+    if not st.session_state.get("depth_profile_infer_global", True):
+        st.session_state["depth_profile_show_unconnected"] = True
 
 
 def apply_pending_profile_restore():
@@ -1334,8 +1341,8 @@ def main():
                                                 help="Show or hide the title and filter conditions in the figure and downloaded image.")
                 # Unconnected points are hidden initially / 線のない点は初期状態で非表示。
                 show_unconnected = st.checkbox(
-                    "Show points without connecting lines", value=False,
-                    help="Show single observations and points that cannot be grouped into a reliable profile.",
+                    "Show points without connecting lines", **_widget_default("depth_profile_show_unconnected", False),
+                    help="Show single observations and points that cannot be grouped into a reliable profile. Turning off inferred bundled profiles enables this option; you can turn it off again.",
                     key="depth_profile_show_unconnected",
                 )
             st.number_input(
@@ -1433,6 +1440,7 @@ def main():
                       "Missing values can match; profiles may combine separate observations or repeated depths. "
                       "Uploads use their own observation identifiers."),
                 key="depth_profile_infer_global",
+                on_change=show_points_when_inference_disabled,
             ):
                 inferred_sources = {source for source, _ in inferred_lookup}
 
@@ -1578,8 +1586,11 @@ def main():
                 )
 
 
+    if inferred_lookup and not inferred_sources and not show_unconnected:
+        st.info("Inferred bundled profiles and unconnected points are off. To see unconnected observations, enable Show points without connecting lines in Figure controls.")
+
     if invalid_axis_ranges:
-        st.stop()
+        st.warning("The profile figure cannot be drawn because an axis minimum is not less than its maximum. Open Figure controls and correct the axis ranges. The map and CSV downloads remain available.")
 
     # Derive one common scale from the means of drawable reference/upload profiles.
     # 描画対象の同梱・アップロードの平均値から共通の色範囲を作る。
@@ -1620,60 +1631,58 @@ def main():
             def mean_color_mapper(value):
                 return profile_cmap(mean_color_scale(value)) if mean_color_scale is not None and np.isfinite(value) else "#999999"
 
-    # Keep the summary visible and group optional details in one place.
-    # 件数を表示し、詳細な説明はひとつにまとめる。
-    profile_summary = st.empty()
-    profile_details = st.expander("Profile details", expanded=False)
+    if not invalid_axis_ranges:
+        # Keep the summary visible and group optional details in one place.
+        # 件数を表示し、詳細な説明はひとつにまとめる。
+        profile_summary = st.empty()
+        profile_details = st.expander("Profile details", expanded=False)
 
-    # -----------------------------------------------------------------------------
-    # Figure and title / 図と図題
-    # -----------------------------------------------------------------------------
-    fig = envgeo_utils.new_matplotlib_figure(figsize=(sld_fig_size_min_X, sld_fig_size_max_Y), dpi=150)
+        # -----------------------------------------------------------------------------
+        # Figure and title / 図と図題
+        # -----------------------------------------------------------------------------
+        fig = envgeo_utils.new_matplotlib_figure(figsize=(sld_fig_size_min_X, sld_fig_size_max_Y), dpi=150)
 
-    fig.subplots_adjust(wspace=0.3, hspace=0.3)
+        fig.subplots_adjust(wspace=0.3, hspace=0.3)
 
-    plt.rcParams["font.size"] = 16
-
-
-
-
-    # Figure title and file name / 図題とファイル名
-    main_title = fig_title
-
-    # Compact month-range text for the figure title. / 月範囲を図題用に短縮する。
-    if len(selected_months) == 12:
-        month_display = "All"
-    elif len(selected_months) == 0:
-        month_display = "None"
-    else:
-        sorted_m = sorted(list(set(selected_months)))
-        ranges = []
-        if sorted_m:
-            start = sorted_m[0]
-            for i in range(len(sorted_m)):
-                if i + 1 == len(sorted_m) or sorted_m[i+1] != sorted_m[i] + 1:
-                    end = sorted_m[i]
-                    ranges.append(f"{start}-{end}" if start != end else str(start))
-                    if i + 1 < len(sorted_m):
-                        start = sorted_m[i+1]
-        month_display = ", ".join(ranges)
+        plt.rcParams["font.size"] = 16
 
 
 
-    sub_title = f"Lon:{sld_lon_min}-{sld_lon_max}, Lat:{sld_lat_min}-{sld_lat_max}, Y:{envgeo_utils.format_year_filter_range(sld_year_min, sld_year_max)}, M:{month_display}, S:{sld_sal_min}-{sld_sal_max}, D:{sld_depth_min}-{sld_depth_max}m"
 
-    # Wrap long filter conditions so saved figures remain readable.
-    # 保存図では長いフィルター条件を折り返し、図幅内に収める。
-    wrapped_sub_title = "\n".join(textwrap.wrap(f"Filter: {sub_title}", width=62))
-    title_head = f"{main_title}\n{wrapped_sub_title}"
-    title_head2 = title_head.replace('_', ' ')
+        # Figure title and file name / 図題とファイル名
+        main_title = fig_title
 
-    if show_figure_title:
-        fig.suptitle(title_head2, fontsize=max(12, sld_font_size_max_L - 5), y=0.97)
-    fig.subplots_adjust(top=0.89 if show_figure_title else 0.95)
+        # Compact month-range text for the figure title. / 月範囲を図題用に短縮する。
+        if len(selected_months) == 12:
+            month_display = "All"
+        elif len(selected_months) == 0:
+            month_display = "None"
+        else:
+            sorted_m = sorted(list(set(selected_months)))
+            ranges = []
+            if sorted_m:
+                start = sorted_m[0]
+                for i in range(len(sorted_m)):
+                    if i + 1 == len(sorted_m) or sorted_m[i+1] != sorted_m[i] + 1:
+                        end = sorted_m[i]
+                        ranges.append(f"{start}-{end}" if start != end else str(start))
+                        if i + 1 < len(sorted_m):
+                            start = sorted_m[i+1]
+            month_display = ", ".join(ranges)
 
 
 
+        sub_title = f"Lon:{sld_lon_min}-{sld_lon_max}, Lat:{sld_lat_min}-{sld_lat_max}, Y:{envgeo_utils.format_year_filter_range(sld_year_min, sld_year_max)}, M:{month_display}, S:{sld_sal_min}-{sld_sal_max}, D:{sld_depth_min}-{sld_depth_max}m"
+
+        # Wrap long filter conditions so saved figures remain readable.
+        # 保存図では長いフィルター条件を折り返し、図幅内に収める。
+        wrapped_sub_title = "\n".join(textwrap.wrap(f"Filter: {sub_title}", width=62))
+        title_head = f"{main_title}\n{wrapped_sub_title}"
+        title_head2 = title_head.replace('_', ' ')
+
+        if show_figure_title:
+            fig.suptitle(title_head2, fontsize=max(12, sld_font_size_max_L - 5), y=0.97)
+        fig.subplots_adjust(top=0.89 if show_figure_title else 0.95)
 
 
 
@@ -1681,302 +1690,305 @@ def main():
 
 
 
-    # -----------------------------------------------------------------------------
-    # Profile drawing constants / プロファイル描画の共通設定
-    # -----------------------------------------------------------------------------
-    ax_length = 5
-
-    # -----------------------------------------------------------------------------
-    # Depth profile / 深度プロファイル
-    # -----------------------------------------------------------------------------
-    X_Y = 1
-
-    X_Y_C = "gray"
-    X_Y_M = " "
-
-
-    X_Y_add = 1
 
 
 
-    alpha_all = 0.4
-    X_Y_C_add_each = 1
+        # -----------------------------------------------------------------------------
+        # Profile drawing constants / プロファイル描画の共通設定
+        # -----------------------------------------------------------------------------
+        ax_length = 5
 
-    # Invert the vertical axis so increasing depth is downward.
-    # 深くなる方向が下になるよう、鉛直軸を反転する。
-    lim_min_Y = fig_depth_max
-    lim_max_Y = fig_depth_min
+        # -----------------------------------------------------------------------------
+        # Depth profile / 深度プロファイル
+        # -----------------------------------------------------------------------------
+        X_Y = 1
+
+        X_Y_C = "gray"
+        X_Y_M = " "
 
 
-
-
-    # """ここからdepth"""
-    if X_Y == 1:
-
-        grid = plt.GridSpec(1,1, )
-        ax = fig.add_subplot(grid[0, 0])
-
-        profile_axis_label = (envgeo_utils.isotope_figure_label(X_data, isotope_style, reference="VSMOW" if X_data in ("d18O", "dD") else None)
-                              if X_data in ("d18O", "dD", "d-excess") else X_label + iso_scale_X)
-        ax.set_xlabel(profile_axis_label, fontsize=sld_font_size_max_L)
-        ax.set_ylabel(Y_label + iso_scale_Y, fontsize=sld_font_size_max_L)  
+        X_Y_add = 1
 
 
 
-        # 対象列と水深があるデータだけをプロットする。
-        # dD / d-excessは欠損が多いため、除外数を表示してから空白行を挿入する。
-        df_all_no_gap = df_original.dropna(how='all')
-        df_all_valid = finite_profile_rows(df_all_no_gap, X_data).reset_index(drop=True)
-        excluded_all = len(df_all_no_gap) - len(df_all_valid)
-        if excluded_all > 0:
-            profile_details.caption(
-                f":gray[Background profile: {len(df_all_valid):,} samples with valid values "
-                f"and {excluded_all:,} excluded due to missing or invalid {plot_element} or depth values.]"
-            )
+        alpha_all = 0.4
+        X_Y_C_add_each = 1
 
-        if plot_all_data:
-            background_missing, background_ambiguous, background_assumed = draw_profile_groups(
-                ax, df_all_valid, X_data, color=X_Y_C, linewidth=0.5,
-                linestyle="-", alpha=alpha_all, label="ALL", show_unconnected=show_unconnected, inferred_lookup=inferred_lookup, inferred_sources=inferred_sources)
-            if background_missing or background_ambiguous:
-                profile_details.caption(f":gray[Background points without connecting lines (shown if enabled): {background_missing:,} with incomplete identifiers; {background_ambiguous:,} with repeated depths and ambiguous grouping.]")
-
-        ax.set_xlim(lim_min_X, lim_max_X) 
-        ax.set_ylim(lim_min_Y, lim_max_Y) 
-
-        ax.tick_params(labelsize=sld_font_size_min_S)
-
-        ax.set_xticks(np.linspace(lim_min_X, lim_max_X,tick_interval_min_X))
-        ax.set_yticks(np.linspace(lim_min_Y, lim_max_Y, tick_interval_max_Y))
+        # Invert the vertical axis so increasing depth is downward.
+        # 深くなる方向が下になるよう、鉛直軸を反転する。
+        lim_min_Y = fig_depth_max
+        lim_max_Y = fig_depth_min
 
 
 
 
+        # """ここからdepth"""
+        if X_Y == 1:
 
-        if plot_element == "d18O(VSMOW)":
-            ax.xaxis.set_major_formatter(FormatStrFormatter("%+.1f"))
-            ax.yaxis.set_major_formatter(FormatStrFormatter("%.f"))
+            grid = plt.GridSpec(1,1, )
+            ax = fig.add_subplot(grid[0, 0])
 
-        elif plot_element in ["dD(VSMOW)", "d-excess"]:
-            ax.xaxis.set_major_formatter(FormatStrFormatter("%.1f"))
-            ax.yaxis.set_major_formatter(FormatStrFormatter("%.f"))
-
-
-        elif plot_element == "Temperature (°C)":
-            ax.xaxis.set_major_formatter(FormatStrFormatter("%.f"))
-            ax.yaxis.set_major_formatter(FormatStrFormatter("%.f"))
-
-            lim_max_X = 30
+            profile_axis_label = (envgeo_utils.isotope_figure_label(X_data, isotope_style, reference="VSMOW" if X_data in ("d18O", "dD") else None)
+                                  if X_data in ("d18O", "dD", "d-excess") else X_label + iso_scale_X)
+            ax.set_xlabel(profile_axis_label, fontsize=sld_font_size_max_L)
+            ax.set_ylabel(Y_label + iso_scale_Y, fontsize=sld_font_size_max_L)
 
 
-        elif plot_element == "Salinity":
-            ax.xaxis.set_major_formatter(FormatStrFormatter("%.1f"))
-            ax.yaxis.set_major_formatter(FormatStrFormatter("%.f"))
+
+            # 対象列と水深があるデータだけをプロットする。
+            # dD / d-excessは欠損が多いため、除外数を表示してから空白行を挿入する。
+            df_all_no_gap = df_original.dropna(how='all')
+            df_all_valid = finite_profile_rows(df_all_no_gap, X_data).reset_index(drop=True)
+            excluded_all = len(df_all_no_gap) - len(df_all_valid)
+            if excluded_all > 0:
+                profile_details.caption(
+                    f":gray[Background profile: {len(df_all_valid):,} samples with valid values "
+                    f"and {excluded_all:,} excluded due to missing or invalid {plot_element} or depth values.]"
+                )
+
+            if plot_all_data:
+                background_missing, background_ambiguous, background_assumed = draw_profile_groups(
+                    ax, df_all_valid, X_data, color=X_Y_C, linewidth=0.5,
+                    linestyle="-", alpha=alpha_all, label="ALL", show_unconnected=show_unconnected, inferred_lookup=inferred_lookup, inferred_sources=inferred_sources)
+                if background_missing or background_ambiguous:
+                    profile_details.caption(f":gray[Background points without connecting lines (shown if enabled): {background_missing:,} with incomplete identifiers; {background_ambiguous:,} with repeated depths and ambiguous grouping.]")
+
+            ax.set_xlim(lim_min_X, lim_max_X)
+            ax.set_ylim(lim_min_Y, lim_max_Y)
+
+            ax.tick_params(labelsize=sld_font_size_min_S)
+
+            ax.set_xticks(np.linspace(lim_min_X, lim_max_X,tick_interval_min_X))
+            ax.set_yticks(np.linspace(lim_min_Y, lim_max_Y, tick_interval_max_Y))
 
 
+
+
+
+            if plot_element == "d18O(VSMOW)":
+                ax.xaxis.set_major_formatter(FormatStrFormatter("%+.1f"))
+                ax.yaxis.set_major_formatter(FormatStrFormatter("%.f"))
+
+            elif plot_element in ["dD(VSMOW)", "d-excess"]:
+                ax.xaxis.set_major_formatter(FormatStrFormatter("%.1f"))
+                ax.yaxis.set_major_formatter(FormatStrFormatter("%.f"))
+
+
+            elif plot_element == "Temperature (°C)":
+                ax.xaxis.set_major_formatter(FormatStrFormatter("%.f"))
+                ax.yaxis.set_major_formatter(FormatStrFormatter("%.f"))
+
+                lim_max_X = 30
+
+
+            elif plot_element == "Salinity":
+                ax.xaxis.set_major_formatter(FormatStrFormatter("%.1f"))
+                ax.yaxis.set_major_formatter(FormatStrFormatter("%.f"))
+
+
+            else:
+                pass
+
+
+
+            ax.tick_params(length=ax_length)
+
+
+            #追加で強調プロットをする場合
+            if X_Y_add == 1:
+
+                if X_Y_C_add_each == 1:
+
+
+                    df_add_no_gap = df1.dropna(how='all')
+                    df_add_valid = finite_profile_rows(df_add_no_gap, X_data).reset_index(drop=True)
+                    excluded_add = len(df_add_no_gap) - len(df_add_valid)
+                    visible_ref = profile_visibility(df_add_no_gap, X_data, show_unconnected, inferred_lookup=filtered_inferred_lookup, inferred_sources=inferred_sources)
+                    profile_summary.caption(
+                        f":blue[Selected profile: {int(visible_ref.sum()):,} / {len(df_add_no_gap):,} plotted "
+                        "(others lack valid values or are hidden by display settings).]"
+                    )
+
+                    # Group lines by observation, with month bands used only for color.
+                    # 月帯は色だけに使い、観測単位ごとに線を分ける。
+                    df_fig_add = df_add_valid
+                    month_bands = [((1, 3), "blue", "1-3"), ((4, 6), "green", "4-6"),
+                                   ((7, 9), "orange", "7-9"), ((10, 12), "purple", "10-12")]
+                    reference_month = pd.to_numeric(df_fig_add.get("Month", pd.Series(np.nan, index=df_fig_add.index)), errors="coerce")
+                    ref_missing = ref_ambiguous = ref_assumed = 0
+                    for (month_min, month_max), color, label in month_bands:
+                        subset = df_fig_add.loc[reference_month.between(month_min, month_max)]
+                        if profile_color != "3-month groups":
+                            color, label = profile_single_color, "Reference data"
+                        missing, ambiguous, assumed = draw_profile_groups(ax, subset, X_data, color=color,
+                            linewidth=profile_line_width, linestyle=profile_line_style, alpha=alpha_selected, label=label, markersize=profile_point_size, show_line_markers=show_profile_markers, unconnected_markersize=profile_point_size, show_unconnected=show_unconnected, inferred_lookup=filtered_inferred_lookup, inferred_sources=inferred_sources, color_mapper=mean_color_mapper, color_column=color_column, color_categorical=color_categorical)
+                        ref_missing += missing
+                        ref_ambiguous += ambiguous
+                        ref_assumed += assumed
+                    # Missing months use a neutral color instead of disappearing.
+                    # 月が不明な同梱点も中立色で表示する。
+                    subset = df_fig_add.loc[~reference_month.between(1, 12).fillna(False)]
+                    missing, ambiguous, assumed = draw_profile_groups(ax, subset, X_data, color=profile_single_color if profile_color == "Single color" else "gray",
+                        linewidth=profile_line_width, linestyle=profile_line_style, alpha=alpha_selected, label="Reference (no month)" if profile_color == "3-month groups" else "Reference data", markersize=profile_point_size, show_line_markers=show_profile_markers, unconnected_markersize=profile_point_size, show_unconnected=show_unconnected, inferred_lookup=filtered_inferred_lookup, inferred_sources=inferred_sources, color_mapper=mean_color_mapper, color_column=color_column, color_categorical=color_categorical)
+                    ref_missing += missing
+                    ref_ambiguous += ambiguous
+                    ref_assumed += assumed
+
+            uploaded_depth_plot_count = 0
+            upload_missing = upload_ambiguous = upload_assumed = 0
+            if not uploaded_df.empty and {X_data, "Depth_m"}.issubset(uploaded_df.columns):
+                uploaded_depth = uploaded_df.copy()
+                for column in (X_data, "Depth_m"):
+                    uploaded_depth[column] = pd.to_numeric(uploaded_depth[column], errors="coerce").replace([np.inf, -np.inf], np.nan)
+                uploaded_depth = uploaded_depth.dropna(subset=[X_data, "Depth_m"])
+                profile_uploaded_style = envgeo_user_data.reference_marker_style(uploaded_style, size=profile_point_size ** 2, marker="o", alpha=alpha_selected, color="gray", outline_color="black", outline_width=0.0, line_width=profile_line_width, line_style=profile_line_style)
+                use_upload_color = (profile_uploaded_style.get("match_reference", False) or
+                                    profile_uploaded_style.get("color_mode") == "Use current colorbar when possible")
+                month_values = pd.to_numeric(uploaded_depth.get("Month", pd.Series(np.nan, index=uploaded_depth.index)), errors="coerce")
+                for (month_min, month_max), color, label in month_bands:
+                    subset = uploaded_depth.loc[month_values.between(month_min, month_max)]
+                    if profile_color != "3-month groups":
+                        color = profile_single_color if use_upload_color else profile_uploaded_style["color"]
+                        label = "data"
+                    elif not use_upload_color:
+                        color = profile_uploaded_style["color"]
+                    missing, ambiguous, assumed = draw_profile_groups(ax, subset, X_data, color=color,
+                        linewidth=float(profile_uploaded_style["line_width"]), linestyle=profile_uploaded_style["line_style"],
+                        alpha=float(profile_uploaded_style["alpha"]), label=f"Uploaded {label}",
+                        marker=profile_uploaded_style["marker"], markersize=max(1.0, math.sqrt(float(profile_uploaded_style["size"]))),
+                        markeredgecolor=profile_uploaded_style["outline_color"], markeredgewidth=profile_uploaded_style["outline_width"], zorder=10, show_unconnected=show_unconnected,
+                        show_line_markers=show_profile_markers if profile_uploaded_style["match_reference"] else None,
+                        unconnected_markersize=profile_point_size if profile_uploaded_style["match_reference"] else None,
+                        color_mapper=mean_color_mapper if use_upload_color else None, color_column=color_column, color_categorical=color_categorical)
+                    uploaded_depth_plot_count += int(profile_visibility(subset, X_data, show_unconnected).sum())
+                    upload_missing += missing
+                    upload_ambiguous += ambiguous
+                    upload_assumed += assumed
+                if show_nodata_uploaded:
+                    subset = uploaded_depth.loc[~month_values.between(1, 12).fillna(False)]
+                    missing, ambiguous, assumed = draw_profile_groups(ax, subset, X_data, color=profile_single_color if profile_color == "Single color" and use_upload_color else profile_uploaded_style["color"],
+                        linewidth=float(profile_uploaded_style["line_width"]), linestyle=profile_uploaded_style["line_style"],
+                        alpha=float(profile_uploaded_style["alpha"]), label="Uploaded (no month)",
+                        marker=profile_uploaded_style["marker"], markersize=max(1.0, math.sqrt(float(profile_uploaded_style["size"]))),
+                        markeredgecolor=profile_uploaded_style["outline_color"], markeredgewidth=profile_uploaded_style["outline_width"], zorder=10, show_unconnected=show_unconnected,
+                        show_line_markers=show_profile_markers if profile_uploaded_style["match_reference"] else None,
+                        unconnected_markersize=profile_point_size if profile_uploaded_style["match_reference"] else None,
+                        color_mapper=mean_color_mapper if use_upload_color else None, color_column=color_column, color_categorical=color_categorical)
+                    uploaded_depth_plot_count += int(profile_visibility(subset, X_data, show_unconnected).sum())
+                    upload_missing += missing
+                    upload_ambiguous += ambiguous
+                    upload_assumed += assumed
+                # Keep the map's existing marker settings separate from profile lines.
+                # 地点地図の既存スタイルとプロファイル線の設定を分ける。
+                uploaded_style = envgeo_user_data.reference_marker_style(
+                    uploaded_style, size=1, marker=X_Y_M, alpha=1, color="gray",
+                    outline_color="black", outline_width=0.0, line_width=0.6, line_style="-",
+                )
+            if inferred_sources:
+                profile_details.caption(":blue[Profiles are grouped before filtering. Dates or IDs may be incomplete; time differences and repeated depths can indicate separate observations. Continuous surface observations are not connected.]")
+            # Time gaps are informational; the data do not establish a cast cutoff.
+            # 時刻差は注意表示のみとし、未検証の閾値でキャストを分けない。
+            time_spans = (count_profile_time_spans(df1, X_data, filtered_inferred_lookup, inferred_sources)
+                          + count_profile_time_spans(uploaded_df, X_data))
+            if time_spans:
+                profile_details.caption(f":blue[{time_spans:,} filtered profile candidate(s) span over one hour in recorded clock times. Check whether these are separate observations.]")
+            point_state = "shown" if show_unconnected else "hidden"
+            if ref_missing or upload_missing:
+                profile_details.caption(f":blue[Points {point_state} without connecting lines due to incomplete observation identifiers: {ref_missing:,} reference; {upload_missing:,} uploaded.]")
+            if ref_ambiguous or upload_ambiguous:
+                profile_details.caption(f":blue[Points {point_state} without connecting lines because repeated depths make grouping ambiguous: {ref_ambiguous:,} reference; {upload_ambiguous:,} uploaded.]")
+            if ref_assumed or upload_assumed or (plot_all_data and background_assumed):
+                profile_details.caption(":gray[Without a profile ID, matching site, cruise and date are assumed to describe one profile. Repeated casts on the same day may require a profile ID.]")
+
+            if mean_color_mapper is not None:
+                if mean_color_scale is not None:
+                    scalar = ScalarMappable(norm=mean_color_scale, cmap=profile_cmap)
+                    colorbar = fig.colorbar(scalar, ax=ax, pad=0.02)
+                    color_label = envgeo_utils.isotope_figure_label(color_column, isotope_style) if color_column in ("d18O", "dD", "d-excess") else color_column
+                    colorbar.set_label(color_label if color_categorical else f"Mean {color_label}", fontsize=sld_font_size_max_L)
+                    if color_categorical:
+                        if len(category_names) <= 20:
+                            colorbar.set_ticks(range(len(category_names)))
+                            colorbar.set_ticklabels(category_names)
+                        else:
+                            colorbar.set_ticks([])
+                            profile_details.caption("Many categories are present; use the list below to identify colors.")
+                            profile_details.dataframe(pd.DataFrame({"Category": category_names,
+                                "Color": [f"#{int(c[0]*255):02x}{int(c[1]*255):02x}{int(c[2]*255):02x}" for c in (mean_color_mapper(v) for v in category_names)]}),
+                                **envgeo_utils.stretch_width_kwargs(st.dataframe))
+                    colorbar.ax.tick_params(labelsize=sld_font_size_min_S)
+                else:
+                    profile_details.caption("No drawable profiles have valid values for the selected color parameter; gray is used.")
+
+            # Do not create an empty legend when neither the background nor an
+            # overlay has drawable profile data.
+            handles, _ = ax.get_legend_handles_labels()
+            if show_legend and handles:
+                # A legend entry is needed only once even when several month groups contribute.
+                # 複数の月区分があっても同じ凡例は一度だけ表示する。
+                unique = {}
+                for handle in handles:
+                    unique.setdefault(handle.get_label(), handle)
+                handles = list(unique.values())
+                if legend_position == "Outside below":
+                    # Measure the legend and add space without shrinking the axes.
+                    # 凡例を実測して下側に余白を追加し、描画領域を縮めない。
+                    legend = ax.legend(handles=handles, fontsize=legend_font_size, loc="upper center", ncol=2,
+                                       bbox_to_anchor=(0.5, 0), bbox_transform=fig.transFigure)
+                    legend.set_in_layout(False)
+                    envgeo_utils.apply_japanese_font_fallback(fig)
+                    renderer = envgeo_utils.ensure_figure_renderer(fig)
+                    extra_height = legend.get_window_extent(renderer).height / fig.dpi + 0.25
+                    width, height = fig.get_size_inches()
+                    old_bottom, old_top = fig.subplotpars.bottom, fig.subplotpars.top
+                    new_height = height + extra_height
+                    fig.set_size_inches(width, new_height, forward=True)
+                    fig.subplots_adjust(bottom=(old_bottom * height + extra_height) / new_height,
+                                        top=(old_top * height + extra_height) / new_height)
+                    if fig._suptitle is not None:
+                        fig._suptitle.set_y((0.97 * height + extra_height) / new_height)
+                    legend.set_bbox_to_anchor((0.5, (extra_height - 0.05) / new_height), transform=fig.transFigure)
+                    legend.set_in_layout(True)
+                else:
+                    location = "best" if legend_position == "Automatic" else legend_position.lower()
+                    ax.legend(handles=handles, fontsize=legend_font_size, loc=location)
         else:
             pass
 
 
 
-        ax.tick_params(length=ax_length)
 
 
-        #追加で強調プロットをする場合
-        if X_Y_add == 1:
+        # =============================================================================
+        # Image download / 図のダウンロード
+        # =============================================================================
+        # Keep the PNG in memory; no local file is written. / PNGはメモリ上だけで生成する。
+        # Apply Japanese font fallback before display and export / 表示と保存前に日本語フォントを補完する。
+        if not envgeo_utils.apply_japanese_font_fallback(fig):
+            st.warning("A Japanese font is needed to display Japanese labels in the figure.")
+        safe_parameter_name = envgeo_utils.safe_filename_text(X_data)
+        fn = envgeo_utils.build_figure_filename(f"Fig_depth_{safe_parameter_name}", sub_title)
+        img = io.BytesIO()
+        fig.savefig(img, format='png')
+        img.seek(0)
 
-            if X_Y_C_add_each == 1:
+        st.pyplot(fig)
 
-
-                df_add_no_gap = df1.dropna(how='all')
-                df_add_valid = finite_profile_rows(df_add_no_gap, X_data).reset_index(drop=True)
-                excluded_add = len(df_add_no_gap) - len(df_add_valid)
-                visible_ref = profile_visibility(df_add_no_gap, X_data, show_unconnected, inferred_lookup=filtered_inferred_lookup, inferred_sources=inferred_sources)
-                profile_summary.caption(
-                    f":blue[Selected profile: {int(visible_ref.sum()):,} / {len(df_add_no_gap):,} plotted "
-                    "(others lack valid values or are hidden by display settings).]"
-                )
-
-                # Group lines by observation, with month bands used only for color.
-                # 月帯は色だけに使い、観測単位ごとに線を分ける。
-                df_fig_add = df_add_valid
-                month_bands = [((1, 3), "blue", "1-3"), ((4, 6), "green", "4-6"),
-                               ((7, 9), "orange", "7-9"), ((10, 12), "purple", "10-12")]
-                reference_month = pd.to_numeric(df_fig_add.get("Month", pd.Series(np.nan, index=df_fig_add.index)), errors="coerce")
-                ref_missing = ref_ambiguous = ref_assumed = 0
-                for (month_min, month_max), color, label in month_bands:
-                    subset = df_fig_add.loc[reference_month.between(month_min, month_max)]
-                    if profile_color != "3-month groups":
-                        color, label = profile_single_color, "Reference data"
-                    missing, ambiguous, assumed = draw_profile_groups(ax, subset, X_data, color=color,
-                        linewidth=profile_line_width, linestyle=profile_line_style, alpha=alpha_selected, label=label, markersize=profile_point_size, show_line_markers=show_profile_markers, unconnected_markersize=profile_point_size, show_unconnected=show_unconnected, inferred_lookup=filtered_inferred_lookup, inferred_sources=inferred_sources, color_mapper=mean_color_mapper, color_column=color_column, color_categorical=color_categorical)
-                    ref_missing += missing
-                    ref_ambiguous += ambiguous
-                    ref_assumed += assumed
-                # Missing months use a neutral color instead of disappearing.
-                # 月が不明な同梱点も中立色で表示する。
-                subset = df_fig_add.loc[~reference_month.between(1, 12).fillna(False)]
-                missing, ambiguous, assumed = draw_profile_groups(ax, subset, X_data, color=profile_single_color if profile_color == "Single color" else "gray",
-                    linewidth=profile_line_width, linestyle=profile_line_style, alpha=alpha_selected, label="Reference (no month)" if profile_color == "3-month groups" else "Reference data", markersize=profile_point_size, show_line_markers=show_profile_markers, unconnected_markersize=profile_point_size, show_unconnected=show_unconnected, inferred_lookup=filtered_inferred_lookup, inferred_sources=inferred_sources, color_mapper=mean_color_mapper, color_column=color_column, color_categorical=color_categorical)
-                ref_missing += missing
-                ref_ambiguous += ambiguous
-                ref_assumed += assumed
-
-        uploaded_depth_plot_count = 0
-        upload_missing = upload_ambiguous = upload_assumed = 0
         if not uploaded_df.empty and {X_data, "Depth_m"}.issubset(uploaded_df.columns):
-            uploaded_depth = uploaded_df.copy()
-            for column in (X_data, "Depth_m"):
-                uploaded_depth[column] = pd.to_numeric(uploaded_depth[column], errors="coerce").replace([np.inf, -np.inf], np.nan)
-            uploaded_depth = uploaded_depth.dropna(subset=[X_data, "Depth_m"])
-            profile_uploaded_style = envgeo_user_data.reference_marker_style(uploaded_style, size=profile_point_size ** 2, marker="o", alpha=alpha_selected, color="gray", outline_color="black", outline_width=0.0, line_width=profile_line_width, line_style=profile_line_style)
-            use_upload_color = (profile_uploaded_style.get("match_reference", False) or
-                                profile_uploaded_style.get("color_mode") == "Use current colorbar when possible")
-            month_values = pd.to_numeric(uploaded_depth.get("Month", pd.Series(np.nan, index=uploaded_depth.index)), errors="coerce")
-            for (month_min, month_max), color, label in month_bands:
-                subset = uploaded_depth.loc[month_values.between(month_min, month_max)]
-                if profile_color != "3-month groups":
-                    color = profile_single_color if use_upload_color else profile_uploaded_style["color"]
-                    label = "data"
-                elif not use_upload_color:
-                    color = profile_uploaded_style["color"]
-                missing, ambiguous, assumed = draw_profile_groups(ax, subset, X_data, color=color,
-                    linewidth=float(profile_uploaded_style["line_width"]), linestyle=profile_uploaded_style["line_style"],
-                    alpha=float(profile_uploaded_style["alpha"]), label=f"Uploaded {label}",
-                    marker=profile_uploaded_style["marker"], markersize=max(1.0, math.sqrt(float(profile_uploaded_style["size"]))),
-                    markeredgecolor=profile_uploaded_style["outline_color"], markeredgewidth=profile_uploaded_style["outline_width"], zorder=10, show_unconnected=show_unconnected,
-                    show_line_markers=show_profile_markers if profile_uploaded_style["match_reference"] else None,
-                    unconnected_markersize=profile_point_size if profile_uploaded_style["match_reference"] else None,
-                    color_mapper=mean_color_mapper if use_upload_color else None, color_column=color_column, color_categorical=color_categorical)
-                uploaded_depth_plot_count += int(profile_visibility(subset, X_data, show_unconnected).sum())
-                upload_missing += missing
-                upload_ambiguous += ambiguous
-                upload_assumed += assumed
-            if show_nodata_uploaded:
-                subset = uploaded_depth.loc[~month_values.between(1, 12).fillna(False)]
-                missing, ambiguous, assumed = draw_profile_groups(ax, subset, X_data, color=profile_single_color if profile_color == "Single color" and use_upload_color else profile_uploaded_style["color"],
-                    linewidth=float(profile_uploaded_style["line_width"]), linestyle=profile_uploaded_style["line_style"],
-                    alpha=float(profile_uploaded_style["alpha"]), label="Uploaded (no month)",
-                    marker=profile_uploaded_style["marker"], markersize=max(1.0, math.sqrt(float(profile_uploaded_style["size"]))),
-                    markeredgecolor=profile_uploaded_style["outline_color"], markeredgewidth=profile_uploaded_style["outline_width"], zorder=10, show_unconnected=show_unconnected,
-                    show_line_markers=show_profile_markers if profile_uploaded_style["match_reference"] else None,
-                    unconnected_markersize=profile_point_size if profile_uploaded_style["match_reference"] else None,
-                    color_mapper=mean_color_mapper if use_upload_color else None, color_column=color_column, color_categorical=color_categorical)
-                uploaded_depth_plot_count += int(profile_visibility(subset, X_data, show_unconnected).sum())
-                upload_missing += missing
-                upload_ambiguous += ambiguous
-                upload_assumed += assumed
-            # Keep the map's existing marker settings separate from profile lines.
-            # 地点地図の既存スタイルとプロファイル線の設定を分ける。
-            uploaded_style = envgeo_user_data.reference_marker_style(
-                uploaded_style, size=1, marker=X_Y_M, alpha=1, color="gray",
-                outline_color="black", outline_width=0.0, line_width=0.6, line_style="-",
+            _ud_excluded = len(uploaded_df) - uploaded_depth_plot_count
+            st.caption(
+                f":blue[Uploaded overlay: {uploaded_depth_plot_count:,} / "
+                f"{len(uploaded_df):,} plotted"
+                + (f" ({_ud_excluded:,} excluded due to missing values or display settings)." if _ud_excluded else ".")
+                + "]"
             )
-        if inferred_sources:
-            profile_details.caption(":blue[Profiles are grouped before filtering. Dates or IDs may be incomplete; time differences and repeated depths can indicate separate observations. Continuous surface observations are not connected.]")
-        # Time gaps are informational; the data do not establish a cast cutoff.
-        # 時刻差は注意表示のみとし、未検証の閾値でキャストを分けない。
-        time_spans = (count_profile_time_spans(df1, X_data, filtered_inferred_lookup, inferred_sources)
-                      + count_profile_time_spans(uploaded_df, X_data))
-        if time_spans:
-            profile_details.caption(f":blue[{time_spans:,} filtered profile candidate(s) span over one hour in recorded clock times. Check whether these are separate observations.]")
-        point_state = "shown" if show_unconnected else "hidden"
-        if ref_missing or upload_missing:
-            profile_details.caption(f":blue[Points {point_state} without connecting lines due to incomplete observation identifiers: {ref_missing:,} reference; {upload_missing:,} uploaded.]")
-        if ref_ambiguous or upload_ambiguous:
-            profile_details.caption(f":blue[Points {point_state} without connecting lines because repeated depths make grouping ambiguous: {ref_ambiguous:,} reference; {upload_ambiguous:,} uploaded.]")
-        if ref_assumed or upload_assumed or (plot_all_data and background_assumed):
-            profile_details.caption(":gray[Without a profile ID, matching site, cruise and date are assumed to describe one profile. Repeated casts on the same day may require a profile ID.]")
 
-        if mean_color_mapper is not None:
-            if mean_color_scale is not None:
-                scalar = ScalarMappable(norm=mean_color_scale, cmap=profile_cmap)
-                colorbar = fig.colorbar(scalar, ax=ax, pad=0.02)
-                color_label = envgeo_utils.isotope_figure_label(color_column, isotope_style) if color_column in ("d18O", "dD", "d-excess") else color_column
-                colorbar.set_label(color_label if color_categorical else f"Mean {color_label}", fontsize=sld_font_size_max_L)
-                if color_categorical:
-                    if len(category_names) <= 20:
-                        colorbar.set_ticks(range(len(category_names)))
-                        colorbar.set_ticklabels(category_names)
-                    else:
-                        colorbar.set_ticks([])
-                        profile_details.caption("Many categories are present; use the list below to identify colors.")
-                        profile_details.dataframe(pd.DataFrame({"Category": category_names,
-                            "Color": [f"#{int(c[0]*255):02x}{int(c[1]*255):02x}{int(c[2]*255):02x}" for c in (mean_color_mapper(v) for v in category_names)]}),
-                            **envgeo_utils.stretch_width_kwargs(st.dataframe))
-                colorbar.ax.tick_params(labelsize=sld_font_size_min_S)
-            else:
-                profile_details.caption("No drawable profiles have valid values for the selected color parameter; gray is used.")
-
-        # Do not create an empty legend when neither the background nor an
-        # overlay has drawable profile data.
-        handles, _ = ax.get_legend_handles_labels()
-        if show_legend and handles:
-            # A legend entry is needed only once even when several month groups contribute.
-            # 複数の月区分があっても同じ凡例は一度だけ表示する。
-            unique = {}
-            for handle in handles:
-                unique.setdefault(handle.get_label(), handle)
-            handles = list(unique.values())
-            if legend_position == "Outside below":
-                # Measure the legend and add space without shrinking the axes.
-                # 凡例を実測して下側に余白を追加し、描画領域を縮めない。
-                legend = ax.legend(handles=handles, fontsize=legend_font_size, loc="upper center", ncol=2,
-                                   bbox_to_anchor=(0.5, 0), bbox_transform=fig.transFigure)
-                legend.set_in_layout(False)
-                envgeo_utils.apply_japanese_font_fallback(fig)
-                renderer = envgeo_utils.ensure_figure_renderer(fig)
-                extra_height = legend.get_window_extent(renderer).height / fig.dpi + 0.25
-                width, height = fig.get_size_inches()
-                old_bottom, old_top = fig.subplotpars.bottom, fig.subplotpars.top
-                new_height = height + extra_height
-                fig.set_size_inches(width, new_height, forward=True)
-                fig.subplots_adjust(bottom=(old_bottom * height + extra_height) / new_height,
-                                    top=(old_top * height + extra_height) / new_height)
-                if fig._suptitle is not None:
-                    fig._suptitle.set_y((0.97 * height + extra_height) / new_height)
-                legend.set_bbox_to_anchor((0.5, (extra_height - 0.05) / new_height), transform=fig.transFigure)
-                legend.set_in_layout(True)
-            else:
-                location = "best" if legend_position == "Automatic" else legend_position.lower()
-                ax.legend(handles=handles, fontsize=legend_font_size, loc=location)
-    else:
-        pass
-
-
-
-
-
-    # =============================================================================
-    # Image download / 図のダウンロード
-    # =============================================================================
-    # Keep the PNG in memory; no local file is written. / PNGはメモリ上だけで生成する。
-    # Apply Japanese font fallback before display and export / 表示と保存前に日本語フォントを補完する。
-    if not envgeo_utils.apply_japanese_font_fallback(fig):
-        st.warning("A Japanese font is needed to display Japanese labels in the figure.")
-    safe_parameter_name = envgeo_utils.safe_filename_text(X_data)
-    fn = envgeo_utils.build_figure_filename(f"Fig_depth_{safe_parameter_name}", sub_title)
-    img = io.BytesIO()
-    fig.savefig(img, format='png')
-    img.seek(0)
-
-    st.pyplot(fig)
-
-    if not uploaded_df.empty and {X_data, "Depth_m"}.issubset(uploaded_df.columns):
-        _ud_excluded = len(uploaded_df) - uploaded_depth_plot_count
-        st.caption(
-            f":blue[Uploaded overlay: {uploaded_depth_plot_count:,} / "
-            f"{len(uploaded_df):,} plotted"
-            + (f" ({_ud_excluded:,} excluded due to missing values or display settings)." if _ud_excluded else ".")
-            + "]"
-        )
-
-    btn = st.download_button(
-       label="Download image",
-       data=img,
-       file_name=fn,
-       mime="image/png"
-       )
+        btn = st.download_button(
+           label="Download image",
+           data=img,
+           file_name=fn,
+           mime="image/png"
+           )
 
 
 
@@ -2285,8 +2297,10 @@ def main():
             'reverse_colormap': bool(profile_reverse_colormap),
             'show_background': bool(plot_all_data), 'show_title': bool(show_figure_title),
             'show_legend': bool(show_legend), 'legend_position': legend_position,
-            'isotope_label_style': isotope_style, 'depth_limits_m': [fig_depth_min, fig_depth_max],
-            'x_limits': [lim_min_X, lim_max_X], 'map_style': map_mode,
+            'isotope_label_style': isotope_style,
+            'depth_limits_m': [fig_depth_min, fig_depth_max] if fig_depth_min < fig_depth_max else [0, depth_default_max],
+            'x_limits': [lim_min_X, lim_max_X] if lim_min_X < lim_max_X else [float(fig_x_min), float(fig_x_max)],
+            'map_style': map_mode,
             'line_width': profile_line_width, 'line_style': profile_line_label,
             'point_size': profile_point_size, 'opacity': alpha_selected,
             'show_profile_markers': bool(show_profile_markers),
@@ -2306,6 +2320,8 @@ def main():
         ],
     }
     st.subheader('Filtered Datasets (CSV Download)')
+    if invalid_axis_ranges:
+        st.caption('The figure is not shown. CSV Plotted values indicate which rows are eligible for the figure once the axis ranges are corrected.')
     envgeo_utils.display_separate_filtered_tables(
         reference_export, uploaded_export, [X_data, 'Depth_m'],
         'depth_profile',
@@ -2316,6 +2332,8 @@ def main():
         require_finite=True,
     )
     st.subheader('Save Profile Settings')
+    if invalid_axis_ranges:
+        st.warning('The JSON will use the default range for each invalid axis; all valid axis ranges and other settings are retained. Correct the axis ranges above to save your chosen values.')
     st.write('Save the current dataset selection, filters, display ranges, colors, and other plot settings as a JSON file. To restore them, use Restore profile settings (JSON) in the sidebar. If you used uploaded data, keep the original CSV or Excel file and upload it again before restoring the settings.')
     if missing_filter_fields:
         st.caption('Restart the app to record all reference and overlap filter settings in the JSON.')
