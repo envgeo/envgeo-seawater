@@ -986,9 +986,9 @@ def test_vertical_section_corridor_trace_only_in_ab_section_mode():
 
 # ---------------------------------------------------------------------------
 # section_crosses_antimeridian: flags A-B lines that directly cross the
-# antimeridian, so the app can warn that such sections are not
-# scientifically validated (the underlying flat-plane approximation is
-# unchanged and out of scope for this round).
+# antimeridian, so the app can explain the local planar approximation.
+# Synthetic cases were checked; global validation with real-world data remains open.
+# 日付変更線をまたぐ場合、局所平面近似と検証範囲を利用者に案内する。
 # ---------------------------------------------------------------------------
 
 
@@ -1089,6 +1089,7 @@ def test_vertical_section_warns_when_ab_line_crosses_antimeridian():
     assert not app.exception
     visible = [str(item.value) for item in app.info]
     assert any("crosses the antimeridian" in text for text in visible)
+    assert any("synthetic examples" in text and "globally validated with real-world data" in text for text in visible)
 
 
 def test_vertical_section_no_antimeridian_warning_for_ordinary_ab_line():

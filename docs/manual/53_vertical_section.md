@@ -68,7 +68,9 @@ The page reports valid and missing/invalid counts for the selected target parame
 - The seafloor is a display constraint, not a bathymetric analysis. If a source cannot provide any usable profile, the page falls back to observed maximum depth. Partially missing bathymetry remains unknown: the bottom line and fill are interrupted, the interval is marked, and no bottom mask is applied there.
 - A line that directly crosses the antimeridian (180°/−180°) uses a local planar
   approximation with continuous longitudes. Distances can be inaccurate for long
-  sections or near the poles; check the geometry and data coverage.
+  sections or near the poles. Crossing behavior has been checked with synthetic
+  examples but has not been globally validated with real-world data; check the
+  geometry and data coverage before interpretation.
 - Browser uploads are session-only and never modify reference datasets or persistent
   **User Excel data**.
 

@@ -782,6 +782,9 @@ Releaseと対応するZenodo archiveは<https://doi.org/10.5281/zenodo.23428743>
 - 追加: 同位体・海洋環境パラメーターの地図表示ページの Matplotlib 図で、カラーバーの太さ、長さ、フォントサイズを調整できるようにした。
 - 改善: HomeのMainタブ導線、About本文、Data Sources見出し、Manualの開始案内を、Core Dataset / Reference Datasets の考え方に沿って整理。
 - 改善: Home/About/Manual の英語表現を、データセット範囲、推奨端末、図の利用・引用案内が伝わりやすい表現へ修正。
+- 削除: HomeのMainタブにあった旧混雑警告を削除。
+- 改善: Homeのタブをコンパクトにし、選択中のタブと見出しを見分けやすく変更。
+- 変更: 補間と表示の調整中であるVertical Section Visualizerにbeta表記を付与。
 - 改善: 統合 beta ページの Map タブを `st.fragment` 化し、地図設定変更時にページ全体が再実行されにくい構成へ変更。
 - 改善: 統合 beta ページの Map タブで、左側に色設定とRegion preset、右側1/3幅にMap Styleを置く二段レイアウトへ調整。
 - 改善: 統合 beta ページの Shared-filter beta タブ名とタブCSSを、earthquake Advancedに近い見分けやすい表示へ変更。
@@ -843,6 +846,7 @@ Releaseと対応するZenodo archiveは<https://doi.org/10.5281/zenodo.23428743>
 
 - 追加: Excelアップロードとカスタムプロット機能を追加。
 - 追加: 追加文献に基づくデータセットを拡張。
+- 拡張: 「Including data from other papers」の節に新しい参照データを追加。
 - 改善: 可視化ページの性能と使いやすさを改善。
 
 ## Public release - 2024-05-15

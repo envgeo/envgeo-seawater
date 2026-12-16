@@ -2611,7 +2611,7 @@ def main():
         return
 
     if section_mode == "A-B section" and section_crosses_antimeridian(section_vertices):
-        st.info("This section crosses the antimeridian. Distances use a local planar approximation, which may be inaccurate for long sections or near the poles.")
+        st.info("This section crosses the antimeridian. Distances use a local planar approximation, which may be inaccurate for long sections or near the poles. Crossing behavior has been checked with synthetic examples, but has not been globally validated with real-world data. Check the geometry and data coverage before interpretation.")
 
     section_colorscale = envgeo_utils.get_plotly_colormap(target_col)
     section_colorbar_settings = None

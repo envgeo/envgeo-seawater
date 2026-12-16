@@ -4,7 +4,7 @@ EnvGeo-Seawater is an interactive platform for exploring seawater isotope and hy
 
 [日本語版 README](https://github.com/envgeo/seawater_map/blob/main/README_Japanese.md)
 
-[![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://envgeo.h.kyoto-u.ac.jp/sw_jpn/)
+[![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://envgeo-seawater-map.streamlit.app/)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.12%20CI-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/envgeo/seawater_map/blob/main/LICENSE)
 [![DOI](https://zenodo.org/badge/626690773.svg)](https://doi.org/10.5281/zenodo.23117783)
@@ -29,6 +29,23 @@ The platform combines the EnvGeo Dataset, whose measurements around Japan were a
 The EnvGeo Dataset is centered on seawater stable-isotope measurements made by Toyoho Ishimura of the EnvGeo Laboratory, Kyoto University, using consistent analytical procedures. The analyses were performed using a Picarro L2130-i at the National Institute of Technology, Ibaraki College and Kyoto University. Hydrographic variables and other reference datasets have their own sources; see the individual source records.
 
 The platform is designed to support both **exploratory data analysis** and **reproducible research workflows** in marine geochemistry and oceanography.
+
+---
+
+## Try a T–S diagram
+
+No data preparation or installation is needed to try the
+[public app](https://envgeo-seawater-map.streamlit.app/).
+
+1. Open **T-S diagram** from the sidebar. A figure using the bundled EnvGeo Dataset appears.
+2. To include other reference data, choose a **Data source** above the figure. Optionally adjust **Data filtering** in the sidebar and select **Apply settings**.
+3. Use **Download image** to save the figure, or **Filtered Datasets (CSV Download)** to save the filtered data. Dataset and citation information can be checked in the filtered data.
+
+To add your own data, open **Uploaded data overlay** in the T–S sidebar and upload a CSV or Excel file. Under **Uploaded data columns**, assign salinity and temperature if they are not recognized. Check that **Uploaded data** is included under **Select sub-dataset**, then apply the filters. Rows without valid salinity or temperature cannot be plotted. A CSV template is available in the upload panel.
+
+The density contours are approximate σ₀ reference lines, not individual sample densities. Browser uploads are used for the current session; the original bundled files are not changed. For local installation, see [Installation & Requirements](#installation--requirements); the PyPI release may differ from the current Cloud app.
+
+Questions and feedback are welcome through [GitHub Issues](https://github.com/envgeo/seawater_map/issues). No coding or Git knowledge is required; a GitHub account is needed to post. Please do not post unpublished or restricted data.
 
 ---
 
@@ -584,11 +601,9 @@ licensing, and the content published under this project.
 
 ## Live Demo
 
-Primary stable demo:
-https://envgeo-seawater-map.streamlit.app
-
-Stable demo with experimental updates:
-https://envgeo-seawater-pre.streamlit.app
+- **Public app:** https://envgeo-seawater-map.streamlit.app — the main site for general use.
+- **Public development app:** https://envgeo-seawater-pre.streamlit.app — for trying development updates; behavior may change.
+- **Laboratory introduction:** https://envgeo.h.kyoto-u.ac.jp/sw_jpn/ — project background and links on the laboratory website. Its version details may lag behind the apps.
 
 ---
 

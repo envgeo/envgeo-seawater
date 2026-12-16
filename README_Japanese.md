@@ -2,7 +2,7 @@
 
 EnvGeo-Seawater は、海水の安定同位体・水文データを探索するためのインタラクティブ可視化プラットフォームです。
 
-[![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://envgeo.h.kyoto-u.ac.jp/sw_jpn/)
+[![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://envgeo-seawater-map.streamlit.app/)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.12%20CI-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/envgeo/seawater_map/blob/main/LICENSE)
 [![DOI](https://zenodo.org/badge/626690773.svg)](https://doi.org/10.5281/zenodo.23117783)
@@ -27,6 +27,22 @@ EnvGeo-Seawater は、海洋地球化学研究のために海水同位体・水�
 EnvGeo Datasetは、京都大学石村研究室の石村豊穂が統一した分析手順に基づいて測定した海水安定同位体データを中核とするデータセットです。分析にはPicarro L2130-iを使用し、茨城工業高等専門学校および京都大学で行いました。水温・塩分などの水文項目や、別の参照データセットの出典は、それぞれの出典情報を参照してください。
 
 このアプリは、海洋地球化学・海洋学における **探索的データ解析** と **再現可能な研究ワークフロー** の両方を支援することを目的としています。
+
+---
+
+## T–S図を試す
+
+[公開アプリ](https://envgeo-seawater-map.streamlit.app/)では、データの準備やインストールをせずに試せます。
+
+1. サイドバーから **T-S diagram**（水温–塩分図）を開きます。同梱のEnvGeo Datasetを使った図が表示されます。
+2. 他の参照データを含める場合は、図の上にある **Data source** で選びます。必要に応じてサイドバーの **Data filtering** で条件を変え、**Apply settings** を押します。
+3. **Download image** で図を、**Filtered Datasets (CSV Download)** から絞り込み後のデータを保存できます。データセット名や引用情報は、絞り込み後のデータで確認できます。
+
+自分のデータを重ねるには、T–Sページのサイドバーにある **Uploaded data overlay** からCSVまたはExcelファイルを読み込みます。塩分・水温の列が自動認識されない場合は **Uploaded data columns** で指定します。**Select sub-dataset** に **Uploaded data** が含まれていることを確認して、フィルターを適用します。塩分または水温が有効でない行は図に表示されません。アップロード欄からCSVテンプレートも取得できます。
+
+密度等値線は近似のσ₀参照線で、個々の試料の密度ではありません。ブラウザからのアップロードは現在のセッションで使用され、元の同梱ファイルは変更されません。ローカルへの導入は[インストールと必要環境](#インストールと必要環境)を参照してください。PyPIの公開版は現在のCloud版と異なる場合があります。
+
+質問や感想は [GitHub Issues](https://github.com/envgeo/seawater_map/issues) からお寄せください。コードやGitの知識は不要ですが、投稿にはGitHubアカウントが必要です。未公表データや利用制限のあるデータは投稿しないでください。
 
 ---
 
@@ -474,11 +490,9 @@ AIツールはあくまで支援ツールであり、著者・共同開発者と
 
 ## Live Demo
 
-Primary stable demo:
-https://envgeo-seawater-map.streamlit.app
-
-Stable demo with experimental updates:
-https://envgeo-seawater-pre.streamlit.app
+- **公開アプリ（正式版）：** https://envgeo-seawater-map.streamlit.app — 一般利用向けのメインサイトです。
+- **公開開発版：** https://envgeo-seawater-pre.streamlit.app — 開発中の更新を試すサイトです。動作が変わることがあります。
+- **研究室の紹介ページ：** https://envgeo.h.kyoto-u.ac.jp/sw_jpn/ — プロジェクトの背景やリンクを掲載しています。バージョン情報はアプリより古い場合があります。
 
 ---
 

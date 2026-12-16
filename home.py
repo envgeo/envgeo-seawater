@@ -396,8 +396,12 @@ def main() -> None:
 - **EnvGeo Dataset:** explore the EnvGeo [ECS–Japan Sea] core collection. Its primary reference is Kodama et al. (2024).
 - **Reference datasets:** compare it with cited regional and global datasets, including NASA GISS and PAGES CoralHydro2k.
 - **Visualisation:** use the sidebar to open maps, 3D/4D views, T–S diagrams, depth profiles, and other specialist tools.
-- **Browser uploads:** use **User Data Check Quick Visualizer** to inspect and plot an uploaded CSV/XLSX file for the current browser session. Uploads are also available in 2Dplus, 3D/4D, salinity–d18O, mapping, T–S, custom-parameter, depth-profile, and vertical-section views.
+- **Browser uploads:** use **User Data Check Quick Visualizer** to inspect and plot an uploaded CSV/XLSX/XLS file for the current browser session. Uploads are also available in 2Dplus, 3D/4D, salinity–d18O, mapping, T–S, custom-parameter, depth-profile, and vertical-section views.
 - **Detailed guidance:** open the **Manual** tab for a quick guide and links to the page-by-page English and Japanese manuals.
+
+**Sites / サイト案内:** [Public app / 公開アプリ（正式版）](https://envgeo-seawater-map.streamlit.app/) · [Public development app / 公開開発版](https://envgeo-seawater-pre.streamlit.app/) · [Laboratory introduction / 研究室の紹介ページ](https://envgeo.h.kyoto-u.ac.jp/sw_jpn/)
+
+The development app may change; the laboratory page provides project background and may show older version details. / 開発版は動作が変わることがあります。研究室ページは紹介用で、バージョン情報が古い場合があります。
             """
         )
 

@@ -72,17 +72,22 @@ the data themselves: keep the original upload and load it before selecting the
 JSON. Uploaded column assignments, marker appearance and color mapping are
 saved. If data do not match or a required column is unavailable, restoration
 stops with an explanation; after correcting the input, select the JSON again.
+
 When settings were saved without uploaded data, clear any current upload before
 restoring them. Settings are not automatically reapplied after an upload change.
 Removing an upload clears settings that depend on it, such as column assignments
 and uploaded-data color mapping; select the JSON again to restore them with the
 original upload. Differences in values, columns, or row order can prevent a match.
+
 The filename records the settings preparation time in UTC.
+
 Changing the data source clears filters restored from JSON; select the JSON
 again to restore its saved source and filters.
 Use **Clear restored filters and selected JSON** to clear restored filters and
 the selected file. Current figure settings remain unchanged.
+
 The dialog keeps the prepared snapshot fixed; close it before changing settings.
+
 The JSON also records the app version and fingerprints of relevant code files.
 A difference is reported but does not prevent restoration; results may differ.
 Differences may also reflect another environment or changes to comments. Code
