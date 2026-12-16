@@ -161,7 +161,7 @@ def upload_screen_signature(uploaded_frame: pd.DataFrame):
 # page. Review must remain equal to or broader than Strong.
 # Strong・Review閾値はこの監査ページだけで調整し、ReviewはStrong以上に保つ。
 def build_criteria_controls() -> dict:
-    """Render explicit, auditable threshold controls beside the dataset selector."""
+    """Render explicit, auditable threshold controls beside the dataset selector. / データ選択の横に確認可能な判定閾値を表示する。"""
     defaults = envgeo_utils.OVERLAP_DEFAULT_CRITERIA
     with st.container(border=True):
         st.subheader("Overlap criteria")
@@ -260,6 +260,7 @@ def render_provisional_decision_tracker(audit_subset: pd.DataFrame) -> None:
     Decisions deliberately remain separate from source records and are never
     written to a workbook.  The downloadable CSV is the hand-off artifact for
     a later reviewed manifest of confirmed duplicates.
+    出典確認の判断をセッションに記録しCSVに出力する。
     """
     if audit_subset.empty:
         return
@@ -532,7 +533,7 @@ if st.button("Run overlap screen", type="primary"):
 # candidates. They remain candidate evidence, not confirmation of duplication.
 # 暫定的一対一・Strong・Reviewを分けて表示し、いずれも重複確定ではない。
 def render_overlap_input_summaries(summaries, left_name, right_name):
-    """Show source eligibility and per-field exclusion diagnostics."""
+    """Show source eligibility and per-field exclusion diagnostics. / 入力の利用可否と項目ごとの除外理由を表示する。"""
     if summaries is None:
         st.info("Run the overlap screen again to calculate input eligibility.")
         return

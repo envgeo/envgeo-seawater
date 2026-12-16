@@ -216,6 +216,9 @@ def suggest_default_section_vertices(df):
     return section_vertices_from_ab(a[0], a[1], b[0], b[1])
 
 
+# =============================================================================
+# Point projection and corridor geometry / 地点の測線投影と観測帯の形状
+# =============================================================================
 def project_points_to_polyline(df, section_vertices, corridor_km):
     # 観測点を折れ線測線へ投影し、最も近い線分で along/cross-track を決める
     # Project observations onto a polyline section and assign along/cross-track from the nearest segment.
@@ -435,6 +438,9 @@ def build_corridor_band_trace(section_vertices, corridor_km, cap_points=16):
     )
 
 
+# =============================================================================
+# Interactive section map / 対話型の測線選択地図
+# =============================================================================
 def extract_section_vertices_from_draw_result(draw_result):
     # Folium/streamlit-folium の描画結果から最後に引いた LineString の全頂点を取り出す
     # Extract all vertices of the latest drawn LineString from the Folium/streamlit-folium draw payload.
@@ -470,6 +476,7 @@ def extract_section_vertices_from_draw_result(draw_result):
 
 
 def valid_map_coordinates(frame):
+    """Select valid map positions without changing source rows / 元データを変えず有効な地図座標を選ぶ。"""
     coordinates = frame.reindex(columns=["Latitude_degN", "Longitude_degE"]).apply(pd.to_numeric, errors="coerce")
     valid = np.isfinite(coordinates).fillna(False).all(axis=1) & coordinates["Latitude_degN"].between(-90, 90).fillna(False)
     result = frame.loc[valid].copy()
@@ -764,6 +771,9 @@ def sample_bathymetry_along_section(df_bathy, section_vertices, xi, corridor_km)
     return np.where(np.isnan(z_linear), z_nearest, z_linear)
 
 
+# =============================================================================
+# Depth limits and bottom profiles / 水深範囲と海底形状
+# =============================================================================
 def estimate_plot_depth_slider_max(
     df_section,
     section_mode,
@@ -816,7 +826,7 @@ def estimate_plot_depth_slider_max(
 
 
 def include_overlay_depth_in_limit(current_limit, uploaded_points):
-    """Permit the displayed depth to reach finite overlay points without changing its default."""
+    """Permit the displayed depth to reach finite overlay points without changing its default. / 既定範囲を変えず、重ね描き点の有効な水深まで表示可能にする。"""
     if uploaded_points is None or uploaded_points.empty or "Depth_m" not in uploaded_points:
         return current_limit
     depths = pd.to_numeric(uploaded_points["Depth_m"], errors="coerce")
@@ -924,6 +934,9 @@ def extend_section_toward_bottom(z_grid, yi, bottom_profile, max_fill_gap_m=250.
     return extended
 
 
+# =============================================================================
+# Section interpolation and contour settings / 断面の補間と等値線の設定
+# =============================================================================
 def interpolate_section_grid(df_section, target_col, x_grid, y_grid):
     # 補間点が退化している場合に備え、cubic 失敗時は linear / nearest へ安全にフォールバックする
     # Safely fall back to linear/nearest when cubic interpolation fails on degenerate point geometry.
@@ -972,7 +985,7 @@ def interpolate_section_grid(df_section, target_col, x_grid, y_grid):
 
 
 def section_extrapolation_notice(extrapolated_mask, nearest_only):
-    """Warn only when the original grid was filled entirely using nearest-neighbor."""
+    """Warn only when the original grid was filled entirely using nearest-neighbor. / 元の格子がすべて最近傍法で補完された場合に案内する。"""
     if extrapolated_mask is None or not np.any(extrapolated_mask):
         return None
     if nearest_only:
@@ -1048,7 +1061,7 @@ def build_neat_colorbar_ticks(value_min, value_max, requested_count):
 
 
 def section_contour_settings(value_min, value_max, target_col, requested_spacing=0.0):
-    """Choose readable levels and enough decimal places to distinguish them."""
+    """Choose readable levels and enough decimal places to distinguish them. / 読みやすい等値線と区別可能な小数桁を選ぶ。"""
     span = float(value_max) - float(value_min)
     if not np.isfinite(span) or span <= 0:
         raise ValueError("Contour range must have a finite positive width")
@@ -1080,7 +1093,7 @@ def build_section_colorbar(
     font_size,
     tick_count,
 ):
-    """Build a compact horizontal colorbar with horizontal, neat tick labels."""
+    """Build a compact horizontal colorbar with horizontal, neat tick labels. / 目盛りを横向きに整えたコンパクトなカラーバーを作る。"""
     tickvals, ticktext = build_neat_colorbar_ticks(z_min, z_max, tick_count)
     return {
         "title": {
@@ -1236,7 +1249,7 @@ def build_station_profile_trace(df_points):
 # Plot construction helpers / 図作成の補助関数
 # =============================================================================
 def section_plot_bounds(xi, yi, df_points, uploaded_points=None, uploaded_style=None, display_depth_max=None):
-    """Return the same initial axis bounds used by the plotted figure."""
+    """Return the same initial axis bounds used by the plotted figure. / 図で使う初期の軸範囲を返す。"""
     x_values = [np.asarray(xi, dtype=float), pd.to_numeric(df_points["SectionDistance_km"], errors="coerce").to_numpy(dtype=float)]
     if uploaded_points is not None and not uploaded_points.empty and uploaded_style:
         x_values.append(pd.to_numeric(uploaded_points["SectionDistance_km"], errors="coerce").to_numpy(dtype=float))
@@ -1250,7 +1263,7 @@ def section_plot_bounds(xi, yi, df_points, uploaded_points=None, uploaded_style=
 
 
 def add_section_range_columns(table, plotted_frame, bounds, rendered=True):
-    """Classify point centres against initial bounds; absent plot rows stay blank."""
+    """Classify point centres against initial bounds; absent plot rows stay blank. / 点の中心を初期表示範囲で分類し、図のない行は空欄にする。"""
     result = table.copy()
     result["Within plot range"] = pd.Series(pd.NA, index=result.index, dtype="boolean")
     result["Outside plot range reason"] = ""
@@ -1273,7 +1286,7 @@ def add_section_range_columns(table, plotted_frame, bounds, rendered=True):
 
 
 def build_section_plot_export(section_data, uploaded_overlay, bounds=None):
-    """Combine interpolation inputs and overlay-only points once per source row."""
+    """Combine interpolation inputs and overlay-only points once per source row. / 補間入力と重ね描き専用点を元行ごとに一度だけ結合する。"""
     key = "_section_export_row_id"
     frames = [frame.copy() for frame in (section_data, uploaded_overlay) if not frame.empty]
     if not frames:
@@ -1585,6 +1598,9 @@ def create_section_plot(
     return fig
 
 
+# =============================================================================
+# Sampling-location map / 採取地点の地図
+# =============================================================================
 def create_station_map(
     df_points,
     section_vertices,
@@ -1692,6 +1708,9 @@ def create_station_map(
     return fig
 
 
+# =============================================================================
+# Axis-based section inputs / 軸を使う断面の入力データ
+# =============================================================================
 def section_month_mask(frame):
     # Treat invalid months as unknown for both bundled and uploaded data.
     # 不正な月も、同梱・アップロードともに月不明として扱う。

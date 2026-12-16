@@ -11,6 +11,12 @@ Detailed development log for recent EnvGeo-Seawater updates.
 
 ### Recent changes and representative checks
 
+- Added `xlrd` to the standard dependencies so XLS files can be read alongside CSV and XLSX files.
+- Standardized the salinity label as “Salinity” in T–S and Salinity–δ¹⁸O figure titles and horizontal axes.
+- The T–S diagram currently offers density contour intervals of 0.2, 0.5, 1.0 or 2.0 kg m⁻³, or None; the default is 1.0 kg m⁻³.
+
+- Added settings JSON for T–S diagrams, including filters, axes, colors, density contours, and uploaded-data column assignments and marker appearance. Compatible settings are restored automatically after input checks; original data are not included.
+- T–S diagram and Depth Profile now prepare settings JSON in a download dialog before saving. Changing the bundled data source after restoration clears restored filters; select the JSON again to restore its saved selection.
 - In Depth Profile, turning off inferred bundled profiles now enables unconnected points; the choice can be changed afterward, and settings JSON restores both saved choices. Invalid axis ranges show a warning while the map and downloads remain available; settings JSON uses default limits for invalid axes.
 - Fixed Depth Profile display settings changing unexpectedly when switching datasets during initial rendering.
 - Depth Profile restores compatible settings JSON automatically. Clearing restored filters also clears the selected JSON. Re-uploaded profile CSVs can retain their source and saved line groups without repeatedly adding metadata columns; reference CSV columns remain stable.

@@ -149,12 +149,12 @@ def plot_rows(dataframe, columns):
 
 
 def plot_columns(columns, color_column):
-    """Include a selected color value in the fields required for drawing."""
+    """Include a selected color value in the fields required for drawing. / 色分けの値が必要な場合は描画必須列に加える。"""
     return list(dict.fromkeys([*columns, *([] if color_column == NO_COLOR else [color_column])]))
 
 
 def plot_count_caption(dataframe, count, columns, *, geographic=False):
-    """Describe mutually exclusive reasons for exclusion among candidate rows."""
+    """Describe mutually exclusive reasons for exclusion among candidate rows. / 候補行の重複しない除外理由と件数を説明する。"""
     valid = plot_rows(dataframe, columns)
     missing = len(dataframe) - len(valid)
     invalid_lat = 0
@@ -172,7 +172,7 @@ def plot_count_caption(dataframe, count, columns, *, geographic=False):
 
 
 def classify_plot_rows(dataframe, axes, color_column, style, geographic=False):
-    """Return disjoint row groups and the reasons rows cannot be drawn."""
+    """Return disjoint row groups and the reasons rows cannot be drawn. / 行を重複しない描画対象と除外理由に分類する。"""
     numeric = dataframe[list(dict.fromkeys(axes))].apply(pd.to_numeric, errors="coerce")
     valid_axes = numeric.notna().all(axis=1) & np.isfinite(numeric).all(axis=1)
     invalid_lat = pd.Series(False, index=dataframe.index)
@@ -249,7 +249,7 @@ def add_quick_traces(figure, dataframe, axes, color_column, style, palette_label
 
 
 def sample_rows(dataframe, maximum_rows):
-    """Sample figure candidates reproducibly without changing CSV data."""
+    """Sample figure candidates reproducibly without changing CSV data. / CSVの元データを変えず、描画候補を再現可能な方法で抽出する。"""
     if len(dataframe) <= maximum_rows:
         return dataframe, False
     return dataframe.sample(n=maximum_rows, random_state=42), True
@@ -660,7 +660,7 @@ def main():
         if st.session_state.get("quick_visualizer_upload_issue"):
             st.info("No uploaded data rows are available. Check the upload message in the sidebar.")
         else:
-            st.info("Upload a CSV/XLSX file to begin.")
+            st.info("Upload a CSV/XLSX/XLS file to begin.")
         st.download_button("Download CSV template", envgeo_utils.build_upload_template_csv(), "envgeo_seawater_upload_template.csv", "text/csv")
         return
     filter_result = envgeo_utils.sidebar_filter_and_display(

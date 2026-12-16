@@ -8,8 +8,8 @@ Acceptance conditions (from docs/ts_density_contour_review_and_plan.md):
      data extrema plus a fixed extension.
   2. Contour grid is clipped to the valid GSW input domain so invalid values
      (e.g. negative salinity from the Global axis) are never passed to gsw.sigma0.
-  3. Density contour interval is user-selectable (0.2 / 0.5 / 1.0 kg m⁻³;
-     default 0.5 kg m⁻³). levels=50 is replaced by an explicit level array.
+  3. Density contour interval is user-selectable (0.2 / 0.5 / 1.0 / 2.0 kg m⁻³
+     or None; default 1.0 kg m⁻³). levels=50 is replaced by an explicit level array.
   4. English and Japanese README / manual text states that the layer is an
      approximate σ0 reference grid, not pointwise sample density.
 
@@ -163,13 +163,13 @@ class TestContourIntervalControl:
             "st.selectbox not found in 34_T-S_diagram.py."
         )
 
-    def test_default_interval_is_1_0(self):
-        """Default is 1.0 kg m⁻³; 0 disables the density contours."""
+    def test_contour_interval_options(self):
+        """Check the available intervals; the widget test checks its default."""
         assert re.search(
             r'"Density contour interval \(approx\. σ0\)"\s*,\s*'
-            r"options\s*=\s*\[\s*0\.2\s*,\s*0\.5\s*,\s*1\.0\s*,\s*2\.0\s*,\s*0\.0\s*\]\s*,\s*index\s*=\s*2",
+            r"options\s*=\s*\[\s*0\.2\s*,\s*0\.5\s*,\s*1\.0\s*,\s*2\.0\s*,\s*0\.0\s*\]",
             self._src,
-        ), "Density contour interval options or 1.0 default do not match the current settings."
+        ), "Density contour interval options do not match the current settings."
 
     def test_explicit_contour_levels_used(self):
         """ax.contour must use contour_levels (not a plain integer)."""

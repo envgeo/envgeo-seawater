@@ -973,7 +973,7 @@ def test_isotope_axis_dense_ticks_have_distinct_signed_labels(monkeypatch):
 
     def capture_labels(fig, destination, *args, **kwargs):
         result = original_savefig(fig, destination, *args, **kwargs)
-        if isinstance(destination, io.BytesIO) and fig.axes and fig.axes[0].get_xlabel() == 'salinity':
+        if isinstance(destination, io.BytesIO) and fig.axes and fig.axes[0].get_xlabel() == 'Salinity':
             captured.append([label.get_text() for label in fig.axes[0].get_yticklabels()])
         return result
 
@@ -1716,7 +1716,7 @@ def test_depth_profile_defaults_and_edits_survive_unrelated_reruns():
     assert value('Profile distance limit (m)') == 500
 
 
-def test_depth_profile_saved_settings_reproduce_uploaded_groups(monkeypatch):
+def test_depth_profile_saved_settings_reproduce_uploaded_groups(monkeypatch, direct_settings_download_for_existing_tests):
     """Reapply saved settings to original input and compare the exported rows.
 
     保存設定を元入力に再適用し、グループ・描画状態・元行を照合する。
@@ -3380,7 +3380,7 @@ def test_depth_profile_global_inference_unified_switch():
     assert not any('Profile lines may be inferred' in text for text in _visible_text(app))
 
 
-def test_depth_profile_numeric_axis_ranges(monkeypatch):
+def test_depth_profile_numeric_axis_ranges(monkeypatch, direct_settings_download_for_existing_tests):
     """Check defaults, precise inputs, and invalid limits.
 
     初期値・細かい指定・上下限エラーを確認する。
@@ -3433,7 +3433,7 @@ def test_depth_profile_numeric_axis_ranges(monkeypatch):
     assert len(maps) > prior_maps
     assert any('profile figure cannot be drawn' in str(item.value) for item in app.warning)
     assert any(item.value == 'Filtered Datasets (CSV Download)' for item in app.subheader)
-    assert any(item.value == 'Save Profile Settings' for item in app.subheader)
+    assert any(item.value == 'Save profile settings' for item in app.subheader)
     assert 'depth_profile_filtered_uploaded_csv' in downloads
     saved = json.loads(downloads['depth_profile_settings_json'])
     assert saved['display']['x_limits'] == [-1.4, 0.6]
@@ -3673,6 +3673,10 @@ def test_depth_profile_profile_mean_color_and_csv(monkeypatch):
         'Salinity': [30.,34.,34.,36.,None,None], 'Tracer': [1.,3.,2.,4.,None,None],
     })
     next(x for x in app.sidebar.multiselect if x.label == 'Choose datasets').set_value(['Uploaded data'])
+    # Apply the dataset before changing the color, as in the interactive UI.
+    # データセットの変更を反映してから色分けを変更する。
+    app.run(timeout=60)
+    assert not app.exception
     next(x for x in app.selectbox if x.label == 'Color parameter').set_value('Salinity')
     app.run(timeout=60)
     assert not app.exception
@@ -4050,7 +4054,7 @@ def test_depth_profile_reference_csv_unaffected_by_uploaded_metadata(monkeypatch
     assert uploaded['Plotted'].tolist() == [True, True]
 
 
-def test_depth_profile_restore_preserves_explicitly_disabled_points(monkeypatch):
+def test_depth_profile_restore_preserves_explicitly_disabled_points(monkeypatch, direct_settings_download_for_existing_tests):
     """A saved inference-off, points-off choice must survive restoration."""
     import streamlit as st
     state = {}
@@ -4091,7 +4095,7 @@ def test_depth_profile_restore_preserves_explicitly_disabled_points(monkeypatch)
     assert next(x for x in app.checkbox if x.label == 'Show points without connecting lines').value is False
 
 
-def test_depth_profile_restored_filters_and_fingerprint_follow_new_upload(monkeypatch, caplog):
+def test_depth_profile_restored_filters_and_fingerprint_follow_new_upload(monkeypatch, caplog, direct_settings_download_for_existing_tests):
     import io
     import streamlit as st
     class FakeUpload:

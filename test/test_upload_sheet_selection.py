@@ -1,5 +1,7 @@
 """Exercise shared browser uploads, Excel sheet choice, and failure messages."""
 from io import BytesIO
+import base64
+import gzip
 from pathlib import Path
 import pandas as pd
 import pytest
@@ -10,6 +12,32 @@ import envgeo_user_data
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / 'pages' / '05_[Utils]_User_Data_Check_Quick_Visualizer.py'
+
+
+@pytest.fixture
+def streamlit_142_segmented_control_apptest(monkeypatch):
+    """Serialize the quick-plot selection correctly in Streamlit 1.42 AppTest.
+
+    Streamlit 1.42のAppTestで単一選択値を正しく送信する。
+    """
+    if st.__version__ != '1.42.0':
+        return
+    from streamlit.proto.WidgetStates_pb2 import WidgetState
+    from streamlit.testing.v1.element_tree import ButtonGroup
+
+    original = ButtonGroup._widget_state.fget
+
+    def widget_state(widget):
+        if widget.key == 'quick_visualizer_2d_mode' and isinstance(widget.value, str):
+            value = widget.value
+            state = WidgetState()
+            state.id = widget.id
+            label = widget.format_func(value)
+            state.int_array_value.data.append(widget.options.index(label))
+            return state
+        return original(widget)
+
+    monkeypatch.setattr(ButtonGroup, '_widget_state', property(widget_state))
 
 class Upload(BytesIO):
     def __init__(self, value, name):
@@ -46,6 +74,40 @@ def excel_data():
         pd.DataFrame({'Latitude': [35., 36.], 'Longitude': [135., 136.],
                       'Salinity': [34., 35.], 'd18O': [-.3, .1]}).to_excel(writer, sheet_name='Samples', index=False)
     return buf.getvalue()
+
+
+# A synthetic BIFF8 workbook with Notes and Samples sheets, compressed in the
+# test so no user data or external XLS-writing dependency is required.
+# 架空の旧形式XLSを埋め込み、外部の書き込み依存や利用者データを使わない。
+_SYNTHETIC_XLS_GZIP_BASE64 = (
+    'H4sIAAAAAAACE+1YTWgTQRT+ZrPbtLVpk9oKrRBCwaptL8VLL22qoD1Ya7UHRQS7TRZdGjchWQ8VwWrNRVFET4qXQi9eql78QQW9'
+    'eRAqehAEIdGjJ0HBQ9v1zcsmpppDA1pa2W+Zb968ebMzO2/mze6+WQjlZh+05/EbBuDDslOHmjKdoFRXLARB9Y4jxWJeS8nxsKFQ'
+    'V0uOrNHwNPDaL30o/Z2HgvvqS2LgE6XjSGEkaRmRNcQeHoMu5Bj6hUprT8EdSo1o43E1M8eYNzPfY9tnzIOsucrcT7Y5cQwL0ZGu'
+    'PncdH1U6uK6RWOARt/nAml604pVcx+evi4Ktht1pU0+sz4qw2oA5kOeGDMtI64kcWsiFc/juRIBvxb36IuLp11YvQPofK/X+Cvqb'
+    'igpMwxkXciFmEYCqyhqNNpxtZLJowjlNKvwY00+nEkZmEft5k8q0CYgbmVjaTNlm0qLQnJmy7FOGbcYoFA/rtmmfiRukHk5aJ1km'
+    '9ZieMC3TnqJu4r19B+tlTOcYEFwRAwK8MxqI4zQGKYd4fwQpyi/e/fr2wMRo9ARrpjnuF06HbfJx4OCCbEGNG7lGKdV3sdzNfJHv'
+    'upXlduYWemzKO0dbXWHfDNtc4tpO6mcX4110e5m8g+Tsl0OPw9nP0Z0kzw/lz7bMv4/OooNOqzi1l9cMekSPuH1L4km0mAs3jnxk'
+    'bvsjptQqQXfsjnsENmEJ9SyGmKWFqGAh2ELygNKMhzwFg2Vn6VrMu49Z3cDzrlacd2lRKMnZ8ZVKCpXUUslHJa3MQ+X3eo6w66Fr'
+    'zGFF8mWWr9Cp6ONWSoVWCtvcYO5Qft2hm3tkX6OSrz148ODBgwcPHtYLhPt+7nPfFDX3PdTv/tdZorTs/Sb5b3EYSbps+izdC4vy'
+    'NKaqWj9boInivcQq2xT/F0ocod7TmMQEj2Oy6vVL3xGi/HlW3TD497ZQtf0vVzPOf9z/T4JNixcAFgAA'
+)
+
+
+def test_xls_sheet_selection_changes_shared_uploaded_data(monkeypatch, streamlit_142_segmented_control_apptest):
+    data = gzip.decompress(base64.b64decode(_SYNTHETIC_XLS_GZIP_BASE64))
+    assert data.startswith(bytes.fromhex('d0cf11e0a1b11ae1'))
+    monkeypatch.setattr(st, 'file_uploader', lambda *args, **kwargs: Upload(data, 'synthetic.xls'))
+    app = AppTest.from_file(str(PAGE), default_timeout=120).run(timeout=120)
+    assert not app.exception
+    sheet = next(x for x in app.sidebar.selectbox if x.label == 'Excel sheet')
+    assert sheet.value == 'Notes'
+    sheet.select('Samples')
+    app.run(timeout=120)
+    assert not app.exception
+    uploaded = app.session_state[envgeo_utils.UPLOAD_SESSION_DATA_KEY]
+    assert len(uploaded) == 2
+    assert uploaded['Salinity'].tolist() == [34.0, 35.0]
+    assert next(x for x in app.sidebar.selectbox if x.label == 'Excel sheet').value == 'Samples'
 
 
 def test_excel_sheet_selection_changes_shared_uploaded_data(monkeypatch):
@@ -87,7 +149,7 @@ def test_header_only_without_previous_data_reports_no_rows(monkeypatch):
     assert any('No uploaded data rows are available' in str(x.value) for x in app.info)
 
 
-def test_clear_button_works_on_first_upload_and_invalidates_other_page_widget(monkeypatch):
+def test_clear_button_works_on_first_upload_and_invalidates_other_page_widget(monkeypatch, streamlit_142_segmented_control_apptest):
     data = b'Latitude,Longitude,Salinity,d18O\n35,135,34,-0.3\n'
     def upload_for_generation(*args, **kwargs):
         return Upload(data, 'new.csv') if kwargs.get('key', '').endswith('_0') else None
@@ -103,7 +165,7 @@ def test_clear_button_works_on_first_upload_and_invalidates_other_page_widget(mo
     assert 'interactive_2d_uploaded_file_0' not in app.session_state
 
 
-def test_empty_sheet_clears_data_without_hiding_sheet_selector(monkeypatch):
+def test_empty_sheet_clears_data_without_hiding_sheet_selector(monkeypatch, streamlit_142_segmented_control_apptest):
     buf = BytesIO()
     with pd.ExcelWriter(buf, engine='openpyxl') as writer:
         pd.DataFrame({'Latitude': [35.], 'Longitude': [135.], 'Salinity': [34.], 'd18O': [-.3]}).to_excel(writer, sheet_name='Samples', index=False)

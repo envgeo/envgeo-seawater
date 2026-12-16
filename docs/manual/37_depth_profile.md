@@ -46,7 +46,7 @@ shown together.
 - Sampling-location map showing one shallowest valid-coordinate sample per displayed filtered profile line, plus unconnected points when enabled. If the shallowest sample has no valid coordinates, the next shallowest sample with valid coordinates is used; profiles with no valid coordinates are omitted. Background profiles are not mapped.
 - Downloadable PNG figure
 - Expandable table for the filtered data used by the current view
-- Reference and uploaded CSVs with group IDs, methods and plot status; a settings JSON can be downloaded and automatically restored after input validation via **Restore profile settings (JSON)** in the sidebar.
+- Reference and uploaded CSVs with group IDs, methods and plot status; use **Prepare settings JSON**, then download the prepared settings in the dialog. Close it before changing settings. The JSON can be automatically restored after input validation via **Restore profile settings (JSON)** in the sidebar.
 
 ## Notes And Limitations
 
@@ -67,8 +67,12 @@ When re-uploading a Depth Profile CSV, select **Use saved profile groups from up
 
 Depth Profile CSVs produced in the current format identify their own metadata columns. Re-uploading and saving them updates those columns rather than adding another set; original source and user columns are retained. Older files are preserved as supplied and receive a new set of managed columns on their first new export.
 
-When compatible settings are loaded, the saved bundled data source and selected datasets are restored automatically. The page identifies the restored source and datasets. If a saved dataset is unavailable or the saved input has changed, automatic restoration stops with a warning. After restoration, selecting a different bundled source updates the compatibility message; select the JSON again to restore its saved source. Filters can be changed afterward and remain active when uploaded data changes. Review the input compatibility warning and filters, or select **Clear restored filters** to clear the filters and selected settings JSON. Other figure settings remain as currently shown. A matching bundled-data message compares the input data, not the current filters or plot settings.
+When compatible settings are loaded, the saved bundled data source and selected datasets are restored automatically. The page identifies the restored source and datasets. If a saved dataset is unavailable or the saved input has changed, automatic restoration stops with a warning. After restoration, selecting a different bundled source clears the restored filters and updates the compatibility message; select the JSON again to restore its saved source and filters. Filters can be changed afterward and remain active when uploaded data changes. Review the input compatibility warning and filters, or select **Clear restored filters** to clear the filters and selected settings JSON. Other figure settings remain as currently shown. A matching bundled-data message compares the input data, not the current filters or plot settings.
 
-If settings were saved without an upload, click **Clear shared uploaded data** under **Uploaded data overlay**, then select the settings JSON again to restore it. If uploaded rows are missing after changing data, check **Uploaded data** under **Select sub-dataset**, then review Reference and the other filters.
+If settings were saved without an upload but an upload is currently loaded, click **Clear shared uploaded data** under **Uploaded data overlay**, then select the settings JSON again to restore it. If uploaded rows are missing after changing data, check **Uploaded data** under **Select sub-dataset**, then review Reference and the other filters.
 
 If a newly selected JSON cannot be applied, filters from a previous restoration remain in effect, including any changes made afterward. Review the current filters or use **Clear restored filters**.
+
+The saved app version is compared during restoration. A different version is
+reported because results may differ, but it does not by itself prevent restoration.
+Older settings without a recorded app version can still be restored.

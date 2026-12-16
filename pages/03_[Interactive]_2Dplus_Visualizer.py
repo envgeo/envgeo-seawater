@@ -64,6 +64,9 @@ CUSTOM_PLOT_PARAMETER_ORDER = [
     "Month",
 ]
 
+# =============================================================================
+# Plot controls and regression helpers / 図の設定と回帰の補助関数
+# =============================================================================
 def available_color_filtered_options(df):
     """Return color options available in the current dataframe.
 
@@ -209,6 +212,9 @@ def render_regression_stats(stats_text):
         unsafe_allow_html=True,
     )
 
+# =============================================================================
+# Point selection and filtered tables / 点の選択と絞り込み結果の表
+# =============================================================================
 def selected_point_indices(selected_points, max_len, scatter_curve_number=0,
                            uploaded_curve_number=None, uploaded_positions=(), curve_positions=None):
     """Return selected indices from the main scatter trace only.
@@ -281,7 +287,7 @@ def show_filtered_csv_heading(locations=False):
 
 
 def plot_validity(frame, required_columns, locations=False):
-    """Apply the same finite-value rules to plotting and CSV exports."""
+    """Apply the same finite-value rules to plotting and CSV exports. / 図とCSVに同じ有限値の判定を使う。"""
     numeric = frame.reindex(columns=list(dict.fromkeys(required_columns))).apply(pd.to_numeric, errors="coerce")
     valid = pd.Series(np.isfinite(numeric.to_numpy(dtype=float, na_value=np.nan)).all(axis=1), index=frame.index)
     if locations:
@@ -332,6 +338,9 @@ def show_selection_count(count):
         st.write("**Selected points: 0** (no active selection)")
 
 
+# =============================================================================
+# Linked map and plot styling / 連動地図と図のスタイル
+# =============================================================================
 def show_linked_map_heading(is_selected, map_count, total_count):
     st.subheader("Sampling Location Map")
     if is_selected:
@@ -359,7 +368,7 @@ def linked_map_data(frame, is_selected):
 
 
 def apply_fixed_upload_map_style(fig, points, style):
-    """Separate fixed-color uploads from the linked map's continuous trace."""
+    """Separate fixed-color uploads from the linked map's continuous trace. / 固定色のアップロード点を連続色の地図系列から分ける。"""
     if (style.get('match_reference', False) or style.get('color_mode') != 'Fixed marker color'
             or points.empty or 'Dataset' not in points or not fig.data):
         return fig
@@ -422,7 +431,7 @@ def apply_missing_map_style(fig, points, color_col, style):
 
 
 def render_custom_selected_table(df, uploaded_df, key_prefix, is_selected=True):
-    """Keep original uploaded columns in the selected-data table and CSV."""
+    """Keep original uploaded columns in the selected-data table and CSV. / 選択結果とCSVにアップロード元の列を保持する。"""
     priority = [
         'Dataset', 'reference', 'Cruise', 'Station', 'Date', 'Year', 'Month',
         'Longitude_degE', 'Latitude_degN', 'Depth_m', 'Temperature_degC',
@@ -449,7 +458,7 @@ def render_custom_selected_table(df, uploaded_df, key_prefix, is_selected=True):
 
 
 def keep_unselected_points_visible(fig, reference_curve, uploaded_curve):
-    """Keep observations visible when Box or Lasso selection is active."""
+    """Keep observations visible when Box or Lasso selection is active. / 範囲選択中も選択外の観測点を表示する。"""
     for curve in (reference_curve, uploaded_curve):
         if curve is not None:
             fig.data[curve].update(
@@ -459,7 +468,7 @@ def keep_unselected_points_visible(fig, reference_curve, uploaded_curve):
 
 
 def apply_interactive_figure_controls(fig, height, marker_size, tick_font_size, label_font_size, scatter_curve=0):
-    """Style the main plot only, leaving map overlays and other traces alone."""
+    """Style the main plot only, leaving map overlays and other traces alone. / 地図や他の系列を変えず主図だけに表示設定を適用する。"""
     fig.update_layout(height=height)
     if marker_size != 6:
         fig.data[scatter_curve].update(marker_size=marker_size)
@@ -482,8 +491,11 @@ def apply_interactive_figure_controls(fig, height, marker_size, tick_font_size, 
     return fig
 
 
+# =============================================================================
+# Coordinate selection / 座標による地点選択
+# =============================================================================
 def render_coordinate_selection(df, color_col, colorscale, uploaded_style, isotope_style, ref_data, figure_controls, has_uploaded_data=False):
-    """Plot selectable stations with the same bundled coastline used by 3D/4D."""
+    """Plot selectable stations with the same bundled coastline used by 3D/4D. / 3D/4Dと同じ同梱海岸線を使い選択可能な地点を表示する。"""
     required = list(dict.fromkeys(["Longitude_degE", "Latitude_degN"] + ([color_col] if color_col else [])))
     axes = ['Longitude_degE', 'Latitude_degN']
     upload_required = axes if envgeo_user_data.interactive_fixed_upload_color(uploaded_style) or uploaded_style.get('show_uploaded_missing_color', False) else required

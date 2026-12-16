@@ -150,7 +150,7 @@ def test_salinity_axis_narrow_range_has_distinct_decimal_labels(monkeypatch):
 
     def capture_labels(fig, destination, *args, **kwargs):
         result = original_savefig(fig, destination, *args, **kwargs)
-        if isinstance(destination, io.BytesIO) and fig.axes and fig.axes[0].get_xlabel() == 'salinity':
+        if isinstance(destination, io.BytesIO) and fig.axes and fig.axes[0].get_xlabel() == 'Salinity':
             captured.append([label.get_text() for label in fig.axes[0].get_xticklabels()])
         return result
 

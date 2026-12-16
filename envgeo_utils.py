@@ -27,13 +27,19 @@ version = APP_VERSION
 
 
 def page_heading(title, page_version, *, level=2):
-    """Render a page heading with a quieter version label."""
+    """Render a page heading with a quieter version label. / ページの見出しと控えめなバージョン表示を描く。"""
     from html import escape
     st.markdown(
         f'{"#" * level} {escape(title)} <span style="font-size:0.55em; font-weight:normal">({escape(str(page_version))})</span>',
         unsafe_allow_html=True,
     )
 
+
+def format_year_filter_range(year_min, year_max):
+    """Describe the selected year range or unavailable years. / 図題や報告用に選択年範囲または年不明を表記する。"""
+    if st.session_state.get("_envgeo_year_filter_unavailable", False):
+        return "Unknown"
+    return f"{year_min}-{year_max}"
 
 # =============================================================================
 # Shared UI labels / 共通UIラベル
@@ -49,7 +55,7 @@ COASTLINE_HTML_HELP = "Any coastline shown is included in the saved HTML; no onl
 
 
 def download_map_html_with_help(label, data, file_name, key, help_text=MAP_HTML_HELP):
-    """Place a visible help control beside a map HTML download button."""
+    """Place a visible help control beside a map HTML download button. / 地図HTMLの保存ボタンの横にヘルプを表示する。"""
     download_col, help_col, _ = st.columns([3.3, 0.5, 8.2], gap="small", vertical_alignment="center")
     with download_col:
         st.download_button(label, data, file_name, "text/html", key=key)
@@ -130,7 +136,7 @@ warnings.filterwarnings("ignore", message="invalid value encountered in") # メ�
 
 
 def fit_region_and_uploaded_locations(lon_bounds, lat_bounds, current_center, uploads):
-    """Fit the current region and valid upload coordinates in a supported longitude frame."""
+    """Fit the current region and valid upload coordinates in a supported longitude frame. / 選択範囲と有効なアップロード地点を地図内に収める。"""
     lon = pd.to_numeric(uploads.get("Longitude_degE", pd.Series(dtype=float)), errors="coerce")
     lat = pd.to_numeric(uploads.get("Latitude_degN", pd.Series(dtype=float)), errors="coerce")
     valid = (np.isfinite(lon) & np.isfinite(lat) & lon.between(-180, 180) & lat.between(-90, 90)).fillna(False)
@@ -740,7 +746,7 @@ def standardize_uploaded_column_names(df):
 # Uploaded and local data reading / アップロード・ローカルデータの読込
 # =============================================================================
 def read_uploaded_table(uploaded_file, sheet_name=0):
-    """Read an uploaded CSV or Excel table without saving it to disk."""
+    """Read an uploaded CSV or Excel table without saving it to disk. / アップロードされたCSVやExcelをディスクに保存せず読み込む。"""
     suffix = Path(getattr(uploaded_file, "name", "")).suffix.lower()
     if suffix == ".csv":
         return pd.read_csv(uploaded_file)
@@ -1240,7 +1246,7 @@ UPLOADED_D_EXCESS_ORIGINAL = "d-excess (uploaded)"
 
 
 def add_d_excess(df, output_col="d-excess", d18o_col="d18O", dd_col="dD"):
-    """Calculate d-excess without changing any uploaded source column."""
+    """Calculate d-excess without changing any uploaded source column. / アップロード元の列を変更せずd-excessを計算する。"""
     df = df.copy()
     if d18o_col not in df.columns or dd_col not in df.columns:
         df[output_col] = np.nan
@@ -1571,7 +1577,7 @@ OVERLAP_REQUIRED_FIELDS = ("Latitude_degN", "Longitude_degE", "Year", "Month", "
 
 
 def _overlap_screen_frame(df):
-    """Create a numeric working frame without altering the source DataFrame."""
+    """Create a numeric working frame without altering the source DataFrame. / 元データを変更せず、数値判定用の表を作る。"""
     required = OVERLAP_REQUIRED_FIELDS
     missing = [column for column in required if column not in df.columns]
     if missing:
@@ -1607,7 +1613,7 @@ def _overlap_screen_frame(df):
 
 
 def overlap_input_summary(df):
-    """Summarize the same input eligibility used by the overlap screen."""
+    """Summarize the same input eligibility used by the overlap screen. / 重複確認で使用する入力対象と除外数を集計する。"""
     if df is None or df.empty:
         return {"total": 0, "eligible": 0, "excluded": 0,
                 "missing_by_field": {field: 0 for field in OVERLAP_REQUIRED_FIELDS}, "periods": set()}
@@ -1702,6 +1708,7 @@ def screen_dataset_pair_for_overlaps(left_df, right_df, left_source, right_sourc
     candidate`` means every strict criterion is met; ``Review candidate``
     satisfies only the broader review envelope.  Neither class asserts that
     records are duplicates or removes a row.
+    異なるデータセット間の重複候補を監査用の表にまとめる。
     """
     values = _resolved_overlap_criteria(criteria)
     if left_df is None or right_df is None or left_df.empty or right_df.empty:
@@ -1990,6 +1997,7 @@ def filter_bundled_overlap_display_rows(df, display_mode):
     remain visible even when a re-uploaded CSV retains bundled provenance keys.
     Other untracked rows remain visible. The broad Strong mode is deliberately
     labelled as a screen, not a confirmed duplicate decision.
+    元の値を変更せず、指定された同梱重複候補を非表示にする。
     """
     result = df.copy()
     if (
@@ -2204,7 +2212,7 @@ def _load_isotope_data_cached(
 
 
 def _local_user_data_cache_token():
-    """Return a stable fingerprint for the optional local user table."""
+    """Return a stable fingerprint for the optional local user table. / 任意のローカル利用者データの変更検出用指紋を返す。"""
     path = resolve_local_user_data_path()
     if path is None:
         return None
@@ -2218,7 +2226,7 @@ def _local_user_data_cache_token():
 
 
 def load_isotope_data(ref_data, sheet_num=0):
-    """Load isotope data and refresh the cache when local user data changes."""
+    """Load isotope data and refresh the cache when local user data changes. / 同位体データを読み、ローカル利用者データの変更時にキャッシュを更新する。"""
     return _load_isotope_data_cached(
         ref_data,
         sheet_num,
@@ -2542,7 +2550,7 @@ def get_plotly_colormap(selected_item=None, colormap_label=None, reverse=False):
 
 
 def reverse_plotly_colorscale(scale):
-    """Reverse named or explicit Plotly scales without mutating the input."""
+    """Reverse named or explicit Plotly scales without mutating the input. / 入力を変更せずPlotlyの色尺度を反転する。"""
     if isinstance(scale, str):
         from plotly.colors import get_colorscale
         scale = get_colorscale(scale)
@@ -2905,7 +2913,7 @@ def add_graticule_overlay(fig, lat_step: int = 30, lon_step: int = 30) -> None:
 
 
 def standardize_map_colorbars(fig):
-    """Keep map colorbars readable over any basemap without shrinking the map."""
+    """Keep map colorbars readable over any basemap without shrinking the map. / 地図を縮めず、背景上でも読みやすいカラーバーにする。"""
     style = dict(x=0.98, xanchor="right", y=0.5, yanchor="middle",
                  len=0.7, thickness=15, bgcolor="rgba(255,255,255,0.75)",
                  bordercolor="rgba(150,150,150,0.5)", borderwidth=1)
@@ -3471,15 +3479,8 @@ def filter_uploaded_data_for_sidebar(
 # -------------------------------------------------------------------
 # Shared sidebar filter / 共通サイドバー絞り込み
 # -------------------------------------------------------------------
-def format_year_filter_range(year_min, year_max):
-    """Describe the selected range, or unavailable years, for titles and reports."""
-    if st.session_state.get("_envgeo_year_filter_unavailable", False):
-        return "Unknown"
-    return f"{year_min}-{year_max}"
-
-
 def invalid_month_exclusion_table(rows):
-    """Prepare a user-facing copy of rows rejected at the month-filter stage."""
+    """Prepare a user-facing copy of rows rejected at the month-filter stage. / 月フィルターで除外された行を表示用にコピーする。"""
     table = rows.copy()
     dataset = table.get("Dataset", pd.Series("", index=table.index)).fillna("").astype(str)
     source = table.get(OVERLAP_SOURCE_COLUMN, pd.Series("", index=table.index)).fillna("").astype(str)
@@ -3762,7 +3763,6 @@ def sidebar_filter_and_display(
             slider_max = max_df_year
         
         if year_values.empty:
-            # Keep the existing internal fallback without presenting it as a year.
             sld_year_min, sld_year_max = 0, 0
             st.caption("Year: No year data available; year filtering is unavailable.")
         else:
@@ -4378,7 +4378,7 @@ _matplotlib_page_lock = RLock()
 
 
 def synchronized_matplotlib_page(function):
-    """Serialize static-figure pages and restore their temporary Matplotlib settings."""
+    """Serialize static-figure pages and restore their temporary Matplotlib settings. / 静的図のページ処理を直列化し、一時的な描画設定を戻す。"""
     @wraps(function)
     def wrapped(*args, **kwargs):
         import matplotlib
@@ -4388,7 +4388,7 @@ def synchronized_matplotlib_page(function):
 
 
 def new_matplotlib_figure(*args, **kwargs):
-    """Create an Agg figure outside pyplot's process-global figure registry."""
+    """Create an Agg figure outside pyplot's process-global figure registry. / pyplotの共有図一覧を使わずAggの図を作る。"""
     from matplotlib.figure import Figure
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     fig = Figure(*args, **kwargs)
@@ -4397,7 +4397,7 @@ def new_matplotlib_figure(*args, **kwargs):
 
 
 def ensure_figure_renderer(fig):
-    """Use a raster canvas if the current canvas cannot provide a renderer."""
+    """Use a raster canvas if the current canvas cannot provide a renderer. / 描画器がない場合はラスタ形式のキャンバスを使う。"""
     if not callable(getattr(fig.canvas, "get_renderer", None)):
         from matplotlib.backends.backend_agg import FigureCanvasAgg
         FigureCanvasAgg(fig)
@@ -4406,7 +4406,7 @@ def ensure_figure_renderer(fig):
 
 
 def add_title_space_preserving_axes(fig, gap_inches=0.12, margin_inches=0.12):
-    """Add space above the axes for the figure title without resizing the axes."""
+    """Add space above the axes for the figure title without resizing the axes. / 軸の大きさを変えずに図題の余白を追加する。"""
     import re
     title = fig._suptitle
     if title is None or not title.get_visible():

@@ -39,12 +39,12 @@ MARKER_OPTIONS = {
 
 
 def interactive_fixed_upload_color(style):
-    """Whether uploads use a fixed color independent of the color parameter."""
+    """Whether uploads use a fixed color independent of the color parameter. / アップロード点が色分け項目と独立した固定色を使うか判定する。"""
     return not style.get('match_reference', False) and style.get('color_mode') == 'Fixed marker color'
 
 
 def interactive_color_validity(frame, axis_columns, color_column, style, show_reference_missing=False, show_uploaded_missing=False):
-    """Require a color value only for points actually colored by that value."""
+    """Require a color value only for points actually colored by that value. / 値による色分けを行う点にだけ有効な色の値を要求する。"""
     def finite(columns):
         valid = pd.Series(True, index=frame.index)
         for column in dict.fromkeys(columns):
@@ -65,7 +65,7 @@ def interactive_color_validity(frame, axis_columns, color_column, style, show_re
 
 
 def split_missing_color_traces(fig, frame, color_column, curve_positions, style):
-    """Move missing-color points to grey traces and retain original row positions."""
+    """Move missing-color points to grey traces and retain original row positions. / 色が欠損した点を灰色の系列に分け、元の行位置を保持する。"""
     if color_column is None or frame.empty:
         return curve_positions
     numeric = pd.to_numeric(frame.get(color_column, pd.Series(np.nan, index=frame.index)), errors='coerce')
@@ -112,7 +112,7 @@ def split_missing_color_traces(fig, frame, color_column, curve_positions, style)
 
 
 def standardize_reference_missing_map_markers(fig):
-    """Unify reference missing-color markers in both Mapbox and coordinate maps."""
+    """Unify reference missing-color markers in both Mapbox and coordinate maps. / 地図上の参照データの色欠損マーカーを統一する。"""
     for trace in fig.data:
         name = (trace.name or '').lower()
         if name.startswith('reference data') and '(no ' in name:
@@ -128,6 +128,7 @@ def standardize_sampling_map_legend(fig):
 
     Upload outlines are recreated for each marker trace so a legend click
     hides precisely the matching fill and outline, including duplicate sites.
+    データ元と欠損値の凡例をそれぞれ操作できるようにする。
     """
     standardize_reference_missing_map_markers(fig)
     outlines = [t for t in fig.data if t.type == 'scattermapbox' and (t.name or '') == 'Uploaded data outline']
@@ -167,7 +168,7 @@ def standardize_sampling_map_legend(fig):
 
 
 def split_interactive_map_sources(fig, points, curve_positions):
-    """Separate the combined Plotly Express marker trace by source."""
+    """Separate the combined Plotly Express marker trace by source. / 地図の点系列をデータ元ごとに分ける。"""
     if not curve_positions or 'Dataset' not in points:
         return fig
     uploaded = points['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL).fillna(False).to_numpy()
@@ -228,7 +229,7 @@ CSV_FORMAT_NOTE = "CSV format: UTF-8 (with or without BOM), comma-separated, wit
 
 
 def possibly_semicolon_delimited(file_bytes):
-    """Detect a semicolon-separated header without interpreting quoted text."""
+    """Detect a semicolon-separated header without interpreting quoted text. / 引用符内を除いてセミコロン区切りのヘッダーを検出する。"""
     try:
         first_line = next((line.decode("utf-8-sig") for line in BytesIO(file_bytes) if line.strip()), "")
         comma_fields = next(csv.reader([first_line], delimiter=","), [])
@@ -241,7 +242,7 @@ def possibly_semicolon_delimited(file_bytes):
 # =============================================================================
 # Upload and column controls / アップロードと列対応の操作
 # =============================================================================
-def render_upload_panel(page_key, requirement_text):
+def render_upload_panel(page_key, requirement_text, *, clear_with_callback=False):
     """Load or reuse shared session data without changing reference filters.
 
     参照データの絞り込みを変えず、session内のアップロードデータを扱う。
@@ -290,14 +291,21 @@ def render_upload_panel(page_key, requirement_text):
                 if "_uploaded_file_" in key and key != current_upload_key:
                     st.session_state.pop(key, None)
 
+        def clear_shared_upload():
+            discard_shared_upload()
+            for key in list(st.session_state):
+                if key.startswith(f"{page_key}_uploaded_column_"):
+                    st.session_state.pop(key, None)
+            st.session_state[generation_key] = upload_generation + 1
+            st.session_state.pop(f"{page_key}_upload_issue", None)
+
         if uploaded_file is not None or not uploaded_df.empty:
-            if clear_slot.button("Clear shared uploaded data", key=f"{page_key}_clear_uploaded_data"):
-                discard_shared_upload()
-                for key in list(st.session_state):
-                    if key.startswith(f"{page_key}_uploaded_column_"):
-                        st.session_state.pop(key, None)
-                st.session_state[generation_key] = upload_generation + 1
-                st.session_state.pop(f"{page_key}_upload_issue", None)
+            if clear_with_callback:
+                # Clear before the next run so later widgets retain their values.
+                # 次の実行前に解除し、後続ウィジェットの値を保持する。
+                clear_slot.button("Clear shared uploaded data", key=f"{page_key}_clear_uploaded_data", on_click=clear_shared_upload)
+            elif clear_slot.button("Clear shared uploaded data", key=f"{page_key}_clear_uploaded_data"):
+                clear_shared_upload()
                 st.rerun()
 
         st.caption(CSV_FORMAT_NOTE)
@@ -583,7 +591,6 @@ def render_marker_style_controls(
         if enable_reference_match:
             match_reference = st.checkbox(
                 "Match reference data appearance",
-                value=False,
                 key=f"{page_key}_uploaded_match_reference",
                 disabled=controls_disabled,
                 help="Show uploaded points using the same marker style as reference data.",

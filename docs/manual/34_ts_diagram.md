@@ -58,3 +58,35 @@ contours and a sampling-location map when coordinates are available.
 - The contour grid is bounded by the selected display-axis range and clipped to the
   quality-checked input domain (Salinity 0–50; Temperature −5–45 °C), so negative
   salinity values selected on the axis are not passed to the density calculation.
+
+## Save and restore settings
+
+Select **Prepare settings JSON** at the bottom of the page, then download the
+prepared file in the dialog to save the
+bundled-data selection, filters, axes, colors, and figure settings, including
+the density contour interval. Load the file using **Restore T–S settings
+(JSON)** in the sidebar. Compatible settings are applied automatically once
+per file selection. Restoration requires the same bundled data and, if used,
+the same uploaded data. The JSON contains settings and data fingerprints, not
+the data themselves: keep the original upload and load it before selecting the
+JSON. Uploaded column assignments, marker appearance and color mapping are
+saved. If data do not match or a required column is unavailable, restoration
+stops with an explanation; after correcting the input, select the JSON again.
+When settings were saved without uploaded data, clear any current upload before
+restoring them. Settings are not automatically reapplied after an upload change.
+Removing an upload clears settings that depend on it, such as column assignments
+and uploaded-data color mapping; select the JSON again to restore them with the
+original upload. Differences in values, columns, or row order can prevent a match.
+The filename records the settings preparation time in UTC.
+Changing the data source clears filters restored from JSON; select the JSON
+again to restore its saved source and filters.
+Use **Clear restored filters and selected JSON** to clear restored filters and
+the selected file. Current figure settings remain unchanged.
+The dialog keeps the prepared snapshot fixed; close it before changing settings.
+The JSON also records the app version and fingerprints of relevant code files.
+A difference is reported but does not prevent restoration; results may differ.
+Differences may also reflect another environment or changes to comments. Code
+fingerprints describe files on disk, so restart the app after local code updates.
+Older settings without this information can still be restored. Files with settings
+this version does not recognize are not applied; open them in the original or a
+compatible newer version.

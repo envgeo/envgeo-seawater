@@ -17,7 +17,7 @@ permitted.
 | `dataset/01_ECS_JAPAN_SEA_Kodam_et_al_2024.xlsx` | EnvGeo Dataset [ECS–Japan Sea] / global loader | Primary reference: Kodama et al. (2024), with DOI and analytical record in `data_text/main_references.md`; current workbook fingerprint is recorded below. | Included in the current scholarly-use package. | Preserve the canonical source, citation, available version/access record, and transformation record. |
 | `dataset/11_AROUND_JAPAN_PUB_20260305.xlsx` | Around Japan / global loader | Regional compilation of Yamamoto, Sakamoto, Kodaira, and Horikawa records; four source labels and current workbook fingerprint verified. | Included in the current scholarly-use package. | Preserve row/source mapping, citations, and transformations for each incorporated source. |
 | `dataset/71_GLOBA_NASA_20260226.xlsx` | Global loader | NASA GISS Global Seawater Oxygen-18 Database; `data_text/NASA_references.md` records v1.22, source URLs, citation, and access date 2026-03-01. The source-to-workbook correspondence (25,514 rows) and project `Transect = Nasa_database` convention are documented. | Approved for the current scholarly-use distribution; retain source attribution and do not describe as project-owned. | Preserve the existing version/access record, citation, and transformation record; reassess only for an explicit restriction, rights-holder request, or concrete reviewer concern. |
-| `dataset/71_GLOBAL_Atwood_et_al_2026_v02.xlsx` | Global loader | PAGES CoralHydro2k Seawater δ18O Database; `data_text/CoralHydro2_references.md` records study URL, DOI, citation, and access date 2026-03-16. The source-to-workbook correspondence (18,598 rows), citation preservation, `Transect` mapping, and the 2026-10-06 completion of 3,258 project-added short `reference` cells from retained `Dataset citation` values are documented. | Approved for the current scholarly-use distribution; retain source attribution and do not describe as project-owned. | At the next public synchronization, update the package checksum table and release records with this v02 snapshot. |
+| `dataset/71_GLOBAL_Atwood_et_al_2026_v02.xlsx` | Global loader | PAGES CoralHydro2k Seawater δ18O Database; `data_text/CoralHydro2_references.md` records study URL, DOI, citation, and access date 2026-03-16. The source-to-workbook correspondence (18,598 rows), citation preservation, `Transect` mapping, and the 2026-10-06 completion of 3,258 project-added short `reference` cells from retained `Dataset citation` values are documented. | Approved for the current scholarly-use distribution; retain source attribution and do not describe as project-owned. | Retain the v02 checksum and provenance; check release records when preparing a release. |
 | `dataset/72_GLOBAL_RECENT_REPORTS_20260302.xlsx` | Global loader | Project compilation currently containing 35 Sakamoto et al. (2022) records; source citation and current workbook fingerprint verified. | Included in the current scholarly-use package. | Preserve source mapping, citations, and transformations for report-derived records. |
 | Archived `d18O_upload_data_tmp_seawater.xlsx` | Not used by the application. | Legacy source-only workbook; no code, test, or public-clone reference was found. | Not part of the application or a future package-data manifest. | Retained in the parent workspace archive (`過去のパーツ/`), outside the application tree; review separately only if reuse is proposed. |
 | `data/` media and `data_text/` references/manuals | Home and in-app documentation | `d18O_all.mp4` is the Home animation labelled as created with GMT. `sites_20230515.gif` and `year_20230517.gif` are project map visualizations used by the application/documentation. The three assets are packaged; no third-party media asset requiring a separate license record was identified in this review. `data_text/*.md` is likewise bundled. The unused legacy spreadsheets formerly in `data/` were moved to a local historical archive outside the application and public-release trees on 2026-10-03. | Project documentation/media can remain bundled; historical spreadsheets are excluded from public releases. | Retain any future source or reuse record when adding non-project media; do not reintroduce archived spreadsheets without a separate review. |
@@ -78,11 +78,13 @@ screen remains limited to deterministic one-to-one, rounding-compatible pairs.
 
 ## Verified bundled-workbook snapshot (2026-09-30; historical baseline)
 
-This read-only check confirmed that the following five files are present in
-both the canonical working folder and the stable `seawater_map` clone, with
-identical SHA-256 checksums. They are exactly the current files selected by
-the `dataset/*.xlsx` package-data rule. No workbook content was modified by
-this audit.
+The historical baseline was checked on 2026-09-30; the CoralHydro2k v02
+checksum was recorded on 2026-10-06. On 2026-12-16, a read-only comparison
+confirmed that all five files below have the recorded SHA-256 values in the
+canonical working folder and the local public-development and stable
+`seawater_map` clones. They are the files selected by the `dataset/*.xlsx`
+package-data rule. This comparison did not check remote repositories or change
+workbook contents.
 
 | Bundled file | Worksheet | Rows | Columns | SHA-256 |
 |---|---|---:|---:|---|
@@ -93,10 +95,8 @@ this audit.
 | `72_GLOBAL_RECENT_REPORTS_20260302.xlsx` | `20260303` | 35 | 23 | `d8027747739247601bfbc9ae8ffc2c9b9036edfaaa83b7f84972e28b9f84a565` |
 
 The tracked `local_data/user_data.xlsx` public sample was also verified as a
-zero-row, 22-column template in both locations. The CoralHydro2k row now
-records the versioned v02 workbook and its 2026-10-06 checksum in the
-canonical working folder; it has not yet been synchronized to the public
-clones. A release that changes any listed workbook must update this snapshot,
+zero-row, 22-column template in both locations in the historical check. A
+release that changes any listed workbook must update this snapshot,
 its source-level provenance record, and the release checksum record together.
 
 ## Verified derived-asset snapshot (2026-10-03)

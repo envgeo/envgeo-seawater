@@ -28,8 +28,11 @@ import envgeo_user_data
 version = "1.3.6.dev0"
 
 
+# =============================================================================
+# Plot validity and color controls / 描画対象の判定と色の設定
+# =============================================================================
 def finite_plot_values(frame, columns):
-    """Rows with finite numeric values in every required plot column."""
+    """Rows with finite numeric values in every required plot column. / 描画に必要なすべての列が有限数である行を判定する。"""
     valid = pd.Series(True, index=frame.index)
     for column in dict.fromkeys(columns):
         values = pd.to_numeric(frame[column], errors="coerce") if column in frame else pd.Series(np.nan, index=frame.index)
@@ -38,14 +41,14 @@ def finite_plot_values(frame, columns):
 
 
 def valid_location_coordinates(frame):
-    """Identify coordinates usable by map and map-depth plots."""
+    """Identify coordinates usable by map and map-depth plots. / 地図と水深付き地図に使える座標を判定する。"""
     lat = pd.to_numeric(frame.get("Latitude_degN", pd.Series(np.nan, index=frame.index)), errors="coerce")
     lon = pd.to_numeric(frame.get("Longitude_degE", pd.Series(np.nan, index=frame.index)), errors="coerce")
     return lat.between(-90, 90) & lon.between(-180, 180)
 
 
 def available_custom_numeric_columns(frame, uploaded, preferred):
-    """Include finite numeric upload columns without changing the source data."""
+    """Include finite numeric upload columns without changing the source data. / 元データを変更せず、有効なアップロード数値列を候補に含める。"""
     columns = [c for c in preferred if c in frame and pd.api.types.is_numeric_dtype(frame[c])]
     if uploaded is None or uploaded.empty:
         return columns
@@ -63,7 +66,7 @@ def available_custom_numeric_columns(frame, uploaded, preferred):
 
 
 def color_range_inputs(label, lower, upper, key):
-    """Use data-scale numeric inputs for 3D and map color ranges."""
+    """Use data-scale numeric inputs for 3D and map color ranges. / 3D図と地図の色範囲にデータの尺度に合う数値入力を使う。"""
     if lower == upper:
         padding = abs(lower) * 0.01 if lower else 0.01
         lower, upper = lower - padding, upper + padding
@@ -85,7 +88,7 @@ def color_range_inputs(label, lower, upper, key):
 
 
 def default_3d_color_range(data_min, data_max, preferred):
-    """Keep usual defaults, but use the data when a preset obscures a narrow range."""
+    """Keep usual defaults, but use the data when a preset obscures a narrow range. / 通常は既定範囲を使い、狭いデータが隠れる場合は実際の範囲を使う。"""
     if not np.isfinite(data_min) or not np.isfinite(data_max):
         return preferred if preferred is not None else (0.0, 1.0)
     if preferred is None:
@@ -97,8 +100,11 @@ def default_3d_color_range(data_min, data_max, preferred):
     return preferred
 
 
+# =============================================================================
+# Geographic region and map camera / 地域の経度範囲と地図の視点
+# =============================================================================
 def region_longitude_range(bounds, center):
-    """Return the continuous preset interval in this 360-degree frame, or None."""
+    """Return the continuous preset interval in this 360-degree frame, or None. / 現在の360度座標系で連続する領域の経度範囲を返す。"""
     start, end = bounds[:2]
     span = end - start
     lower, upper = center - 180, center + 180
@@ -112,7 +118,7 @@ def region_longitude_range(bounds, center):
 
 
 def suggested_region_center(bounds, current):
-    """Keep the current center if it contains the region; otherwise try the other."""
+    """Keep the current center if it contains the region; otherwise try the other. / 現在の中心で領域を収められなければ別の中心を試す。"""
     current_degrees = 180 if current == "Pacific (180°)" else 0
     if region_longitude_range(bounds, current_degrees) is not None:
         return current
@@ -121,7 +127,7 @@ def suggested_region_center(bounds, current):
 
 
 def map_depth_camera_for_aspect(camera, aspect):
-    """Move the initial camera closer for wide map views without changing their proportions."""
+    """Move the initial camera closer for wide map views without changing their proportions. / 図の縦横比を保ち、横長の地図に合わせて初期視点を近づける。"""
     ratio = max(float(aspect['x']) / float(aspect['y']), float(aspect['y']) / float(aspect['x']))
     scale = max(0.72, 1.0 - 0.28 * min(max(ratio - 1.0, 0.0), 1.0))
     return dict(eye={axis: float(getattr(camera.eye, axis)) * scale for axis in ('x', 'y', 'z')},

@@ -54,10 +54,13 @@ MAP_PARAMETER_PLOTLY_LABELS = {
 }
 
 
+# =============================================================================
+# Map extent, styling, and legend helpers / 地図範囲・表示・凡例の補助関数
+# =============================================================================
 def add_source_legend(ax, reference_rows, uploaded_rows, uploaded_style,
                       selected_parameter, show_nodata, show_legend, position,
                       upload_only_color=False, contour=False):
-    """Describe only point series actually drawn on the static map."""
+    """Describe only point series actually drawn on the static map. / 静的地図に実際に描いた点系列だけを凡例に示す。"""
     if not show_legend:
         return
     handles = []

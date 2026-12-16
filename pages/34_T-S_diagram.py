@@ -16,7 +16,9 @@ version = "1.3.6.dev0"
 fig_title = "envgeo-seawater-database"
 
 import io
+import json
 import math
+from datetime import datetime, timezone
 
 import gsw
 import matplotlib.pyplot as plt
@@ -30,6 +32,8 @@ from matplotlib.ticker import FormatStrFormatter
 
 import envgeo_user_data
 import envgeo_utils
+import envgeo_ts_settings as ts_settings
+import envgeo_settings_compat
 
 UPLOAD_COLOR_CHOICE = "ts_upload_color_source"
 
@@ -38,7 +42,9 @@ def main():
     # =============================================================================
     # Page header / ページ見出し
     # =============================================================================
+    ts_settings.apply_pending()
     envgeo_utils.page_heading('Temperature-Salinity Diagram', version)
+    restore_slot = st.sidebar.empty()
 
 
     st.button('Reload')
@@ -49,7 +55,8 @@ def main():
     data_source_ENVGEO = envgeo_utils.data_source_ENVGEO
     data_source_AROUND_JAPAN = envgeo_utils.data_source_AROUND_JAPAN
     data_source_GLOBAL = envgeo_utils.data_source_GLOBAL
-    ref_data = st.radio("Data source (see Home > About):", (data_source_ENVGEO, data_source_AROUND_JAPAN, data_source_GLOBAL), horizontal=True)
+    ref_data = st.radio("Data source (see Home > About):", (data_source_ENVGEO, data_source_AROUND_JAPAN, data_source_GLOBAL), horizontal=True, key="ts_data_source")
+    ts_settings.reset_filters_on_source_change(ref_data)
 
     # -----------------------------------------------------------------------------
     # Attribution / 出典表示
@@ -86,7 +93,9 @@ def main():
         uploaded_df = envgeo_user_data.render_upload_panel(
             "ts",
             "The T-S overlay requires salinity and temperature columns.",
+            clear_with_callback=True,
         )
+    uploaded_raw = uploaded_df.copy()
     uploaded_df = envgeo_user_data.render_column_controls(
         uploaded_df,
         {
@@ -96,6 +105,12 @@ def main():
         "ts",
         color_column_key=UPLOAD_COLOR_CHOICE,
     )
+    # -----------------------------------------------------------------------------
+    # Settings restore / 設定の復元
+    # -----------------------------------------------------------------------------
+    if not embedded_in_integrated:
+        with restore_slot.container():
+            ts_settings.render_restore(uploaded_raw, version)
     # Retain the original column name for plot labels and exported data.
     # 元の列名を図のラベルとCSVにそのまま使用する。
     upload_color_source = st.session_state.get(
@@ -130,6 +145,8 @@ def main():
          allow_upload_geographic_bypass=True,
          details_expander_label="📊 Details and statistics of filtered data (CSV download)",
          area_preset_key="ts_sampling_area_preset",
+         restored_filters=st.session_state.get("ts_restored_filters"),
+         restore_prefix=(f"ts_restore::{st.session_state['ts_restore_generation']}" if "ts_restore_generation" in st.session_state else None),
      )
     df1, uploaded_df = envgeo_utils.split_uploaded_rows(
         df1, envgeo_utils.UPLOADED_DATA_LABEL
@@ -229,19 +246,21 @@ def main():
             with plot_option_col1:
                 plot_all_data = st.checkbox(
                     "Show background data",
-                    value=False,
+                    **ts_settings.widget_default("ts_show_background", False),
+                    key="ts_show_background",
                     help=getattr(envgeo_utils, "BACKGROUND_DATA_HELP_TEXT", "Show the unfiltered dataset behind the currently filtered data for context."),
                 )
                 show_figure_title = st.checkbox(
                     "Show figure title",
-                    value=True,
+                    **ts_settings.widget_default("ts_show_figure_title", True),
                     key="ts_show_figure_title",
                     help="Show or hide the figure title and filter conditions.",
                 )
             with plot_option_col2:
                 show_legend = st.checkbox(
                     "Show legend",
-                    value=True,
+                    **ts_settings.widget_default("ts_show_legend", True),
+                    key="ts_show_legend",
                     help="Show or hide the legend for plotted data groups.",
                 )
 
@@ -251,7 +270,7 @@ def main():
             contour_interval = st.selectbox(
                 "Density contour interval (approx. σ0)",
                 options=[0.2, 0.5, 1.0, 2.0, 0.0],
-                index=2,
+                **ts_settings.select_default("ts_diagram_contour_interval", 2, [0.2, 0.5, 1.0, 2.0, 0.0]),
                 format_func=lambda v: "None" if v == 0.0 else f"{v} kg m⁻³",
                 help=(
                     "Spacing between approximate σ0 reference contour lines. "
@@ -287,7 +306,8 @@ def main():
             color_choice = color_col.selectbox(
                 "Color parameter",
                 ts_color_options,
-                index=0,
+                **ts_settings.select_default("ts_color_parameter", 0, ts_color_options),
+                key="ts_color_parameter",
                 help=(
                     "Use a single marker color, or color the filtered T-S data by "
                     "a numeric column such as depth, latitude, longitude, year, "
@@ -307,7 +327,7 @@ def main():
             if not uploaded_df.empty and ts_color_by != "Single color":
                 show_nodata_uploaded = st.checkbox(
                     f"Show uploaded points without {ts_color_by} values",
-                    value=True,
+                    **ts_settings.widget_default("ts_diagram_show_nodata_uploaded", True),
                     key="ts_diagram_show_nodata_uploaded",
                     help="Show or hide uploaded data points that have no value for the T-S color parameter.",
                 )
@@ -318,11 +338,11 @@ def main():
                 colormap_options = list(envgeo_utils.get_plotly_colormap_options(ts_color_by))
                 colormap_label = colormap_col.selectbox(
                     "Colormap", colormap_options,
-                    index=colormap_options.index(envgeo_utils.recommended_plotly_colormap_label(ts_color_by)),
+                    **ts_settings.select_default(f"ts_colormap::{color_choice}", colormap_options.index(envgeo_utils.recommended_plotly_colormap_label(ts_color_by)), colormap_options),
                     key=f"ts_colormap::{color_choice}",
                     help="Choose the color palette for the T-S figure.",
                 )
-                reverse_colormap = colormap_col.checkbox("Reverse colormap", value=False, key="ts_reverse_colormap")
+                reverse_colormap = colormap_col.checkbox("Reverse colormap", **ts_settings.widget_default("ts_reverse_colormap", False), key="ts_reverse_colormap")
                 ts_matplotlib_colormap = envgeo_utils.get_matplotlib_colormap(ts_color_by, colormap_label)
                 if reverse_colormap:
                     ts_matplotlib_colormap = ts_matplotlib_colormap.reversed()
@@ -356,9 +376,9 @@ def main():
                     range_key = f"{color_choice}::{low!r}::{high!r}"
                     if not upload_only_color and ts_color_by in ["Year", "Month"]:
                         with min_col:
-                            color_min = st.number_input("Color minimum", value=int(low), step=1, key=f"ts_color_min::{range_key}")
+                            color_min = st.number_input("Color minimum", **ts_settings.widget_default(f"ts_color_min::{range_key}", int(low)), step=1, key=f"ts_color_min::{range_key}")
                         with max_col:
-                            color_max = st.number_input("Color maximum", value=int(high), step=1, key=f"ts_color_max::{range_key}")
+                            color_max = st.number_input("Color maximum", **ts_settings.widget_default(f"ts_color_max::{range_key}", int(high)), step=1, key=f"ts_color_max::{range_key}")
                     else:
                         if upload_only_color:
                             color_step, color_format = envgeo_utils.upload_color_input_format((low, high))
@@ -367,9 +387,9 @@ def main():
                         else:
                             color_step, color_format = 0.01, "%.2f"
                         with min_col:
-                            color_min = st.number_input("Color minimum", value=float(low), step=color_step, format=color_format, key=f"ts_color_min::{range_key}")
+                            color_min = st.number_input("Color minimum", **ts_settings.widget_default(f"ts_color_min::{range_key}", float(low)), step=color_step, format=color_format, key=f"ts_color_min::{range_key}")
                         with max_col:
-                            color_max = st.number_input("Color maximum", value=float(high), step=color_step, format=color_format, key=f"ts_color_max::{range_key}")
+                            color_max = st.number_input("Color maximum", **ts_settings.widget_default(f"ts_color_max::{range_key}", float(high)), step=color_step, format=color_format, key=f"ts_color_max::{range_key}")
                     if color_min >= color_max:
                         st.warning("Color minimum must be less than color maximum.")
                         st.stop()
@@ -384,20 +404,20 @@ def main():
             marker_col, outline_col = st.columns(2)
             with marker_col:
                 scatter_marker_size = st.number_input(
-                    "Scatter marker size", min_value=1, max_value=600, value=100,
+                    "Scatter marker size", min_value=1, max_value=600, **ts_settings.widget_default("ts_scatter_marker_size", 100),
                     step=10, key="ts_scatter_marker_size",
                     help="Adjust reference and background marker sizes. Uploaded points follow when matching reference appearance.",
                 )
             with outline_col:
                 scatter_outline_width = st.number_input(
                     "Scatter outline width", min_value=0.0, max_value=5.0,
-                    value=0.5, step=0.1, key="ts_scatter_outline_width",
+                    **ts_settings.widget_default("ts_scatter_outline_width", 0.5), step=0.1, key="ts_scatter_outline_width",
                     help="Adjust the marker outline width; 0 removes the outline.",
                 )
             # Marker transparency / マーカーの透明度
             alpha_selected = st.slider(label='Transparency (Filtered Plot)',
                                        min_value=0.0, max_value=1.0,
-                                       value=0.9, step=0.05)
+                                       **ts_settings.widget_default("ts_transparency", 0.9), step=0.05, key="ts_transparency")
 
             st.markdown("**Axis ranges**")
             # Preserve each data source's default ranges with precise numeric limits.
@@ -408,13 +428,13 @@ def main():
             axis_key = f"ts_axis::{ref_data}"
             axis_min_col, axis_max_col = st.columns(2)
             with axis_min_col:
-                sal_min = st.number_input("Salinity minimum", value=sal_default[0], step=0.1, format="%.1f", key=f"{axis_key}::sal_min")
+                sal_min = st.number_input("Salinity minimum", **ts_settings.widget_default(f"{axis_key}::sal_min", sal_default[0]), step=0.1, format="%.1f", key=f"{axis_key}::sal_min")
             with axis_max_col:
-                sal_max = st.number_input("Salinity maximum", value=sal_default[1], step=0.1, format="%.1f", key=f"{axis_key}::sal_max")
+                sal_max = st.number_input("Salinity maximum", **ts_settings.widget_default(f"{axis_key}::sal_max", sal_default[1]), step=0.1, format="%.1f", key=f"{axis_key}::sal_max")
             with axis_min_col:
-                temp_min = st.number_input("Temperature minimum", value=temp_default[0], step=0.1, format="%.1f", key=f"{axis_key}::temp_min")
+                temp_min = st.number_input("Temperature minimum", **ts_settings.widget_default(f"{axis_key}::temp_min", temp_default[0]), step=0.1, format="%.1f", key=f"{axis_key}::temp_min")
             with axis_max_col:
-                temp_max = st.number_input("Temperature maximum", value=temp_default[1], step=0.1, format="%.1f", key=f"{axis_key}::temp_max")
+                temp_max = st.number_input("Temperature maximum", **ts_settings.widget_default(f"{axis_key}::temp_max", temp_default[1]), step=0.1, format="%.1f", key=f"{axis_key}::temp_max")
             if sal_min >= sal_max or temp_min >= temp_max:
                 st.warning("For each axis, the minimum must be less than the maximum.")
                 st.stop()
@@ -428,7 +448,7 @@ def main():
                     "Fig width (x)",
                     min_value=4,
                     max_value=24,
-                    value=12,
+                    **ts_settings.widget_default("ts_diagram_fig_width_x", 12),
                     step=1,
                     key="ts_diagram_fig_width_x",
                     help="Adjust the width of the Matplotlib T-S diagram.",
@@ -438,7 +458,7 @@ def main():
                     "Fig height (y)",
                     min_value=4,
                     max_value=24,
-                    value=9,
+                    **ts_settings.widget_default("ts_diagram_fig_height_y", 9),
                     step=1,
                     key="ts_diagram_fig_height_y",
                     help="Adjust the height of the Matplotlib T-S diagram.",
@@ -449,7 +469,7 @@ def main():
                     "Tick font size",
                     min_value=6,
                     max_value=32,
-                    value=15,
+                    **ts_settings.widget_default("ts_diagram_tick_font_size", 15),
                     step=1,
                     key="ts_diagram_tick_font_size",
                     help="Adjust the tick-label font size for the T-S diagram.",
@@ -459,7 +479,7 @@ def main():
                     "Label font size",
                     min_value=6,
                     max_value=32,
-                    value=16,
+                    **ts_settings.widget_default("ts_diagram_label_font_size", 16),
                     step=1,
                     key="ts_diagram_label_font_size",
                     help="Adjust the axis-label and colorbar-label font size for the T-S diagram.",
@@ -471,7 +491,7 @@ def main():
                     "X tick count",
                     min_value=3,
                     max_value=30,
-                    value=9,
+                    **ts_settings.widget_default("ts_diagram_x_tick_count", 9),
                     step=1,
                     key="ts_diagram_x_tick_count",
                     help="Adjust the number of major tick marks on the salinity axis.",
@@ -481,7 +501,7 @@ def main():
                     "Y tick count",
                     min_value=3,
                     max_value=30,
-                    value=9,
+                    **ts_settings.widget_default("ts_diagram_y_tick_count", 9),
                     step=1,
                     key="ts_diagram_y_tick_count",
                     help="Adjust the number of major tick marks on the temperature axis.",
@@ -527,7 +547,7 @@ def main():
     X_data = "Salinity"
     Y_data = "Temperature_degC"
 
-    X_label = "salinity"
+    X_label = "Salinity"
     Y_label = "Temperature"
 
     iso_scale_X = ""
@@ -912,7 +932,7 @@ def main():
             map_mode = st.radio(
                 "Map style",
                 envgeo_utils.MAP_MODE_OPTIONS,
-                index=envgeo_utils.MAP_MODE_DEFAULT_INDEX,
+                **ts_settings.select_default("map_style_34_auto", envgeo_utils.MAP_MODE_DEFAULT_INDEX, envgeo_utils.MAP_MODE_OPTIONS),
                 horizontal=True,
                 key="map_style_34_auto",
                 help=getattr(envgeo_utils, "MAP_STYLE_HELP_TEXT", "Choose the background map style for the sampling-location map."),
@@ -1121,6 +1141,28 @@ def main():
         df1, uploaded_df, ['Salinity', 'Temperature_degC'], 'ts_diagram',
         uploaded_extra_required=missing_color_required,
     )
+    # -----------------------------------------------------------------------------
+    # Settings export / 設定の保存
+    # -----------------------------------------------------------------------------
+    if not embedded_in_integrated:
+        st.subheader("Save T–S settings")
+        st.write("Save the current dataset selection, filters, display ranges, colors, and other plot settings as a JSON file. To restore them, use **Restore T–S settings (JSON)** in the sidebar. The original data are **not included** in the JSON.")
+        st.caption('If you used uploaded data, keep the **original CSV or Excel file** and upload it again before restoring the settings.')
+        settings_prepared_at = datetime.now(timezone.utc)
+        saved = ts_settings.make_settings(ref_data, df_original, st.session_state.get(envgeo_utils._uploaded_filter_state_key('ts_diagram'), {}), st.session_state, version, uploaded_raw)
+        saved['settings_prepared_at_utc'] = settings_prepared_at.isoformat(timespec='microseconds')
+        settings_filename = f"ts_settings_{settings_prepared_at.strftime('%Y%m%dT%H%M%S_%fZ')}.json"
+        st.caption('The filename uses the settings preparation time in UTC.')
+        try:
+            settings_json = json.dumps(saved, ensure_ascii=False, allow_nan=False, default=lambda x: x.item())
+            ts_settings.validate(json.loads(settings_json))
+        except ValueError as exc:
+            message = str(exc)
+            if message == "The saved uploaded-data column assignments are incomplete or duplicated.":
+                message = "Assign different columns for uploaded salinity and temperature before saving."
+            st.warning(f"Settings cannot be saved yet: {message}")
+        else:
+            envgeo_settings_compat.render_settings_download("Download T–S settings (JSON)", settings_json.encode('utf-8'), settings_filename, key='ts_settings_json')
 
 
 if __name__ == '__main__':

@@ -505,14 +505,16 @@ This repository contains:
 - All required public datasets (lightweight, <30 MB total)  
 - A template for user-defined data integration  
 
-Therefore, the core visualizations can be reproduced in a local environment
-using the provided code, datasets, and documented settings.
+Core visualizations can be regenerated locally using the provided code, datasets,
+and documented settings. Reproducing a figure also depends on using the same
+inputs, code, and compatible dependency versions; uploaded data are not included
+in saved settings. See [Installation & Requirements](#installation--requirements)
+and [Usage](#usage) to run the application. Experimental beta workflows may change
+between development versions.
 
-Figures can be reproduced by running the application locally using the provided
-datasets and following the Quick Start instructions above, with the caveat that
-experimental beta workflows may change between development versions.
-
-Due to the interactive nature of the application, functionality is validated through manual testing and visual inspection.
+An automated pytest suite and GitHub Actions checks are complemented by manual
+browser, visual, and download checks. Automated tests do not cover every browser
+interaction or scientific interpretation.
 
 Experimental features are included for development purposes and may change in future versions. These features are clearly separated from the core functionalities.
 
@@ -523,8 +525,18 @@ Experimental features are included for development purposes and may change in fu
 - Interactive 3D/4D visualizations can be slow with large global selections.
 - Plotly 3D interaction is best on a PC; 2D plots are more suitable for
   smartphones and tablets.
-- User data upload is currently Excel-centered and depends on the expected
-  column structure.
+- Browser uploads accept CSV and Excel (XLSX/XLS) files and depend on a suitable
+  column structure and column assignments. The standard dependencies include XLS
+  support. Uploaded data are session-only.
+- T–S diagram density contours are approximate reference guides, not pointwise
+  TEOS-10 densities or a basis for quantitative water-mass classification.
+- Vertical-section interpolation and extrapolation do not create observations;
+  validate the method and data coverage. Downsampled GEBCO is used for seafloor
+  context only. A–B sections crossing the date line use a local planar distance
+  approximation, which can be inaccurate for long sections or near the poles.
+- Data Overlap Check identifies duplicate candidates; it does not confirm them.
+- Online basemap tiles require network access; an offline coastline option is
+  available for supported maps.
 - Dataset interpretation depends on the original data sources, analytical
   methods, and metadata. Users should cite and evaluate the underlying data
   providers when using outputs in publications.

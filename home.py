@@ -49,7 +49,7 @@ st.set_page_config(
 # Markdown and bundled-file rendering / Markdownと同梱ファイルの表示
 # =============================================================================
 def readme_links_for_app(md_text: str) -> str:
-    """Refer to local documents displayed with the README in the app."""
+    """Refer to local documents displayed with the README in the app. / アプリのREADMEと一緒に表示するローカル文書を参照する。"""
     paths = ("docs/manual/06_data_overlap_check.md", "docs/testing.md",
              "docs/manual_Japanese/06_data_overlap_check.md", "docs/testing_Japanese.md")
     for path in paths:

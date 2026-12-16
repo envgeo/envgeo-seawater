@@ -33,6 +33,8 @@ from matplotlib.cm import ScalarMappable
 
 import envgeo_user_data
 import envgeo_utils
+import envgeo_settings_compat
+from envgeo_settings_compat import app_version_status
 
 # =============================================================================
 # Page configuration / ページ設定
@@ -49,6 +51,9 @@ UPLOAD_ROW_COLUMN = "_envgeo_depth_profile_row"
 HORIZONTAL_REFERENCE = "Munksgaard et al. (2012)"
 
 
+# =============================================================================
+# Profile grouping and row visibility / プロファイルの分類と行の表示判定
+# =============================================================================
 def build_inferred_profile_lookup(frame, x_column=None, distance_m=100.0, uploaded=False):
     """Build independent groups from original rows before any filtering.
 
@@ -131,7 +136,7 @@ PROFILE_METADATA_FIELDS = (
 
 
 def saved_profile_metadata(frame):
-    """Return a validated schema and its column mapping, or None."""
+    """Return a validated CSV schema and its column mapping, or None. / CSVの列対応を検証し、無効な場合はNoneを返す。"""
     for marker in frame.columns:
         if marker != PROFILE_METADATA_MARKER and not marker.startswith(PROFILE_METADATA_MARKER + " ("):
             continue
@@ -396,6 +401,9 @@ def profile_export_rows(frame, x_column, show_unconnected, allow_missing_month=T
     return result, actual
 
 
+# =============================================================================
+# Input and code fingerprints / 入力データとコードの照合
+# =============================================================================
 def profile_input_fingerprint(frame):
     """Fingerprint the prepared ordered input without including its content.
 
@@ -446,6 +454,9 @@ def profile_loaded_function_fingerprints():
             for name, function in functions.items()}
 
 
+# =============================================================================
+# Profile statistics, map points, and colors / プロファイルの統計・地点・色
+# =============================================================================
 def count_profile_time_spans(frame, x_column, inferred_lookup=None, inferred_sources=None):
     """Count candidate profiles spanning over an hour without splitting them.
 
@@ -697,8 +708,11 @@ def draw_profile_groups(ax, frame, x_column, *, color, linewidth, linestyle, alp
             int(data["_profile_method"].eq("site, cruise and date").sum()))
 
 
+# =============================================================================
+# Settings validation and restoration / 設定の検証と復元
+# =============================================================================
 def validate_profile_filters(filters):
-    """Reject malformed saved filters before they reach Streamlit widgets."""
+    """Reject malformed saved filters before they reach Streamlit widgets. / 不正な保存フィルターが入力部品に渡る前に拒否する。"""
     def finite_number(value):
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return False
@@ -742,7 +756,7 @@ def validate_profile_filters(filters):
 
 
 def unavailable_profile_datasets(reference, filters):
-    """Find saved datasets that the current bundled input cannot provide."""
+    """Find saved datasets that the current bundled input cannot provide. / 現在の同梱データに存在しない保存済みデータセットを探す。"""
     available = []
     if "Dataset" in reference:
         available = reference["Dataset"].fillna("no_name").replace(
@@ -785,6 +799,7 @@ def render_profile_restore(loaded_code_fingerprints):
             for section in ("inputs", "grouping", "filters", "display"):
                 if not isinstance(manifest.get(section), dict):
                     raise ValueError(f"Missing or invalid {section} section.")
+            saved_version_status = app_version_status(manifest.get("displayed_app_version"), version)
             validate_profile_filters(manifest["filters"])
             missing = manifest.get("missing_filter_fields", [])
             if not isinstance(missing, list) or any(not isinstance(value, str) for value in missing):
@@ -890,6 +905,10 @@ def render_profile_restore(loaded_code_fingerprints):
             st.error("The original uploaded data is not loaded. Upload it before applying these settings.")
             blocked = True
         current_files = profile_code_fingerprints()
+        if saved_version_status == "different":
+            st.warning("The app version differs from the saved settings, so the resulting figure may differ.")
+        elif saved_version_status == "missing":
+            st.info("The saved settings do not record the app version, so version compatibility cannot be checked.")
         saved_files = manifest.get("code_sha256", {})
         saved_loaded = manifest.get("loaded_function_code_sha256", {})
         file_differences = [key for key in current_files if not isinstance(saved_files, dict) or current_files[key] != saved_files.get(key)]
@@ -926,20 +945,21 @@ def render_profile_restore(loaded_code_fingerprints):
 
 
 def clear_restored_profile_filters():
-    """Clear restored filters and detach the selected JSON before widgets render."""
+    """Clear restored filters and detach the selected JSON before widgets render. / 部品の表示前に復元フィルターと選択JSONを解除する。"""
     for key in list(st.session_state):
         if key.startswith("depth_profile_restore::"):
             st.session_state.pop(key, None)
     for key in ("depth_profile_restored_filters", "depth_profile_restore_generation",
                 "depth_profile_auto_applied_file", "depth_profile_seen_settings_file",
-                "depth_profile_pending_restore", "depth_profile_restore_applied"):
+                "depth_profile_pending_restore", "depth_profile_restore_applied",
+                "depth_profile_restored_source", "depth_profile_source_filters_reset"):
         st.session_state.pop(key, None)
     st.session_state["depth_profile_restore_file_generation"] = st.session_state.get("depth_profile_restore_file_generation", 0) + 1
     st.session_state["depth_profile_restore_cleared"] = True
 
 
 def _widget_default(key, value):
-    """Keep the current value synchronized when an interrupted run remounts a widget."""
+    """Keep the current value synchronized when an interrupted run remounts a widget. / 中断後に部品が再表示されても現在の値を同期する。"""
     # Reassign even existing state before registering the widget: Streamlit then
     # sends the value to a newly mounted frontend instead of its implicit default.
     st.session_state[key] = st.session_state.get(key, value)
@@ -947,7 +967,7 @@ def _widget_default(key, value):
 
 
 def show_points_when_inference_disabled():
-    """Show unconnected points when the user disables inferred lines."""
+    """Show unconnected points when the user disables inferred lines. / 推定線をオフにしたとき線につながらない点を表示する。"""
     if not st.session_state.get("depth_profile_infer_global", True):
         st.session_state["depth_profile_show_unconnected"] = True
 
@@ -1002,6 +1022,8 @@ def apply_pending_profile_restore():
             settings[f"depth_profile_uploaded_{suffix}"] = value
     st.session_state.update(settings)
     st.session_state["depth_profile_restored_filters"] = manifest["filters"]
+    st.session_state["depth_profile_restored_source"] = source
+    st.session_state.pop("depth_profile_source_filters_reset", None)
     st.session_state["depth_profile_restore_generation"] = st.session_state.get("depth_profile_restore_generation", 0) + 1
     st.session_state["depth_profile_restore_applied"] = {
         "source": source, "datasets": manifest["filters"].get("selected_dataset")
@@ -1035,6 +1057,14 @@ def main():
     data_source_AROUND_JAPAN = envgeo_utils.data_source_AROUND_JAPAN
     data_source_GLOBAL = envgeo_utils.data_source_GLOBAL
     ref_data = st.radio("Data source (see Home > About):", (data_source_ENVGEO, data_source_AROUND_JAPAN, data_source_GLOBAL), horizontal=True, key="depth_profile_data_source")
+    saved_source = st.session_state.get("depth_profile_restored_source")
+    if saved_source is not None and ref_data != saved_source:
+        for key in list(st.session_state):
+            if key.startswith("depth_profile_restore::"):
+                st.session_state.pop(key, None)
+        for key in ("depth_profile_restored_filters", "depth_profile_restore_generation", "depth_profile_restored_source"):
+            st.session_state.pop(key, None)
+        st.session_state["depth_profile_source_filters_reset"] = True
 
     # -----------------------------------------------------------------------------
     # Attribution / 出典表示
@@ -1191,6 +1221,8 @@ def main():
     with restore_slot.container():
         render_profile_restore(loaded_code_fingerprints)
     with restore_filter_notice_slot.container():
+        if st.session_state.get("depth_profile_source_filters_reset"):
+            st.info("The data source changed, so restored filters were cleared. Remove the selected JSON if present, then select it again to restore its saved settings.")
         if st.session_state.pop("depth_profile_restore_cleared", False):
             st.success("Restored filters and the selected settings file were cleared.")
         if st.session_state.get("depth_profile_restored_filters") is not None:
@@ -2331,20 +2363,23 @@ def main():
         uploaded_condition_reason=upload_exclusion_reason,
         require_finite=True,
     )
-    st.subheader('Save Profile Settings')
+    # -----------------------------------------------------------------------------
+    # Settings export / 設定の保存
+    # -----------------------------------------------------------------------------
+    st.subheader('Save profile settings')
     if invalid_axis_ranges:
         st.warning('The JSON will use the default range for each invalid axis; all valid axis ranges and other settings are retained. Correct the axis ranges above to save your chosen values.')
-    st.write('Save the current dataset selection, filters, display ranges, colors, and other plot settings as a JSON file. To restore them, use Restore profile settings (JSON) in the sidebar. If you used uploaded data, keep the original CSV or Excel file and upload it again before restoring the settings.')
+    st.write('Save the current dataset selection, filters, display ranges, colors, and other plot settings as a JSON file. To restore them, use **Restore profile settings (JSON)** in the sidebar. The original data are **not included** in the JSON.')
+    st.caption('If you used uploaded data, keep the **original CSV or Excel file** and upload it again before restoring the settings.')
     if missing_filter_fields:
         st.caption('Restart the app to record all reference and overlap filter settings in the JSON.')
     st.caption('Profile IDs are run-specific inferred groups. Keep the original ordered data and settings JSON to reproduce the grouping. The filename uses the settings preparation time in UTC.')
-    st.download_button(
+    envgeo_settings_compat.render_settings_download(
         'Download profile settings (JSON)',
         json.dumps(manifest, ensure_ascii=False, indent=2,
                    default=lambda value: value.item() if isinstance(value, np.generic) else str(value),
                    allow_nan=False).encode('utf-8'),
-        file_name=settings_filename, mime='application/json', key='depth_profile_settings_json',
-        help='Settings may include source labels and input fingerprints. Share this file only when appropriate.',
+        settings_filename, key='depth_profile_settings_json',
     )
 
 if __name__ == '__main__':

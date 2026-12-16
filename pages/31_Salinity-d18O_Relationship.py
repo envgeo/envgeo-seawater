@@ -48,8 +48,11 @@ class SignedScalarFormatter(ScalarFormatter):
 # 既存の参照とテストのため、ページ側の名前を維持する。
 sampling_map_view = envgeo_utils.sampling_map_view
 
+# =============================================================================
+# Regression and export helpers / 回帰と出力の補助関数
+# =============================================================================
 def fit_salinity_regression(x, y):
-    """Fit only finite, distinct-x pairs; return a reason when fitting fails."""
+    """Fit only finite, distinct-x pairs; return a reason when fitting fails. / 有限で異なる横軸値の組だけを回帰し、失敗時は理由を返す。"""
     x = np.asarray(pd.to_numeric(x, errors="coerce"), dtype=float)
     y = np.asarray(pd.to_numeric(y, errors="coerce"), dtype=float)
     if len(x) < 2 or len(x) != len(y):
@@ -70,7 +73,7 @@ def fit_salinity_regression(x, y):
 
 
 def salinity_regression_statistics(x, y, coefficients):
-    """Return finite RMSE and R², or None when the statistics cannot be computed."""
+    """Return finite RMSE and R², or None when the statistics cannot be computed. / 計算可能なRMSEと決定係数を返し、不可能な場合はNoneとする。"""
     try:
         with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
             predicted = np.polyval(coefficients, np.asarray(x, dtype=float))
@@ -84,7 +87,7 @@ def salinity_regression_statistics(x, y, coefficients):
 
 
 def prepare_export_table(df, color_by, uploaded=False, shared_color=False, show_missing_color=True, upload_only_color=False):
-    """Annotate filtered rows for the salinity–d18O scatter plot."""
+    """Annotate filtered rows for the salinity–d18O scatter plot. / 塩分と酸素同位体の散布図に対応する行の状態を記録する。"""
     result = df.copy()
     reasons = pd.Series('', index=result.index, dtype=object)
     for column in ('Salinity', 'd18O'):
@@ -660,7 +663,7 @@ def main():
     Y_data = "d18O"
     
 
-    X_label = "salinity"
+    X_label = "Salinity"
     Y_label = r"$\delta^{18}$O"
     
 

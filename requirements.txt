@@ -44,3 +44,4 @@ cartopy==0.25.0
 
 # --- Utilities / 補助ライブラリ ---
 openpyxl==3.1.5
+xlrd==2.0.1

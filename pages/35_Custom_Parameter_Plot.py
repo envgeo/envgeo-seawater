@@ -65,6 +65,9 @@ DEFAULT_PARAMETERS = [
 ]
 
 
+# =============================================================================
+# Parameter selection and plot ranges / 項目の選択と描画範囲
+# =============================================================================
 def numeric_parameter_options(*dataframes):
     """
     Return numeric columns suitable for plotting.
@@ -164,7 +167,7 @@ def prepare_plot_rows(df, required_columns):
 
 
 def combine_plot_columns(frames, columns):
-    """Combine required numeric columns from nonempty plot groups in order."""
+    """Combine required numeric columns from nonempty plot groups in order. / 空でない描画グループから必要な数値列を順に結合する。"""
     columns = list(dict.fromkeys(columns))
     selected = [frame.loc[:, columns] for frame in frames if not frame.empty]
     if not selected:

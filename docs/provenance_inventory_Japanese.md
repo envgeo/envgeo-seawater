@@ -13,7 +13,7 @@
 | `dataset/01_ECS_JAPAN_SEA_Kodam_et_al_2024.xlsx` | EnvGeo Dataset [ECS–Japan Sea]／Global loader | 主要出典：Kodama et al. (2024)。DOIと分析情報を`data_text/main_references.md`に、現行workbook fingerprintを下表に記録。 | 現行の学術利用packageへ含める。 | 正規出典、引用、利用可能な版・取得日、変換記録を維持する。 |
 | `dataset/11_AROUND_JAPAN_PUB_20260305.xlsx` | Around Japan／Global loader | Yamamoto、Sakamoto、Kodaira、Horikawaの地域統合。4つの出典labelと現行workbook fingerprintを検証済み。 | 現行の学術利用packageへ含める。 | 寄与する各出典の行／出典対応、引用、変換を維持する。 |
 | `dataset/71_GLOBA_NASA_20260226.xlsx` | Global loader | NASA GISS Global Seawater Oxygen-18 Database。`data_text/NASA_references.md`にv1.22、取得元URL、引用、アクセス日2026-03-01を記録済み。元データ対workbookの25,514行照合と、プロジェクト側の`Transect = Nasa_database`規約も記録済み。 | 現行の学術利用としての配布を承認済み。出典を維持し、プロジェクト所有データとは表現しない。 | 既存の版・アクセス記録、引用、変換記録を維持する。明示的な制限、権利者からの要請、具体的な査読上の懸念がある場合だけ見直す。 |
-| `dataset/71_GLOBAL_Atwood_et_al_2026_v02.xlsx` | Global loader | PAGES CoralHydro2k Seawater δ18O Database。`data_text/CoralHydro2_references.md`にstudy URL、DOI、引用、アクセス日2026-03-16を記録済み。元データ対workbookの18,598行照合、引用の保持、`Transect`スキーマ対応、保持されていた`Dataset citation`からプロジェクト側の短縮`reference`を3,258行補完した2026-10-06の記録もある。 | 現行の学術利用としての配布を承認済み。出典を維持し、プロジェクト所有データとは表現しない。 | 次の公開同期では、このv02 snapshotのpackage checksum表とrelease記録を更新する。 |
+| `dataset/71_GLOBAL_Atwood_et_al_2026_v02.xlsx` | Global loader | PAGES CoralHydro2k Seawater δ18O Database。`data_text/CoralHydro2_references.md`にstudy URL、DOI、引用、アクセス日2026-03-16を記録済み。元データ対workbookの18,598行照合、引用の保持、`Transect`スキーマ対応、保持されていた`Dataset citation`からプロジェクト側の短縮`reference`を3,258行補完した2026-10-06の記録もある。 | 現行の学術利用としての配布を承認済み。出典を維持し、プロジェクト所有データとは表現しない。 | v02のチェックサムと来歴を維持し、公開準備時にrelease記録を確認する。 |
 | `dataset/72_GLOBAL_RECENT_REPORTS_20260302.xlsx` | Global loader | 現在はSakamoto et al. (2022)の35行を含むプロジェクト統合。出典引用と現行workbook fingerprintを検証済み。 | 現行の学術利用packageへ含める。 | 報告由来の記録について、出典対応、引用、変換を維持する。 |
 | 退避済み`d18O_upload_data_tmp_seawater.xlsx` | アプリでは未使用。 | コード、テスト、公開クローンから参照されない旧作業用workbook。 | アプリおよび将来のpackage dataには含めない。 | アプリ外の上位ワークスペースのアーカイブ（`過去のパーツ/`）へ保管し、再利用を提案する場合だけ別途レビューする。 |
 | `data/`メディア・`data_text/`文書 | Home、アプリ内文書 | `d18O_all.mp4`はGMT作成と表示するHome animationである。`sites_20230515.gif`と`year_20230517.gif`はアプリ／文書で使うプロジェクト地図visualizationである。3件はpackage化する。今回の確認では、別ライセンス記録が必要な第三者メディアは確認されなかった。`data_text/*.md`も同梱する。`data/`にあった未使用legacy spreadsheetは、2026-10-03にアプリケーションおよび公開release tree外のローカル履歴archiveへ移動した。 | プロジェクト文書／メディアは同梱可能。履歴spreadsheetは公開releaseから除外する。 | 今後プロジェクト作成物でないメディアを追加する場合は、作成者・出典・再利用条件を記録する。archive済みspreadsheetを戻す場合は別途reviewする。 |
@@ -45,9 +45,10 @@
 
 ## 同梱workbookの検証済みスナップショット（2026-09-30、履歴上の基準）
 
-読取り専用の確認により、次の5ファイルが正規作業フォルダと安定版`seawater_map` cloneの両方にあり、
-SHA-256が一致することを確認した。これらは現在の`dataset/*.xlsx` package-data規則で選択される全ファイルである。
-本監査でworkbook内容は変更していない。
+履歴上の基準は2026-09-30に確認し、CoralHydro2k v02のチェックサムは2026-10-06に記録した。
+2026-12-16の読取り専用比較では、以下の5ファイルすべてについて、正規作業フォルダ、公開開発版、
+安定版`seawater_map`の各ローカルcloneが表のSHA-256と一致した。これらは`dataset/*.xlsx`の
+package-data規則で選択されるファイルである。リモートrepositoryは確認せず、workbook内容も変更していない。
 
 | 同梱ファイル | Worksheet | 行数 | 列数 | SHA-256 |
 |---|---|---:|---:|---|
@@ -57,7 +58,7 @@ SHA-256が一致することを確認した。これらは現在の`dataset/*.xl
 | `71_GLOBA_NASA_20260226.xlsx` | `NASA_20260227` | 25,514 | 22 | `13cccbffa3948a2570fd7c6faa342a888d1e14d3bb076f48d520564a25c85840` |
 | `72_GLOBAL_RECENT_REPORTS_20260302.xlsx` | `20260303` | 35 | 23 | `d8027747739247601bfbc9ae8ffc2c9b9036edfaaa83b7f84972e28b9f84a565` |
 
-追跡する`local_data/user_data.xlsx`公開sampleも、両方の場所で0行・22列のtemplateであることを確認した。CoralHydro2kの行は、正規作業フォルダにおけるv02 workbookと2026-10-06時点のchecksumを記録する。まだ公開cloneへ同期していない。上記workbookを変更するreleaseでは、このスナップショット、出典単位の来歴記録、release checksum記録を併せて更新する。
+履歴上の確認では、追跡する`local_data/user_data.xlsx`公開sampleも両方の場所で0行・22列のtemplateだった。上記workbookを変更するreleaseでは、このスナップショット、出典単位の来歴記録、release checksum記録を併せて更新する。
 
 ## 派生資産の検証済みスナップショット（2026-10-03）
 
