@@ -121,6 +121,12 @@ PACKAGES = [
         "required": True,
     },
     {
+        "name": "xlrd",
+        "import_name": "xlrd",
+        "package_name": "xlrd",
+        "required": True,
+    },
+    {
         "name": "gsw",
         "import_name": "gsw",
         "package_name": "gsw",
