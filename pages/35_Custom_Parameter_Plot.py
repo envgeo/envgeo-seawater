@@ -11,8 +11,10 @@ Last reviewed: 2026-09-30
 """
 
 import io
+import json
 import math
 import textwrap
+from datetime import datetime, timezone
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 
 import matplotlib.pyplot as plt
@@ -26,6 +28,9 @@ from sklearn.metrics import mean_squared_error, r2_score
 
 import envgeo_user_data
 import envgeo_utils
+import envgeo_custom_plot_settings
+import envgeo_settings_compat
+from envgeo_ts_settings import widget_default, select_default
 
 
 # =============================================================================
@@ -248,12 +253,18 @@ def numeric_input_pair(label, default_min, default_max, key_prefix, step=0.1):
     # Refresh the defaults when filtered data change; retain manual edits otherwise.
     # データ範囲が変わった時だけ初期値を更新し、それ以外は手動設定を保持する。
     key_prefix = f"{key_prefix}::{default_min:.12g}::{default_max:.12g}"
+    ranges = st.session_state.get('custom_plot_pending_ranges', {})
+    name = {'X axis range': 'x_range', 'Y axis range': 'y_range', 'Color range': 'color_range'}[label]
+    if name in ranges:
+        low, high = ranges.pop(name)
+        st.session_state[f'{key_prefix}_min'] = float(low)
+        st.session_state[f'{key_prefix}_max'] = float(high)
     step, input_format = envgeo_utils.upload_color_input_format((default_min, default_max))
     col_min, col_max = st.columns(2)
     with col_min:
         selected_min = st.number_input(
             f"{label} min",
-            value=float(default_min),
+            **widget_default(f'{key_prefix}_min', float(default_min)),
             step=step,
             format=input_format,
             key=f"{key_prefix}_min",
@@ -261,7 +272,7 @@ def numeric_input_pair(label, default_min, default_max, key_prefix, step=0.1):
     with col_max:
         selected_max = st.number_input(
             f"{label} max",
-            value=float(default_max),
+            **widget_default(f'{key_prefix}_max', float(default_max)),
             step=step,
             format=input_format,
             key=f"{key_prefix}_max",
@@ -278,7 +289,9 @@ def main():
     # =============================================================================
     # Page header and data source / ページ見出しとデータソース
     # =============================================================================
+    envgeo_custom_plot_settings.apply_pending()
     envgeo_utils.page_heading('Custom Parameter Plot', version)
+    restore_slot = st.sidebar.empty()
     st.caption("Flexible 2D plots such as dD x d18O coloured by depth.")
     st.button("Reload")
 
@@ -289,8 +302,16 @@ def main():
     ref_data = st.radio(
         "Data source (see Home > About):",
         (data_source_envgeo, data_source_around_japan, data_source_global),
+        **select_default('custom_plot_source', 0, (data_source_envgeo, data_source_around_japan, data_source_global)),
+        key='custom_plot_source',
         horizontal=True,
     )
+    if st.session_state.get('custom_plot_restored_source') not in (None, ref_data):
+        if st.session_state.get('custom_plot_seen_json') is not None:
+            st.session_state['custom_plot_blocked_json'] = st.session_state['custom_plot_seen_json']
+        for key in ('custom_plot_restored_filters', 'custom_plot_restored_source', 'custom_plot_restore_generation'):
+            st.session_state.pop(key, None)
+        st.info('The data source changed, so restored filters were cleared. Remove the selected JSON and select it again to restore its settings.')
 
     # -----------------------------------------------------------------------------
     # Attribution / 出典表示
@@ -322,7 +343,12 @@ def main():
         uploaded_df = envgeo_user_data.render_upload_panel(
             "custom_plot",
             "Choose any two numeric columns for the X and Y axes.",
+            clear_with_callback=True,
         )
+    uploaded_raw = uploaded_df.copy()
+    if not embedded_in_integrated:
+        with restore_slot.container():
+            envgeo_custom_plot_settings.render_settings_inspection(uploaded_raw, version)
     uploaded_df = envgeo_user_data.render_column_controls(
         uploaded_df,
         {},
@@ -372,6 +398,8 @@ def main():
         allow_upload_geographic_bypass=True,
         details_expander_label="📊 Details and statistics of filtered data (CSV download)",
         area_preset_key="custom_sampling_area_preset",
+        restored_filters=st.session_state.get('custom_plot_restored_filters'),
+        restore_prefix=(f"custom_plot_restore::{st.session_state['custom_plot_restore_generation']}" if 'custom_plot_restore_generation' in st.session_state else None),
     )
     # Plot styling keeps uploaded rows separate so they can be redrawn in front.
     # 統計計算には、サイドバーで絞り込んだ参照・アップロード統合テーブルを用いる。
@@ -415,26 +443,26 @@ def main():
             display_col1, display_col2 = st.columns([1, 1])
             with display_col1:
                 show_background = st.checkbox(
-                    "Show unfiltered reference data", value=False,
+                    "Show unfiltered reference data", **widget_default('custom_cfg_show_background', False), key='custom_cfg_show_background',
                     help=getattr(envgeo_utils, "BACKGROUND_DATA_HELP_TEXT", "Show the unfiltered dataset behind the currently filtered data for context."),
                 )
-                show_figure_title = st.checkbox("Show figure title", value=True,
+                show_figure_title = st.checkbox("Show figure title", **widget_default('custom_cfg_show_title', True), key='custom_cfg_show_title',
                                                 help="Show or hide the figure title and filter conditions.")
             with display_col2:
                 show_legend = st.checkbox(
-                    "Show legend", value=True,
+                    "Show legend", **widget_default('custom_cfg_show_legend', True), key='custom_cfg_show_legend',
                     help="Show or hide the legend for plotted data groups.",
                 )
 
                 add_regression_line = st.checkbox(
-                    "Regression line", value=False,
+                    "Regression line", **widget_default('custom_cfg_show_regression', False), key='custom_cfg_show_regression',
                     help=getattr(envgeo_utils, "REGRESSION_HELP_TEXT", "Add a simple least-squares regression line for quick visual reference."),
                 )
 
             # The equation can be shown independently from the regression line.
             # 近似式・統計量は回帰直線とは別に切り替える。
             show_regression_statistics = st.checkbox(
-                "Show regression equation and statistics", value=False,
+                "Show regression equation and statistics", **widget_default('custom_cfg_show_regression_statistics', False), key='custom_cfg_show_regression_statistics',
                 help="Show the regression equation, RMSE, R² and N below the figure.",
             )
             regression_color, background_regression_color = '#000000', '#b44432'
@@ -444,21 +472,21 @@ def main():
                 line_styles = {'Solid': '-', 'Dashed': '--', 'Dotted': ':', 'Dash-dot': '-.'}
                 with color_col:
                     regression_color = st.color_picker(
-                        'Regression color', '#000000', key='custom_regression_color',
+                        'Regression color', **widget_default('custom_regression_color', '#000000'), key='custom_regression_color',
                         help='Color of the plotted-data regression line and equation.',
                     )
                     if show_background:
                         background_regression_color = st.color_picker(
-                            'Unfiltered reference regression color', '#b44432',
+                            'Unfiltered reference regression color', **widget_default('custom_background_regression_color', '#b44432'),
                             key='custom_background_regression_color',
                         )
                 with style_col:
                     regression_style = line_styles[st.selectbox(
-                        'Regression line style', list(line_styles), key='custom_regression_line_style',
+                        'Regression line style', list(line_styles), **select_default('custom_regression_line_style', 0, list(line_styles)), key='custom_regression_line_style',
                     )]
                     if show_background:
                         background_regression_style = line_styles[st.selectbox(
-                            'Unfiltered reference regression line style', list(line_styles), index=1,
+                            'Unfiltered reference regression line style', list(line_styles), **select_default('custom_background_regression_line_style', 1, list(line_styles)),
                             key='custom_background_regression_line_style',
                         )]
 
@@ -496,7 +524,7 @@ def main():
             show_upload_missing_color = True
             if upload_uses_color:
                 show_upload_missing_color = st.checkbox(
-                    f"Show uploaded points without {color_by} values", value=True,
+                    f"Show uploaded points without {color_by} values", **widget_default(f'custom_plot_show_upload_missing::{color_by}', True),
                     key=f"custom_plot_show_upload_missing::{color_by}",
                     help="When disabled, uploaded points missing this color value are excluded from the plot and regression.",
                 )
@@ -506,13 +534,13 @@ def main():
                 colormap_label = colormap_col.selectbox(
                     "Colormap",
                     list(colormap_options.keys()),
-                    index=list(colormap_options.keys()).index(
+                    **select_default(f'custom_plot_colormap::{color_by}', list(colormap_options.keys()).index(
                         envgeo_utils.recommended_plotly_colormap_label(color_by)
-                    ),
+                    ), list(colormap_options.keys())),
                     key=f"custom_plot_colormap::{color_by}",
                     help="Choose the colormap used for the Custom Parameter Plot colorbar.",
                 )
-                reverse_colormap = colormap_col.checkbox("Reverse colormap", value=False, key="custom_plot_reverse_colormap")
+                reverse_colormap = colormap_col.checkbox("Reverse colormap", **widget_default('custom_plot_reverse_colormap', False), key="custom_plot_reverse_colormap")
                 custom_matplotlib_colormap = envgeo_utils.get_matplotlib_colormap(color_by, colormap_label)
                 if reverse_colormap:
                     custom_matplotlib_colormap = custom_matplotlib_colormap.reversed()
@@ -543,13 +571,13 @@ def main():
             marker_col, outline_col = st.columns(2)
             with marker_col:
                 marker_size = st.number_input(
-                    "Base marker size", min_value=5, max_value=300, value=80, step=5,
+                    "Base marker size", min_value=5, max_value=300, **widget_default('custom_cfg_marker_size', 80), key='custom_cfg_marker_size', step=5,
                     help="Base marker size for the selected data points.",
                 )
             with outline_col:
                 marker_outline = st.number_input(
                     "Scatter outline width", min_value=0.0, max_value=5.0,
-                    value=0.5, step=0.1, help="Adjust the marker outline width; 0 removes the outline.",
+                    **widget_default('custom_cfg_marker_outline', 0.5), key='custom_cfg_marker_outline', step=0.1, help="Adjust the marker outline width; 0 removes the outline.",
                 )
             if size_by != "Fixed size":
                 st.caption("Size by uses a shared scale; the smallest point uses the base marker size.")
@@ -557,7 +585,7 @@ def main():
                     "Size contrast",
                     min_value=1.5,
                     max_value=20.0,
-                    value=4.0,
+                    **widget_default('custom_cfg_size_contrast', 4.0), key='custom_cfg_size_contrast',
                     step=0.5,
                     help=(
                         "Controls the maximum marker-area multiplier relative to the base size. "
@@ -571,7 +599,7 @@ def main():
                 "Transparency (Filtered Plot)",
                 min_value=0.05,
                 max_value=1.0,
-                value=0.85,
+                **widget_default('custom_cfg_marker_alpha', 0.85), key='custom_cfg_marker_alpha',
                 step=0.05,
                 help="Marker opacity for the selected data points.",
             )
@@ -606,26 +634,26 @@ def main():
             )
 
             st.markdown("**Figure formatting**")
-            isotope_style = st.selectbox("Isotope label style", envgeo_utils.ISOTOPE_LABEL_STYLES, key="custom_plot_isotope_label_style")
+            isotope_style = st.selectbox("Isotope label style", envgeo_utils.ISOTOPE_LABEL_STYLES, **select_default('custom_plot_isotope_label_style', 0, envgeo_utils.ISOTOPE_LABEL_STYLES), key="custom_plot_isotope_label_style")
 
             size_col1, size_col2 = st.columns(2)
             with size_col1:
                 fig_width = st.number_input(
-                    "Fig width (x)", min_value=4, max_value=24, value=12, step=1
+                    "Fig width (x)", min_value=4, max_value=24, **widget_default('custom_cfg_figure_width', 12), key='custom_cfg_figure_width', step=1
                 )
             with size_col2:
                 fig_height = st.number_input(
-                    "Fig height (y)", min_value=4, max_value=24, value=9, step=1
+                    "Fig height (y)", min_value=4, max_value=24, **widget_default('custom_cfg_figure_height', 9), key='custom_cfg_figure_height', step=1
                 )
 
             font_col1, font_col2 = st.columns(2)
             with font_col1:
                 tick_font_size = st.number_input(
-                    "Tick font size", min_value=6, max_value=32, value=15, step=1
+                    "Tick font size", min_value=6, max_value=32, **widget_default('custom_cfg_tick_font_size', 15), key='custom_cfg_tick_font_size', step=1
                 )
             with font_col2:
                 label_font_size = st.number_input(
-                    "Label font size", min_value=6, max_value=32, value=16, step=1
+                    "Label font size", min_value=6, max_value=32, **widget_default('custom_cfg_label_font_size', 16), key='custom_cfg_label_font_size', step=1
                 )
 
             # Set legend text independently of tick labels.
@@ -633,24 +661,31 @@ def main():
             legend_size_col, legend_position_col = st.columns(2)
             with legend_size_col:
                 legend_font_size = st.number_input(
-                    "Legend font size", min_value=6, max_value=32, value=12, step=1,
+                    "Legend font size", min_value=6, max_value=32, **widget_default('custom_cfg_legend_font_size', 12), key='custom_cfg_legend_font_size', step=1,
                     help="Adjust the font size of the figure legend.",
                 )
             with legend_position_col:
                 legend_position = st.selectbox(
                     "Legend position", ["Upper left", "Upper right", "Lower left", "Lower right", "Outside below"],
+                    **select_default('custom_cfg_legend_position', 0, ["Upper left", "Upper right", "Lower left", "Lower right", "Outside below"]), key='custom_cfg_legend_position',
                     help="Choose a corner or place the legend below the figure.",
                 )
 
             tick_col1, tick_col2 = st.columns(2)
             with tick_col1:
                 x_tick_count = st.number_input(
-                    "X tick count", min_value=3, max_value=30, value=9, step=1
+                    "X tick count", min_value=3, max_value=30, **widget_default('custom_cfg_x_tick_count', 9), key='custom_cfg_x_tick_count', step=1
                 )
             with tick_col2:
                 y_tick_count = st.number_input(
-                    "Y tick count", min_value=3, max_value=30, value=9, step=1
+                    "Y tick count", min_value=3, max_value=30, **widget_default('custom_cfg_y_tick_count', 9), key='custom_cfg_y_tick_count', step=1
                 )
+
+    # Preserve the current plot ranges when restored filters are cleared.
+    # 復元フィルターの解除で現在の図の範囲が変わらないよう保持する。
+    st.session_state['custom_plot_current_ranges'] = {'x_range': [x_min, x_max], 'y_range': [y_min, y_max]}
+    if color_range is not None:
+        st.session_state['custom_plot_current_ranges']['color_range'] = list(color_range)
 
     # =============================================================================
     # Plot-row preparation and quality display / 描画行の準備と品質表示
@@ -718,9 +753,21 @@ def main():
                 st.success("No uploaded rows triggered the current quality rules.")
             else:
                 st.dataframe(
-                    uploaded_quality_df,
+                    # Convert mixed identifier types only for display.
+                    # 型の混在する識別子は表示用コピーだけ文字列化する。
+                    envgeo_utils.arrow_display_dataframe(uploaded_quality_df),
                     **envgeo_utils.stretch_width_kwargs(st.dataframe),
                 )
+
+    def figure_label(column, *, plotly=False):
+        """Label either the scatter plot or map, even if no scatter is drawn.
+
+        散布図が描けない場合も、散布図または地図のラベルを返す。
+        """
+        if column in ("d18O", "dD", "d-excess"):
+            reference = "VSMOW" if column in ("d18O", "dD") else None
+            return envgeo_utils.isotope_figure_label(column, isotope_style, reference, plotly=plotly)
+        return PARAMETER_LABELS.get(column, column)
 
     if df_plot.empty and uploaded_plot.empty:
         st.warning("No valid data are available for the selected plot settings.")
@@ -740,13 +787,6 @@ def main():
                     "Filtered points are drawn on top and may cover them.]"
                 )
 
-        def figure_label(column, *, plotly=False):
-            if column in ("d18O", "dD", "d-excess"):
-                # Display the reference on standard isotope fields only.
-                # 標準同位体列のみに基準を表示する。
-                reference = "VSMOW" if column in ("d18O", "dD") else None
-                return envgeo_utils.isotope_figure_label(column, isotope_style, reference, plotly=plotly)
-            return PARAMETER_LABELS.get(column, column)
         x_label = figure_label(x_axis)
         y_label = figure_label(y_axis)
         fig = envgeo_utils.new_matplotlib_figure(figsize=(fig_width, fig_height), dpi=150)
@@ -1114,7 +1154,7 @@ def main():
         map_mode = st.radio(
             "Map style",
             envgeo_utils.MAP_MODE_OPTIONS,
-            index=envgeo_utils.MAP_MODE_DEFAULT_INDEX,
+            **select_default('custom_plot_map_style_auto', envgeo_utils.MAP_MODE_DEFAULT_INDEX, envgeo_utils.MAP_MODE_OPTIONS),
             horizontal=True,
             key="custom_plot_map_style_auto",
             help=getattr(
@@ -1361,6 +1401,44 @@ def main():
         condition_reason=f"Missing or invalid {color_by}; hidden by plot settings",
         require_finite=True,
     )
+
+    # Settings export / 設定の保存
+    if not embedded_in_integrated:
+        st.subheader('Save custom plot settings')
+        st.write('Save the current data selection, filters, axes, colors, markers, regression and map settings as JSON. The original data are **not included**.')
+        st.caption('If you used uploaded data, keep the **original CSV or Excel file** and upload it again before restoring. The filename uses the settings preparation time in UTC.')
+        styles = {'-': 'Solid', '--': 'Dashed', ':': 'Dotted', '-.': 'Dash-dot'}
+        display = dict(x=x_axis, y=y_axis, color_by=color_by, size_by=size_by,
+            x_range=[x_min, x_max], y_range=[y_min, y_max], show_background=show_background,
+            show_title=show_figure_title, show_legend=show_legend, show_regression=add_regression_line,
+            show_regression_statistics=show_regression_statistics, regression_color=regression_color,
+            background_regression_color=background_regression_color, regression_style=styles[regression_style],
+            background_regression_style=styles[background_regression_style], marker_size=marker_size,
+            marker_outline=marker_outline, size_contrast=size_contrast, marker_alpha=marker_alpha,
+            isotope_style=isotope_style, figure_width=fig_width, figure_height=fig_height,
+            tick_font_size=tick_font_size, label_font_size=label_font_size, legend_font_size=legend_font_size,
+            legend_position=legend_position, x_tick_count=x_tick_count, y_tick_count=y_tick_count,
+            map_style=map_mode)
+        if color_by != 'Single color':
+            display.update(colormap=colormap_label, reverse_colormap=reverse_colormap,
+                           color_range=list(color_range), show_upload_missing_color=show_upload_missing_color)
+        try:
+            snapshot = envgeo_custom_plot_settings.make_snapshot(
+                ref_data, df_original, uploaded_raw,
+                st.session_state.get(envgeo_utils._uploaded_filter_state_key('custom_plot'), {}),
+                display, st.session_state, version)
+            prepared = datetime.now(timezone.utc)
+            snapshot['settings_prepared_at_utc'] = prepared.isoformat(timespec='microseconds')
+            snapshot['code_sha256'] = envgeo_custom_plot_settings.code_fingerprints()
+            data = json.dumps(snapshot, ensure_ascii=False, allow_nan=False,
+                              default=lambda value: value.item()).encode('utf-8')
+            envgeo_custom_plot_settings.validate(json.loads(data))
+        except (ValueError, TypeError, OverflowError) as exc:
+            st.warning(f'Settings cannot be saved yet: {exc}')
+        else:
+            filename = f"custom_plot_settings_{prepared.strftime('%Y%m%dT%H%M%S_%fZ')}.json"
+            envgeo_settings_compat.render_settings_download('Download custom plot settings (JSON)', data, filename,
+                                                            key='custom_plot_settings_json')
 
 
 if __name__ == "__main__":

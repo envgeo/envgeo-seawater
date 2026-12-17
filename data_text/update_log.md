@@ -11,6 +11,10 @@ Detailed development log for recent EnvGeo-Seawater updates.
 
 ### Recent changes and representative checks
 
+- Fixed Custom Parameter Plot so a scatter plot with no valid axis pairs does not interrupt the sampling-location map, CSV or settings JSON when an uploaded column is used for color.
+
+- Added settings JSON for Custom Parameter Plot, including data selection, filters, numeric columns, figure, regression and map settings, and uploaded-data mappings and markers. Input checks precede one-time automatic restoration; the original data are not included.
+- Made uploaded-data quality tables on Salinity–δ¹⁸O, Mapping, T–S, Custom Parameter Plot, Depth Profile and Vertical Section handle mixed numeric and text identifiers safely. The conversion is limited to the displayed table; uploaded data and CSV exports retain their values.
 - Added settings JSON for Salinity–δ¹⁸O Relationship, including filters, plot and regression settings and uploaded-data column mapping and marker style. Compatible settings are applied once after input checks; the original data are not included.
 - Added `xlrd` to the standard dependencies so XLS files can be read alongside CSV and XLSX files.
 - Standardized the salinity label as “Salinity” in T–S and Salinity–δ¹⁸O figure titles and horizontal axes.

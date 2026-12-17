@@ -1897,7 +1897,7 @@ def main():
             if uploaded_quality_df.empty:
                 st.success("No uploaded rows triggered the current quality rules.")
             else:
-                st.dataframe(uploaded_quality_df, **envgeo_utils.stretch_width_kwargs(st.dataframe))
+                st.dataframe(envgeo_utils.arrow_display_dataframe(uploaded_quality_df), **envgeo_utils.stretch_width_kwargs(st.dataframe))
 
     # =============================================================================
     # Section defaults and sidebar controls / 測線初期値とサイドバー設定

@@ -281,7 +281,7 @@ def main():
                 st.success("No uploaded rows triggered the current quality rules.")
             else:
                 st.dataframe(
-                    uploaded_quality_df,
+                    envgeo_utils.arrow_display_dataframe(uploaded_quality_df),
                     **envgeo_utils.stretch_width_kwargs(st.dataframe),
                 )
 

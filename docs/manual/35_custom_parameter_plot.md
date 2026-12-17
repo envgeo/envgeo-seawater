@@ -44,6 +44,19 @@ parameters. It can combine filtered reference data with an optional browser uplo
 - Downloadable PNG figure
 - Expandable filtered and uploaded plotted-data tables
 
+## Saving and Restoring Settings
+
+1. After changing filters, select **Apply settings** and wait for the page to finish updating. Under **Save custom plot settings**, select **Prepare settings JSON**, then download the prepared file. Its filename includes the preparation time in UTC.
+2. To restore settings that used an upload, first upload the original CSV or Excel data. Then select the JSON under **Restore custom settings (JSON)** in the sidebar. Compatible settings are applied automatically once; remove and select the JSON again to reapply them.
+
+The JSON records the bundled-data selection and filters, selected axes and numeric columns, ranges, colors, marker and regression settings, map style, and uploaded-data column assignments and marker appearance. It also records data fingerprints and app-version and code information. **The original data are not included.** Keep the original input file; changes to its values, columns, column order or row order can prevent restoration.
+
+The app checks the saved data and selected columns before applying settings. Invalid settings, missing columns or datasets, or mismatched inputs stop automatic restoration with a reason. If the JSON was saved without an upload, clear any shared upload and select the JSON again. A rejected JSON does not apply new settings; previously restored filters remain, while figure settings may have changed since restoration. Removing an upload can reset axes, colors, sizes and column assignments that use its columns; reload the original data and reselect the JSON to restore them.
+
+**Clear restored filters and selected JSON** clears the restored filters and JSON selection while retaining the current figure settings and shared upload. Changing the bundled-data source clears restored filters; remove and reselect the JSON to restore them. If uploaded data are removed or changed, reload the original data and reselect the JSON rather than expecting automatic reapplication.
+
+Differences or missing app-version or code information are reported but do not by themselves stop restoration. Matching data does not guarantee identical results across code or dependency versions, and the match message does not compare current filter or figure settings.
+
 ## Notes And Limitations
 
 - This is an exploration tool. It is useful for relationships such as dD versus
