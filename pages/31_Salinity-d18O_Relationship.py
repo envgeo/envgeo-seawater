@@ -16,8 +16,10 @@ version = "1.3.6.dev0"
 fig_title = "envgeo-seawater-database"
 
 import io
+import json
 import math
 import textwrap
+from datetime import datetime, timezone
 
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
@@ -31,6 +33,8 @@ from sklearn.metrics import mean_squared_error, r2_score
 
 import envgeo_user_data
 import envgeo_utils
+import envgeo_salinity_settings as sal_settings
+import envgeo_settings_compat
 
 UPLOAD_COLOR_COLUMN = "__sal_d18o_upload_color"
 UPLOAD_COLOR_CHOICE = "sal_d18o_upload_color_source"
@@ -112,7 +116,9 @@ def main():
     # =============================================================================
     # Page header / ページ見出し
     # =============================================================================
+    sal_settings.apply_pending()
     envgeo_utils.page_heading('Salinity-δ18O Relationship', version)
+    restore_slot = st.sidebar.empty()
     st.button('Reload')
 
     # =============================================================================
@@ -121,7 +127,9 @@ def main():
     data_source_ENVGEO = envgeo_utils.data_source_ENVGEO
     data_source_AROUND_JAPAN = envgeo_utils.data_source_AROUND_JAPAN
     data_source_GLOBAL = envgeo_utils.data_source_GLOBAL
-    ref_data = st.radio("Data source (see Home > About)", (data_source_ENVGEO, data_source_AROUND_JAPAN, data_source_GLOBAL), horizontal=True)
+    source_options = (data_source_ENVGEO, data_source_AROUND_JAPAN, data_source_GLOBAL)
+    ref_data = st.radio("Data source (see Home > About)", source_options, **sal_settings.select_default("sal_d18o_data_source", 0, source_options), horizontal=True, key="sal_d18o_data_source")
+    sal_settings.reset_filters_on_source_change(ref_data)
 
     # -----------------------------------------------------------------------------
     # Attribution / 出典表示
@@ -158,7 +166,9 @@ def main():
         uploaded_df = envgeo_user_data.render_upload_panel(
             "sal_d18o",
             "The salinity-d18O overlay requires salinity and d18O columns.",
+            clear_with_callback=True,
         )
+    uploaded_raw = uploaded_df.copy()
     uploaded_df = envgeo_user_data.render_column_controls(
         uploaded_df,
         {
@@ -171,6 +181,9 @@ def main():
         optional_roles={"Depth column (optional)": "Depth_m"},
         color_column_key=UPLOAD_COLOR_CHOICE,
     )
+    if not embedded_in_integrated:
+        with restore_slot.container():
+            sal_settings.render_restore(uploaded_raw, version)
     upload_color_source = st.session_state.get(UPLOAD_COLOR_CHOICE, envgeo_user_data.COLUMN_NOT_ASSIGNED)
     if upload_color_source != envgeo_user_data.COLUMN_NOT_ASSIGNED and upload_color_source in uploaded_df.columns:
         uploaded_df = uploaded_df.copy()
@@ -206,6 +219,8 @@ def main():
          uploaded_dataset_label=envgeo_utils.UPLOADED_DATA_LABEL,
          allow_upload_geographic_bypass=True,
          details_expander_label="📊 Details and statistics of filtered data (CSV download)",
+         restored_filters=st.session_state.get('sal_d18o_restored_filters'),
+         restore_prefix=(f"sal_d18o_restore::{st.session_state['sal_d18o_restore_generation']}" if 'sal_d18o_restore_generation' in st.session_state else None),
      )
     # Keep the sidebar-filtered integrated table for calculations and download.
     # 前景にアップロード行を重ね描きするため、表示用の参照データと分割する。
@@ -317,13 +332,13 @@ def main():
             display_left, display_right = st.columns(2)
             with display_left:
                 plot_all_data = st.checkbox(
-                    "Show unfiltered reference data", value=False,
+                    "Show unfiltered reference data", **sal_settings.widget_default('sal_d18o_show_background', False),
                     key="sal_d18o_show_background",
                     help="Show the unfiltered loaded reference data as background. Browser uploads are not included.",
                 )
             with display_right:
                 show_figure_title = st.checkbox(
-                    "Show figure title", value=True, key="sal_d18o_show_figure_title",
+                    "Show figure title", **sal_settings.widget_default('sal_d18o_show_figure_title', True), key="sal_d18o_show_figure_title",
                     help="Show or hide the figure headings; axis labels remain visible.",
                 )
             legend_positions = {
@@ -334,7 +349,7 @@ def main():
             legend_col, _ = st.columns(2)
             with legend_col:
                 legend_position = st.selectbox(
-                    'Legend position', list(legend_positions), key='sal_d18o_legend_position',
+                    'Legend position', list(legend_positions), **sal_settings.select_default('sal_d18o_legend_position', 0, list(legend_positions)), key='sal_d18o_legend_position',
                     help='Position of the data-source legend when uploaded points are shown.',
                 )
 
@@ -342,17 +357,17 @@ def main():
             regression_left, regression_right = st.columns(2)
             with regression_left:
                 plot_reg_lines = st.checkbox(
-                    "Regression line", value=True, key="sal_d18o_show_regression",
+                    "Regression line", **sal_settings.widget_default('sal_d18o_show_regression', True), key="sal_d18o_show_regression",
                     help=getattr(envgeo_utils, "REGRESSION_HELP_TEXT", "Add a simple least-squares regression line for quick visual reference."),
                 )
             with regression_right:
                 show_regression_statistics = st.checkbox(
-                    "Show regression equation and statistics", value=True,
+                    "Show regression equation and statistics", **sal_settings.widget_default('sal_d18o_show_regression_statistics', True),
                     key="sal_d18o_show_regression_statistics",
                     help="Show the fitted equation and statistics below the figure.",
                 )
             include_uploaded_regression = st.checkbox(
-                "Include uploaded data in regression", value=True,
+                "Include uploaded data in regression", **sal_settings.widget_default('sal_d18o_include_uploaded_regression', True),
                 key="sal_d18o_include_uploaded_regression",
                 help="When off, uploaded points remain visible but do not affect the filtered-data regression.",
             )
@@ -364,18 +379,19 @@ def main():
                 regression_color_col, regression_style_col = st.columns(2)
                 with regression_color_col:
                     regression_color = st.color_picker(
-                        'Regression color', value='#0000ff', key='sal_d18o_regression_color',
+                        'Regression color', **sal_settings.widget_default('sal_d18o_regression_color', '#0000ff'), key='sal_d18o_regression_color',
                         help='Color of the filtered-data regression line and its equation.',
                     )
                     if plot_all_data:
                         reference_regression_color = st.color_picker(
-                            'Unfiltered reference regression color', value='#ff0000',
+                            'Unfiltered reference regression color', **sal_settings.widget_default('sal_d18o_reference_regression_color', '#ff0000'),
                             key='sal_d18o_reference_regression_color',
                             help='Color of the unfiltered reference regression and its equation.',
                         )
                 with regression_style_col:
                     regression_style_name = st.selectbox(
                         'Regression line style', ['Solid', 'Dashed', 'Dotted', 'Dash-dot'],
+                        **sal_settings.select_default('sal_d18o_regression_line_style', 0, ['Solid', 'Dashed', 'Dotted', 'Dash-dot']),
                         key='sal_d18o_regression_line_style',
                     )
                     regression_line_style = {'Solid': '-', 'Dashed': '--', 'Dotted': ':', 'Dash-dot': '-.'}[regression_style_name]
@@ -383,6 +399,7 @@ def main():
                         reference_regression_style_name = st.selectbox(
                             'Unfiltered reference regression line style',
                             ['Solid', 'Dashed', 'Dotted', 'Dash-dot'],
+                            **sal_settings.select_default('sal_d18o_reference_regression_line_style', 0, ['Solid', 'Dashed', 'Dotted', 'Dash-dot']),
                             key='sal_d18o_reference_regression_line_style',
                         )
                         reference_regression_line_style = {'Solid': '-', 'Dashed': '--', 'Dotted': ':', 'Dash-dot': '-.'}[reference_regression_style_name]
@@ -411,7 +428,8 @@ def main():
             color_choice = st.selectbox(
                 "Color parameter",
                 sal_d18o_color_options,
-                index=0,
+                **sal_settings.select_default('sal_d18o_color_parameter', 0, sal_d18o_color_options),
+                key="sal_d18o_color_parameter",
                 help=(
                     "Use a single blue marker color, or color the filtered "
                     "salinity-d18O data by a numeric parameter."
@@ -429,7 +447,7 @@ def main():
             if sal_d18o_color_by != "Single color":
                 show_nodata_uploaded = st.checkbox(
                     f"Show uploaded points without {color_display_name} values",
-                    value=True,
+                    **sal_settings.widget_default('sal_d18o_show_nodata_uploaded', True),
                     key="sal_d18o_show_nodata_uploaded",
                     help="Show or hide uploaded points without the selected color value in the figure. The location map has its own legend controls.",
                 )
@@ -446,12 +464,12 @@ def main():
                 with colormap_col:
                     colormap_label = st.selectbox(
                         "Colormap", colormap_options,
-                        index=colormap_options.index(envgeo_utils.recommended_plotly_colormap_label(color_display_name)),
+                        **sal_settings.select_default(f'sal_d18o_colormap::{color_choice}', colormap_options.index(envgeo_utils.recommended_plotly_colormap_label(color_display_name)), colormap_options),
                         key=f"sal_d18o_colormap::{color_choice}",
                         help="Choose the color palette used by the figure and sampling map.",
                     )
                 with reverse_col:
-                    reverse_colormap = st.checkbox("Reverse colormap", value=False, key="sal_d18o_reverse_colormap")
+                    reverse_colormap = st.checkbox("Reverse colormap", **sal_settings.widget_default('sal_d18o_reverse_colormap', False), key="sal_d18o_reverse_colormap")
                 sal_d18o_matplotlib_colormap = envgeo_utils.get_matplotlib_colormap(
                     color_display_name, colormap_label
                 )
@@ -478,13 +496,13 @@ def main():
                     color_format = None if is_integer_color else ("%.1f" if sal_d18o_color_by == "Depth_m" else "%.2f")
                     with color_cols[0]:
                         color_min = st.number_input(
-                            "Color minimum", value=number_type(default_min), step=color_step,
+                            "Color minimum", **sal_settings.widget_default(f'sal_d18o_color_min::{sal_d18o_color_by}', number_type(default_min)), step=color_step,
                             format=color_format,
                             key=f"sal_d18o_color_min::{sal_d18o_color_by}",
                         )
                     with color_cols[1]:
                         color_max = st.number_input(
-                            "Color maximum", value=number_type(default_max), step=color_step,
+                            "Color maximum", **sal_settings.widget_default(f'sal_d18o_color_max::{sal_d18o_color_by}', number_type(default_max)), step=color_step,
                             format=color_format,
                             key=f"sal_d18o_color_max::{sal_d18o_color_by}",
                         )
@@ -502,14 +520,14 @@ def main():
             marker_col, outline_col = st.columns(2)
             with marker_col:
                 scatter_marker_size = st.number_input(
-                    "Scatter marker size", min_value=1, max_value=600, value=100,
+                    "Scatter marker size", min_value=1, max_value=600, **sal_settings.widget_default('sal_d18o_scatter_marker_size', 100),
                     step=10, key="sal_d18o_scatter_marker_size",
                     help="Adjust reference and background marker sizes. Uploaded points follow when matching reference appearance.",
                 )
             with outline_col:
                 scatter_outline_width = st.number_input(
                     "Scatter outline width", min_value=0.0, max_value=5.0,
-                    value=0.5, step=0.1, key="sal_d18o_scatter_outline_width",
+                    **sal_settings.widget_default('sal_d18o_scatter_outline_width', 0.5), step=0.1, key="sal_d18o_scatter_outline_width",
                     help="Adjust the marker outline width; 0 removes the outline.",
                 )
 
@@ -517,8 +535,9 @@ def main():
             alpha_selected = st.slider(label='Transparency (Filtered Plot)',
                                         min_value=0.0,
                                         max_value=1.0,
-                                        value=(0.9),
-                                        step=0.05
+                                        **sal_settings.widget_default('sal_d18o_transparency', 0.9),
+                                        step=0.05,
+                                        key="sal_d18o_transparency"
                                         )
 
             st.markdown("**Axis ranges**")
@@ -530,17 +549,17 @@ def main():
             sal_cols = st.columns(2)
             with sal_cols[0]:
                 sal_min = st.number_input("Salinity minimum", min_value=0.0, max_value=42.0,
-                                          value=sal_defaults[0], step=0.1, key=f"sal_d18o_axis_sal_min::{ref_data}")
+                                          **sal_settings.widget_default(f'sal_d18o_axis_sal_min::{ref_data}', sal_defaults[0]), step=0.1, key=f"sal_d18o_axis_sal_min::{ref_data}")
             with sal_cols[1]:
                 sal_max = st.number_input("Salinity maximum", min_value=0.0, max_value=42.0,
-                                          value=sal_defaults[1], step=0.1, key=f"sal_d18o_axis_sal_max::{ref_data}")
+                                          **sal_settings.widget_default(f'sal_d18o_axis_sal_max::{ref_data}', sal_defaults[1]), step=0.1, key=f"sal_d18o_axis_sal_max::{ref_data}")
             isotope_cols = st.columns(2)
             with isotope_cols[0]:
                 d18O_min = st.number_input("δ¹⁸O minimum (‰)", min_value=-25.0, max_value=8.0,
-                                           value=isotope_defaults[0], step=0.1, key=f"sal_d18o_axis_d18o_min::{ref_data}")
+                                           **sal_settings.widget_default(f'sal_d18o_axis_d18o_min::{ref_data}', isotope_defaults[0]), step=0.1, key=f"sal_d18o_axis_d18o_min::{ref_data}")
             with isotope_cols[1]:
                 d18O_max = st.number_input("δ¹⁸O maximum (‰)", min_value=-25.0, max_value=8.0,
-                                           value=isotope_defaults[1], step=0.1, key=f"sal_d18o_axis_d18o_max::{ref_data}")
+                                           **sal_settings.widget_default(f'sal_d18o_axis_d18o_max::{ref_data}', isotope_defaults[1]), step=0.1, key=f"sal_d18o_axis_d18o_max::{ref_data}")
             if sal_min >= sal_max or d18O_min >= d18O_max:
                 st.warning("Each axis minimum must be less than its maximum.")
                 st.stop()
@@ -550,6 +569,7 @@ def main():
             # 表記のみを切り替え、データや目盛りの数値は変更しない。
             isotope_label_style = st.selectbox(
                 "Isotope label style", envgeo_utils.ISOTOPE_LABEL_STYLES,
+                **sal_settings.select_default('sal_d18o_isotope_label_style', 0, envgeo_utils.ISOTOPE_LABEL_STYLES),
                 key="sal_d18o_isotope_label_style",
                 help="Changes isotope figure and map labels only; values remain the same.",
             )
@@ -560,7 +580,7 @@ def main():
                     "Fig width (x)",
                     min_value=4,
                     max_value=24,
-                    value=12,
+                    **sal_settings.widget_default('sal_d18o_fig_width_x', 12),
                     step=1,
                     key="sal_d18o_fig_width_x",
                     help="Adjust the width of the Matplotlib salinity-d18O figure.",
@@ -570,7 +590,7 @@ def main():
                     "Fig height (y)",
                     min_value=4,
                     max_value=24,
-                    value=9,
+                    **sal_settings.widget_default('sal_d18o_fig_height_y', 9),
                     step=1,
                     key="sal_d18o_fig_height_y",
                     help="Adjust the height of the Matplotlib salinity-d18O figure.",
@@ -582,7 +602,7 @@ def main():
                     "Tick font size",
                     min_value=6,
                     max_value=32,
-                    value=15,
+                    **sal_settings.widget_default('sal_d18o_tick_font_size', 15),
                     step=1,
                     key="sal_d18o_tick_font_size",
                     help="Adjust the tick-label font size.",
@@ -592,7 +612,7 @@ def main():
                     "Label font size",
                     min_value=6,
                     max_value=32,
-                    value=16,
+                    **sal_settings.widget_default('sal_d18o_label_font_size', 16),
                     step=1,
                     key="sal_d18o_label_font_size",
                     help="Adjust the axis-label and colorbar-label font size.",
@@ -604,7 +624,7 @@ def main():
                     "X tick count",
                     min_value=3,
                     max_value=30,
-                    value=9,
+                    **sal_settings.widget_default('sal_d18o_x_tick_count', 9),
                     step=1,
                     key="sal_d18o_x_tick_count",
                     help="Adjust the number of major tick marks on the salinity axis.",
@@ -614,7 +634,7 @@ def main():
                     "Y tick count",
                     min_value=3,
                     max_value=30,
-                    value=9,
+                    **sal_settings.widget_default('sal_d18o_y_tick_count', 9),
                     step=1,
                     key="sal_d18o_y_tick_count",
                     help="Adjust the number of major tick marks on the d18O axis.",
@@ -651,7 +671,6 @@ def main():
             f"({len(uploaded_df) - plotted_uploads:,} excluded; see filtered uploaded data for reasons).]"
         )
     plt.rcParams["font.size"] = sld_font_size_tick
-    
     fig_size = [sld_fig_size_x, sld_fig_size_y]
     fig_dpi = 150
     ax_length = 15
@@ -1152,7 +1171,7 @@ def main():
         map_mode = st.radio(
             "Map style",
             envgeo_utils.MAP_MODE_OPTIONS,
-            index=envgeo_utils.MAP_MODE_DEFAULT_INDEX,
+            **sal_settings.select_default('map_style_31_auto', envgeo_utils.MAP_MODE_DEFAULT_INDEX, envgeo_utils.MAP_MODE_OPTIONS),
             horizontal=True,
             key="map_style_31_auto",
             help=getattr(envgeo_utils, "MAP_STYLE_HELP_TEXT", "Choose the background map style for the sampling-location map."),
@@ -1421,7 +1440,29 @@ def main():
             st.download_button("Download filtered uploaded data (CSV)" if is_upload else "Download filtered reference data (CSV)", table.to_csv(index=False).encode("utf-8-sig"),
                                file_name="salinity_d18o_uploaded.csv" if is_upload else "salinity_d18o_reference.csv",
                                mime="text/csv", key="sal_d18o_download_uploaded" if is_upload else "sal_d18o_download_reference")
-    
+    # Settings export / 設定の保存
+    if not embedded_in_integrated:
+        st.subheader('Save salinity–δ¹⁸O settings')
+        st.write('Save the current data selection, filters, figure and regression settings as JSON. Restore them from the sidebar. The original data are **not included**.')
+        st.caption('If you used uploaded data, keep the **original CSV or Excel file** and upload it again before restoring the settings.')
+        prepared = datetime.now(timezone.utc)
+        saved = sal_settings.make_snapshot(ref_data, df_original, uploaded_raw,
+            st.session_state.get(envgeo_utils._uploaded_filter_state_key('sal_d18o'), {}), st.session_state, version)
+        saved['settings_prepared_at_utc'] = prepared.isoformat(timespec='microseconds')
+        saved['code_sha256'] = sal_settings.code_fingerprints()
+        filename = f"salinity_d18o_settings_{prepared.strftime('%Y%m%dT%H%M%S_%fZ')}.json"
+        st.caption('The filename uses the settings preparation time in UTC.')
+        try:
+            settings_json = json.dumps(saved, ensure_ascii=False, allow_nan=False, default=lambda value: value.item())
+            sal_settings.validate(json.loads(settings_json))
+        except (ValueError, TypeError) as exc:
+            message = str(exc)
+            if message in ('Required uploaded-data column assignments are missing or duplicated.', 'Uploaded-data settings are incomplete or unsupported.'):
+                message = ('Assign different uploaded columns for salinity and δ¹⁸O, or clear shared uploaded data before saving.')
+            st.warning(f'Settings cannot be saved yet: {message}')
+        else:
+            envgeo_settings_compat.render_settings_download('Download salinity–δ¹⁸O settings (JSON)', settings_json.encode('utf-8'), filename, key='sal_d18o_settings_json')
+
 
 if __name__ == '__main__':
     main()

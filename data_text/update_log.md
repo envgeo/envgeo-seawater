@@ -11,6 +11,7 @@ Detailed development log for recent EnvGeo-Seawater updates.
 
 ### Recent changes and representative checks
 
+- Added settings JSON for Salinity–δ¹⁸O Relationship, including filters, plot and regression settings and uploaded-data column mapping and marker style. Compatible settings are applied once after input checks; the original data are not included.
 - Added `xlrd` to the standard dependencies so XLS files can be read alongside CSV and XLSX files.
 - Standardized the salinity label as “Salinity” in T–S and Salinity–δ¹⁸O figure titles and horizontal axes.
 - The T–S diagram currently offers density contour intervals of 0.2, 0.5, 1.0 or 2.0 kg m⁻³, or None; the default is 1.0 kg m⁻³.
