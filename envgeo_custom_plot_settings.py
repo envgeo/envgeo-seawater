@@ -316,6 +316,17 @@ def preview_saved_filter_rows(snapshot, bundled, uploaded):
         assignments = {target: source for target, source in snapshot['upload']['mapping'].items()
                        if source != envgeo_user_data.COLUMN_NOT_ASSIGNED}
         mapped = envgeo_utils.apply_uploaded_column_mapping(uploaded.copy(), assignments)
+    reason, reference, upload = preview_filter_rows(filters, bundled, mapped)
+    if reason:
+        return reason, reference, upload
+    return check_selected_columns(snapshot, reference, upload), reference, upload
+
+
+def preview_filter_rows(filters, bundled, mapped):
+    """Preview shared sidebar filters on prepared inputs without changing them.
+
+    整形済みデータで共通フィルターを試算し、入力は変更しない。
+    """
     frame = envgeo_utils.combine_reference_and_uploaded_for_filtering(bundled, mapped)
     frame = frame.copy()
     required = ('Dataset', 'Transect', 'Year', 'Month', 'Longitude_degE', 'Latitude_degN',
@@ -411,7 +422,7 @@ def preview_saved_filter_rows(snapshot, bundled, uploaded):
             default, bounds = (low, high), (low, high)
         apply_range(column, restored_range(key, default, *bounds))
     reference, upload = envgeo_utils.split_uploaded_rows(frame, envgeo_utils.UPLOADED_DATA_LABEL)
-    return check_selected_columns(snapshot, reference, upload), reference, upload
+    return None, reference, upload
 
 
 def prepare_restore(snapshot, bundled, uploaded):

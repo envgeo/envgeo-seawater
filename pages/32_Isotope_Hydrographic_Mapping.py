@@ -16,7 +16,9 @@ version = "1.3.6.dev0"
 fig_title = "envgeo-seawater-database"
 
 import io
+import json
 import math
+from datetime import datetime, timezone
 
 import cartopy.crs as ccrs
 import cartopy.io.shapereader as shapereader
@@ -31,8 +33,11 @@ import streamlit as st
 from scipy.interpolate import griddata
 
 import envgeo_assets
+import envgeo_mapping_settings
+import envgeo_settings_compat
 import envgeo_user_data
 import envgeo_utils
+from envgeo_ts_settings import select_default, widget_default
 
 UPLOAD_COLOR_COLUMN = "__mapping_upload_color"
 UPLOAD_COLOR_CHOICE = "mapping_upload_color_source"
@@ -296,7 +301,9 @@ def main():
     # =============================================================================
     # Page header / ページ見出し
     # =============================================================================
+    envgeo_mapping_settings.apply_pending()
     envgeo_utils.page_heading('Isotope & Hydrographic Mapping', version)
+    restore_slot = st.sidebar.empty()
     st.caption(
         "Map d18O, dD, d-excess, salinity, temperature, and related seawater parameters."
     )
@@ -309,7 +316,16 @@ def main():
     data_source_AROUND_JAPAN = envgeo_utils.data_source_AROUND_JAPAN
     data_source_GLOBAL = envgeo_utils.data_source_GLOBAL
 
-    ref_data = st.radio("Data source (see Home > About):", (data_source_ENVGEO, data_source_AROUND_JAPAN, data_source_GLOBAL), horizontal=True)
+    sources = (data_source_ENVGEO, data_source_AROUND_JAPAN, data_source_GLOBAL)
+    ref_data = st.radio("Data source (see Home > About):", sources,
+                        **select_default('mapping_data_source', 0, sources),
+                        key='mapping_data_source', horizontal=True)
+    if st.session_state.get('mapping_restored_source') not in (None, ref_data):
+        if st.session_state.get('mapping_seen_json') is not None:
+            st.session_state['mapping_blocked_json'] = st.session_state['mapping_seen_json']
+        for key in ('mapping_restored_filters', 'mapping_restored_source', 'mapping_restore_generation'):
+            st.session_state.pop(key, None)
+        st.info('The data source changed, so restored filters were cleared.')
 
     # -----------------------------------------------------------------------------
     # Attribution / 出典表示
@@ -335,6 +351,7 @@ def main():
     if df1.empty:
         st.warning("No data available for the selected conditions.")
         return
+    bundled_original = df1.copy()
 
     embedded_in_integrated = (
         st.session_state.get(envgeo_utils.INTEGRATED_EMBEDDED_PAGE_KEY)
@@ -348,7 +365,12 @@ def main():
             "Longitude and latitude columns are required to plot uploaded "
             "locations on the map. The currently selected map parameter "
             "(d18O, dD, etc.) is used for color when available.",
+            clear_with_callback=True,
         )
+    uploaded_original = uploaded_df.copy()
+    if not embedded_in_integrated:
+        with restore_slot.container():
+            envgeo_mapping_settings.render_settings_inspection(uploaded_original, version)
     uploaded_df = envgeo_user_data.render_column_controls(
         uploaded_df,
         {
@@ -396,10 +418,16 @@ def main():
          allow_upload_geographic_bypass=True,
          details_expander_label="📊 Details and statistics of filtered data (CSV download)",
          area_preset_key="mapping_filter_area_preset",
+         restored_filters=st.session_state.get('mapping_restored_filters'),
+         restore_prefix=(f"mapping_restore::{st.session_state['mapping_restore_generation']}" if 'mapping_restore_generation' in st.session_state else None),
      )
     # Apply a named filter to the static-map initial view once.
     # 地域フィルターの変更時だけ静的地図の初期表示を連動する。
-    filter_area = st.session_state.get("mapping_filter_area_preset", envgeo_utils.AREA_FILTER_MANUAL)
+    # Read the effective selection recorded by the sidebar, including restored widgets.
+    # 復元用ウィジェットを含め、サイドバーが記録した実際の選択値を使う。
+    filter_area = st.session_state.get(
+        envgeo_utils._uploaded_filter_state_key('isotope_mapping'), {}
+    ).get('area_filter_preset', envgeo_utils.AREA_FILTER_MANUAL)
     previous_filter_area = st.session_state.get("mapping_last_filter_area_preset")
     if filter_area != previous_filter_area:
         if filter_area in envgeo_utils.MAP_REGION_PRESETS:
@@ -535,7 +563,8 @@ def main():
                 parameter_choice = st.selectbox(
                     "Mapped parameter",
                     parameter_options,
-                    index=0,
+                    **select_default('mapping_mapped_parameter', 0, parameter_options),
+                    key='mapping_mapped_parameter',
                     help=(
                         "Choose the seawater parameter plotted on the map. "
                         "The static map requires a value; the sampling location map "
@@ -552,13 +581,14 @@ def main():
                 selected_colormap_label = st.selectbox(
                     "Colormap",
                     list(colormap_options.keys()),
-                    index=list(colormap_options.keys()).index("Jet"),
+                    **select_default('mapping_colormap', list(colormap_options.keys()).index("Jet"), list(colormap_options.keys())),
+                    key='mapping_colormap',
                     help=(
                         "Choose the color palette used for parameter maps. "
                         "cmocean palettes are designed for oceanographic data."
                     ),
                 )
-                reverse_colormap = st.checkbox("Reverse colormap", value=False, key="mapping_reverse_colormap")
+                reverse_colormap = st.checkbox("Reverse colormap", **widget_default('mapping_reverse_colormap', False), key="mapping_reverse_colormap")
             map_plotly_colorscale = envgeo_utils.get_plotly_colormap(
                 parameter_display,
                 selected_colormap_label,
@@ -584,7 +614,7 @@ def main():
                 # 地図範囲や中心を変更しても欠損地点の表示設定を保持する。
                 show_nodata_uploaded = st.checkbox(
                     f"Show uploaded points without {parameter_display} values",
-                    value=True,
+                    **widget_default('mapping_show_nodata_uploaded', True),
                     key="mapping_show_nodata_uploaded",
                     help="Show or hide uploaded points without the selected value in the static map. The sampling location map has its own legend controls.",
                 )
@@ -630,7 +660,7 @@ def main():
                 region_preset = st.selectbox(
                     "Region preset",
                     region_preset_options,
-                    index=0,
+                    **select_default('mapping_region_preset', 0, region_preset_options),
                     key="mapping_region_preset",
                     on_change=select_center_for_region_preset,
                     help=(
@@ -718,7 +748,7 @@ def main():
                     "Map Longitude",
                     lon_slider_min,
                     lon_slider_max,
-                    map_lon_default,
+                    **widget_default(f'{map_state_key}::longitude', tuple(map_lon_default)),
                     step=1,
                     key=f"{map_state_key}::longitude",
                 )
@@ -727,7 +757,7 @@ def main():
                     "Map Latitude",
                     lat_slider_min,
                     lat_slider_max,
-                    map_lat_default,
+                    **widget_default(f'{map_state_key}::latitude', tuple(map_lat_default)),
                     step=1,
                     key=f"{map_state_key}::latitude",
                 )
@@ -740,14 +770,14 @@ def main():
                 with color_min_col:
                     color_minimum = st.number_input(
                         "Color minimum", min_value=float(color_range_min),
-                        max_value=float(color_range_max), value=float(color_range_default[0]),
+                        max_value=float(color_range_max), **widget_default(f'{map_state_key}::color_min::{color_key_suffix}', float(color_range_default[0])),
                         step=color_input_step, format=color_input_format,
                         key=f"{map_state_key}::color_min::{color_key_suffix}",
                     )
                 with color_max_col:
                     color_maximum = st.number_input(
                         "Color maximum", min_value=float(color_range_min),
-                        max_value=float(color_range_max), value=float(color_range_default[1]),
+                        max_value=float(color_range_max), **widget_default(f'{map_state_key}::color_max::{color_key_suffix}', float(color_range_default[1])),
                         step=color_input_step, format=color_input_format,
                         key=f"{map_state_key}::color_max::{color_key_suffix}",
                     )
@@ -759,7 +789,7 @@ def main():
             # Let publication figures omit headings without changing their data.
             # 図のデータを変えず、タイトルの表示だけを切り替える。
             show_map_title = st.checkbox(
-                "Show figure title", value=True, key="mapping_show_figure_title",
+                "Show figure title", **widget_default('mapping_show_figure_title', True), key="mapping_show_figure_title",
                 help="Show or hide the static map title; labels remain visible.",
             )
             # Pair related label and colorbar controls in two columns.
@@ -775,7 +805,7 @@ def main():
                     "Colorbar font size",
                     min_value=8,
                     max_value=20,
-                    value=12,
+                    **widget_default(f'{map_state_key}::colorbar_font_size', 12),
                     step=1,
                     key=f"{map_state_key}::colorbar_font_size",
                     help="Adjust the label and tick font size of the parameter colorbar.",
@@ -788,7 +818,7 @@ def main():
                     "Colorbar thickness",
                     min_value=2,
                     max_value=10,
-                    value=4,
+                    **widget_default(f'{map_state_key}::colorbar_thickness', 4),
                     step=1,
                     key=f"{map_state_key}::colorbar_thickness",
                     help=(
@@ -801,7 +831,7 @@ def main():
                     "Colorbar length",
                     min_value=40,
                     max_value=100,
-                    value=50 if ref_data in (data_source_ENVGEO, data_source_AROUND_JAPAN) else 90,
+                    **widget_default(f'{map_state_key}::colorbar_length', 50 if ref_data in (data_source_ENVGEO, data_source_AROUND_JAPAN) else 90),
                     step=1,
                     key=f"{map_state_key}::colorbar_length",
                     help=(
@@ -814,7 +844,7 @@ def main():
             legend_col, legend_location_col = st.columns(2)
             with legend_col:
                 show_source_legend = st.checkbox(
-                    'Show data source legend', value=False, key='mapping_show_source_legend',
+                    'Show data source legend', **widget_default('mapping_show_source_legend', False), key='mapping_show_source_legend',
                     help='Show which markers represent reference and uploaded data on the static map.')
             with legend_location_col:
                 source_legend_position = st.selectbox(
@@ -827,13 +857,13 @@ def main():
             longitude_tick_col, latitude_tick_col = st.columns(2)
             with longitude_tick_col:
                 longitude_tick_spacing = st.number_input(
-                    "Longitude grid spacing (°)", min_value=0.0, max_value=180.0, value=0.0, step=1.0,
+                    "Longitude grid spacing (°)", min_value=0.0, max_value=180.0, **widget_default('mapping_longitude_tick_spacing', 0.0), step=1.0,
                     key="mapping_longitude_tick_spacing",
                     help="Spacing in degrees between longitude gridlines; 0 uses automatic spacing.",
                 )
             with latitude_tick_col:
                 latitude_tick_spacing = st.number_input(
-                    "Latitude grid spacing (°)", min_value=0.0, max_value=90.0, value=0.0, step=1.0,
+                    "Latitude grid spacing (°)", min_value=0.0, max_value=90.0, **widget_default('mapping_latitude_tick_spacing', 0.0), step=1.0,
                     key="mapping_latitude_tick_spacing",
                     help="Spacing in degrees between latitude gridlines; 0 uses automatic spacing.",
                 )
@@ -843,7 +873,7 @@ def main():
                 st.error("Grid spacing must be 0 (automatic) or at least 0.1°.")
                 st.stop()
             grid_tick_font_size = st.number_input(
-                "Map tick font size", min_value=6, max_value=30, value=15, step=1,
+                "Map tick font size", min_value=6, max_value=30, **widget_default('mapping_tick_font_size', 15), step=1,
                 key="mapping_tick_font_size",
                 help="Font size for longitude and latitude labels on the static map.",
             )
@@ -1459,7 +1489,7 @@ def main():
         map_mode = st.radio(
             "Map style",
             envgeo_utils.MAP_MODE_OPTIONS,
-            index=envgeo_utils.MAP_MODE_DEFAULT_INDEX,
+            **select_default('map_style_32_auto', envgeo_utils.MAP_MODE_DEFAULT_INDEX, envgeo_utils.MAP_MODE_OPTIONS),
             horizontal=True,
             key="map_style_32_auto",
             help=getattr(envgeo_utils, "MAP_STYLE_HELP_TEXT", "Choose the background map style for the sampling-location map."),
@@ -1662,6 +1692,38 @@ def main():
         condition_reason=('Invalid coordinates or outside the displayed map extent' if static_map_available
                           else f'No valid {parameter_display} values with valid coordinates for the static map'),
     )
+
+    # Settings export / 設定の保存
+    if not embedded_in_integrated:
+        st.subheader('Save mapping settings')
+        st.write('Save the current data selection, filters, map ranges, colors and marker settings as JSON. The original data are **not included**.')
+        st.caption('If you used uploaded data, keep the **original CSV or Excel file** and upload it again before restoring. The filename uses the settings preparation time in UTC.')
+        display = {'map_type': map_type, 'map_center': center_option, 'mapped_parameter': parameter_choice,
+                   'region_preset': region_preset, 'longitude_range': list(map_lon_raw),
+                   'latitude_range': list(map_lat_raw), 'colormap': selected_colormap_label,
+                   'reverse_colormap': reverse_colormap, 'color_range': list(selected_color_range),
+                   'show_upload_missing': show_nodata_uploaded, 'show_title': show_map_title,
+                   'isotope_style': isotope_style, 'colorbar_font_size': colorbar_font_size,
+                   'colorbar_thickness': colorbar_thickness_value, 'colorbar_length': colorbar_length_value,
+                   'show_legend': show_source_legend, 'legend_position': source_legend_position,
+                   'longitude_tick_spacing': longitude_tick_spacing, 'latitude_tick_spacing': latitude_tick_spacing,
+                   'tick_font_size': grid_tick_font_size, 'map_style': map_mode}
+        try:
+            snapshot = envgeo_mapping_settings.make_snapshot(
+                ref_data, bundled_original, uploaded_original,
+                st.session_state.get(envgeo_utils._uploaded_filter_state_key('isotope_mapping'), {}),
+                display, st.session_state, version)
+            prepared = datetime.now(timezone.utc)
+            snapshot['settings_prepared_at_utc'] = prepared.isoformat(timespec='microseconds')
+            data = json.dumps(snapshot, ensure_ascii=False, allow_nan=False,
+                              default=lambda value: value.item()).encode('utf-8')
+            envgeo_mapping_settings.validate(json.loads(data))
+        except (ValueError, TypeError, OverflowError) as exc:
+            st.warning(f'Settings cannot be saved yet: {exc}')
+        else:
+            filename = f"mapping_settings_{prepared.strftime('%Y%m%dT%H%M%S_%fZ')}.json"
+            envgeo_settings_compat.render_settings_download('Download mapping settings (JSON)', data, filename,
+                                                            key='mapping_settings_json')
     
   
     

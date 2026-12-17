@@ -46,6 +46,19 @@ The static map **Legend** controls let you show or hide the legend and choose it
 - Filtered dataset table
 - Uploaded-data quality check and foreground overlay when applicable
 
+## Saving and Restoring Settings
+
+1. After changing filters, select **Apply settings** and wait for the page to finish updating. Under **Save mapping settings**, select **Prepare settings JSON**, then download the prepared file. The filename includes the preparation time in UTC.
+2. If the settings used an upload, first upload the original CSV or Excel file. Select the JSON under **Restore mapping settings (JSON)** in the sidebar. Compatible settings are applied automatically once; remove and select the JSON again to reapply them.
+
+The JSON records the data selection and filters, map type and parameter, static-map extent, colors, legend and colorbar, location-map style, and uploaded-data column assignments and marker appearance. It records fingerprints and app-version and code information, but **does not include the original data**. Keep the original file: changes to values, columns, column order or row order may prevent restoration.
+
+Invalid settings, unavailable columns or datasets, mismatched data, or filters selecting no rows stop automatic restoration with a reason. If the JSON was saved without an upload, clear the shared upload and select the JSON again. A rejected JSON is not applied; previously restored filters and map settings remain and may have been edited since restoration. After changing the bundled-data source, or removing and reloading the upload, remove and select the JSON again to restore its saved settings. **Clear restored filters and selected JSON** clears those filters and the JSON selection while retaining the current map settings and shared upload.
+
+Removing uploaded data can change upload-dependent map settings, including the selected color column and column assignments. To restore them, reload the original data, remove the selected JSON, and select it again.
+
+The contour grid and image are not stored in JSON. A restored Contour Map is recalculated from the current data and code using the saved settings. The static-map extent affects the interpolation grid. A different app version or code is reported; results can also differ with dependencies. A data-match message does not compare the current filters or map settings. Interactive location-map zoom, pan and legend toggles are not saved.
+
 ## Notes And Limitations
 
 - For interpolation inputs, methods, and limitations, see the [Mapping contour calculation notes](../Mapping_Contour_Method.md).
