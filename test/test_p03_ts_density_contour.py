@@ -6,10 +6,9 @@ contour overlay pilot.
 
 Scope: pages/03_[Interactive]_2Dplus_Visualizer.py
 
-These tests do NOT run the Streamlit app (no AppTest dependency) and do NOT
-require a network connection or external data files.  They verify that the
-source code of page 03 contains the key implementation details agreed in the
-pilot specification.
+Most tests inspect the page source. The default-interval test runs the page
+with Streamlit AppTest to check the actual initial control value.
+大半はソースを確認し、既定間隔はAppTestで画面の初期値を確認する。
 
 Pilot specification summary:
   - Uses go.Contour (physical isolines), NOT px.density_contour (point density).
@@ -147,9 +146,24 @@ class TestSelectbox:
     def test_selectbox_option_10(self):
         assert "1.0" in _src, "Contour interval option 1.0 not found"
 
-    def test_selectbox_default_index_2(self):
-        assert 'st.session_state.get("p03_ts_interval_saved", 1.0)' in _src
-        assert 'index=intervals.index(ts_contour_interval)' in _src
+    def test_selectbox_default_interval(self):
+        """The T–S controls initially show a 1.0 interval.
+
+        T–S図の操作欄で等値線間隔の初期値が1.0であることを確認する。
+        """
+        from streamlit.testing.v1 import AppTest
+
+        app = AppTest.from_file(str(PAGE_PATH), default_timeout=120).run(timeout=120)
+        assert not app.exception
+        next(widget for widget in app.radio if widget.label == 'Plot type').set_value(
+            'Temperature–Salinity (T–S) diagram'
+        )
+        app.run(timeout=120)
+        assert not app.exception
+        assert next(widget.value for widget in app.checkbox if widget.label == 'Show density contours') is True
+        interval = next(widget for widget in app.selectbox
+                        if widget.label == 'Density contour interval (approx. σ0)')
+        assert interval.value == 1.0
 
     def test_selectbox_options_list(self):
         # options=[0.2, 0.5, 1.0]

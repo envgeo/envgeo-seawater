@@ -11,6 +11,8 @@ Detailed development log for recent EnvGeo-Seawater updates.
 
 ### Recent changes and representative checks
 
+- Added settings JSON for the active Interactive 2D+ view, including filters, figure and linked-map settings, and uploaded-data column assignments and markers. Compatible inputs are checked before one-time restoration; original data and interactive selections are not included.
+- Added guidance in Interactive 2D+ to check the dataset selection and filters when no uploaded rows remain but reference data are available.
 - Fixed Custom Parameter Plot so a scatter plot with no valid axis pairs does not interrupt the sampling-location map, CSV or settings JSON when an uploaded column is used for color.
 - Added settings JSON for Isotope & Hydrographic Mapping, including filters, map display and uploaded-data assignments and markers. Compatible inputs are checked before one-time restoration; contour grids are recalculated rather than stored, and original data are not included.
 - Fixed Mapping settings restoration for regions crossing the antimeridian so the figure title and sampling-location map use the restored geographic preset. Clarified the notices after changing data sources or removing uploaded data, including how to reselect the JSON.

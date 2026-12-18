@@ -26,7 +26,7 @@ maps for selected reference and uploaded datasets.
   reference contour lines on the T–S diagram (0.2, 0.5, or 1.0 kg m⁻³;
   default 1.0 kg m⁻³). Available only in the Temperature–Salinity view.
 - **Show density contours** — show or hide the approximate σ0 reference lines
-- **Regression line** for salinity-d18O view
+- **Regression line** — available for the salinity–δ¹⁸O, δD–δ¹⁸O and Custom views
 - **Map controls / Map style**
 
 ## Outputs
@@ -39,6 +39,16 @@ maps for selected reference and uploaded datasets.
 - Filtered dataset table
 - Box/Lasso-selected dataset table
 
+## Save and restore settings (JSON)
+
+The JSON records the data source and filters, the **currently displayed plot type** and its figure settings, including colors, marker and font sizes, regression or T–S density contours where available, and the linked map style. For uploaded data it also records column assignments and marker appearance. It does **not** contain the original data, the settings of other plot types, selected points, or interactive zoom and pan positions.
+
+1. Set the filters and figure controls, then choose **Prepare settings JSON** under **Save interactive 2D+ settings**. Download the prepared file from the dialog. Its filename uses the preparation time in UTC.
+2. To restore, first upload the original CSV or Excel file if one was used, then select the JSON under **Restore interactive 2D+ settings (JSON)** in the sidebar. The app checks the saved data and selected columns before automatically applying compatible settings once.
+3. If the JSON is invalid, the input data or required columns differ, or the saved filters leave no usable data, a notice explains why the settings were not applied. The file is not applied partially. An app-version or code difference is also reported when the information is available; it does not by itself prevent restoration.
+
+**Clear restored filters and selected JSON** clears the restored filters and the selected JSON; the current figure settings remain. Switching the data source also clears restored filters. To restore again, remove the selected JSON if necessary and select it again. Removing or replacing uploaded data can reset settings that depend on its columns; reload the original data and reselect the JSON to restore them.
+
 ## Notes And Limitations
 
 - The regression line is intended for quick visual reference.
@@ -46,6 +56,7 @@ maps for selected reference and uploaded datasets.
 - When uploaded data are present, reference points may temporarily disappear after selection. Click the zoom-in or zoom-out button once to refresh the display. After adjusting an existing box, draw a new box to update the selected points, map and CSV.
 - Very dense selections may be slower on older computers.
 - Uploaded data are kept only for the current Streamlit session. Plotting requires valid axis values; color-missing reference and uploaded points can be shown or hidden separately. Fixed-color uploaded points do not need a color value unless it is also an axis. The map also requires valid coordinates.
+- If reference rows remain but no uploaded rows match the current selection and filters, a notice suggests checking the dataset selection and filter conditions. Adjust them and select **Apply settings** to include uploaded rows again. If no rows remain at all, the page displays **no data found**.
 - The T–S diagram density contour lines are **approximate σ0 reference
   contours**, not pointwise sample density. They are computed by passing
   Practical Salinity (≈ Absolute Salinity) and in-situ temperature

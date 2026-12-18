@@ -200,6 +200,32 @@ def test_interactive_pages_include_uploaded_rows_and_separate_export(page_name):
     assert envgeo_utils.QUALITY_ORIGINAL_VALUE_COLUMN in uploaded_table.columns
 
 
+def test_2d_explains_when_filters_exclude_uploaded_data():
+    """Show guidance only while the uploaded rows are filtered out.
+
+    アップロード行が絞り込まれた間だけ案内し、条件を戻すと消える。
+    """
+    app = _run_page('03_[Interactive]_2Dplus_Visualizer.py', {
+        'Longitude_degE': [135.], 'Latitude_degN': [35.],
+        'Depth_m': [900.], 'Salinity': [34.], 'd18O': [-0.3],
+    })
+    message = 'No uploaded data match the current selection and filters.'
+    assert not app.exception
+    assert not any(message in item.value for item in app.info)
+    depth = next(item for item in app.slider if item.label == 'Water Depth (m)')
+    original_range = depth.value
+    depth.set_value((original_range[0], min(100, original_range[1])))
+    next(item for item in app.button if item.label == 'Apply settings!').click()
+    app.run(timeout=60)
+    assert not app.exception
+    assert any(message in item.value for item in app.info)
+    next(item for item in app.slider if item.label == 'Water Depth (m)').set_value(original_range)
+    next(item for item in app.button if item.label == 'Apply settings!').click()
+    app.run(timeout=60)
+    assert not app.exception
+    assert not any(message in item.value for item in app.info)
+
+
 def test_2d_custom_uploaded_numeric_column_is_available_as_axis(monkeypatch):
     import io
     import streamlit as st

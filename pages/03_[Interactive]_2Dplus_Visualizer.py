@@ -11,6 +11,8 @@ Last reviewed: 2026-09-30
 """
 
 import math
+import json
+from datetime import datetime, timezone
 
 import gsw  # Gibbs SeaWater / TEOS-10 for approximate σ0 reference contours only. / 近似σ0参照等値線だけに用いる。
 import numpy as np
@@ -21,6 +23,9 @@ import streamlit as st
 
 import envgeo_utils
 import envgeo_user_data
+import envgeo_interactive_2d_settings as settings_2d
+import envgeo_settings_compat
+from envgeo_ts_settings import select_default, widget_default
 
 # =============================================================================
 # Page configuration and plot parameters / ページ設定と描画パラメータ
@@ -94,6 +99,7 @@ def render_color_controls(df, key_prefix, uploaded_df=None):
         selected_label = st.selectbox(
             "Color parameter",
             list(col_map.keys()),
+            **select_default(f'{key_prefix}_color_filtered', 0, list(col_map)),
             key=f"{key_prefix}_color_filtered",
             help=getattr(
                 envgeo_utils,
@@ -115,14 +121,14 @@ def render_color_controls(df, key_prefix, uploaded_df=None):
         selected_colormap_label = st.selectbox(
             "Colormap",
             colormap_labels,
-            index=default_index,
+            **select_default(f'{key_prefix}_colormap', default_index, colormap_labels),
             key=f"{key_prefix}_colormap",
             help=(
                 "Choose the color palette used for the filtered plot and matching map. "
                 "cmocean palettes are designed for oceanographic data."
             ),
         )
-        reverse_colormap = st.checkbox("Reverse colormap", value=False, key=f"{key_prefix}_reverse_colormap")
+        reverse_colormap = st.checkbox("Reverse colormap", **widget_default(f'{key_prefix}_reverse_colormap', False), key=f"{key_prefix}_reverse_colormap")
     colorscale = envgeo_utils.get_plotly_colormap(target_column, selected_colormap_label, reverse=reverse_colormap)
     return selected_label, target_column, colorscale
 
@@ -185,9 +191,9 @@ def add_regression_line(fig, df, x_col, y_col, line_name="Regression line"):
     return stats_text
 
 def render_regression_stats(stats_text):
-    """Render compact regression statistics beside the control.
+    """Render compact regression statistics below the plot.
 
-    操作欄の横に簡潔な回帰統計量を表示します。
+    図の下に簡潔な回帰統計量を表示します。
     """
     if not stats_text:
         st.caption("Regression unavailable")
@@ -197,6 +203,7 @@ def render_regression_stats(stats_text):
         f"""
         <div style="
             margin-top: 0.18rem;
+            margin-bottom: 0.6rem;
             padding: 0.38rem 0.55rem;
             border: 1px solid #d1d5db;
             border-radius: 6px;
@@ -596,6 +603,8 @@ def render_coordinate_selection(df, color_col, colorscale, uploaded_style, isoto
 
 
 def main():
+    settings_2d.apply_pending()
+    restore_slot = st.sidebar.empty()
     # -------------------------------------------------------------------------
     # Page introduction / ページの概要
     # -------------------------------------------------------------------------
@@ -620,7 +629,16 @@ def main():
     
 
     # Reference-data selection / 参照データ選択
-    ref_data = st.radio("Data source (see Home > About)", (data_source_ENVGEO, data_source_AROUND_JAPAN, data_source_GLOBAL), horizontal=True)
+    sources = (data_source_ENVGEO, data_source_AROUND_JAPAN, data_source_GLOBAL)
+    ref_data = st.radio("Data source (see Home > About)", sources,
+                        **select_default('interactive_2d_data_source', 0, sources),
+                        key='interactive_2d_data_source', horizontal=True)
+    if st.session_state.get('interactive_2d_restored_source') not in (None, ref_data):
+        if st.session_state.get('interactive_2d_seen_json') is not None:
+            st.session_state['interactive_2d_blocked_json'] = st.session_state['interactive_2d_seen_json']
+        for key in ('interactive_2d_restored_filters', 'interactive_2d_restored_source', 'interactive_2d_restore_generation'):
+            st.session_state.pop(key, None)
+        st.info('The data source changed, so restored filters were cleared.')
 
     # Citation display / 引用表示
     
@@ -645,6 +663,7 @@ def main():
     if df1.empty:
         st.warning("No data available for the selected conditions.")
         return
+    bundled_original = df1.copy()
 
     
 
@@ -656,7 +675,12 @@ def main():
     # 共通コントロールを適用し、絞り込み後のデータと選択値を受け取る。
     embedded = st.session_state.get(envgeo_utils.INTEGRATED_EMBEDDED_PAGE_KEY) == '03_[Interactive]_2Dplus_Visualizer.py'
     uploaded_df = (envgeo_utils.get_uploaded_data() if embedded else
-                   envgeo_user_data.render_upload_panel('interactive_2d', 'Uploaded data can be explored in the interactive 2D views.'))
+                   envgeo_user_data.render_upload_panel('interactive_2d', 'Uploaded data can be explored in the interactive 2D views.',
+                                                       clear_with_callback=True))
+    uploaded_original = uploaded_df.copy()
+    if not embedded:
+        with restore_slot.container():
+            settings_2d.render_settings_inspection(uploaded_original, version)
     uploaded_df = envgeo_user_data.render_column_controls(uploaded_df, {}, 'interactive_2d', optional_roles={
         'Longitude column (optional)': 'Longitude_degE',
         'Latitude column (optional)': 'Latitude_degN',
@@ -686,7 +710,19 @@ def main():
          ref_data, data_source_ENVGEO, data_source_AROUND_JAPAN,
          uploaded_df=uploaded_df, uploaded_filter_key='interactive_2d',
          uploaded_dataset_label=envgeo_utils.UPLOADED_DATA_LABEL,
-         allow_upload_geographic_bypass=True)
+         allow_upload_geographic_bypass=True,
+         restored_filters=st.session_state.get('interactive_2d_restored_filters'),
+         restore_prefix=(f"interactive_2d_restore::{st.session_state['interactive_2d_restore_generation']}" if 'interactive_2d_restore_generation' in st.session_state else None))
+
+    # Explain when the shared filters exclude the uploaded data.
+    # 共通フィルターでアップロードデータが0件になった場合の案内。
+    if not uploaded_df.empty:
+        _, filtered_upload = envgeo_utils.split_uploaded_rows(df1)
+        if filtered_upload.empty:
+            st.info(
+                "No uploaded data match the current selection and filters. "
+                "Check the dataset selection and filter conditions to display uploaded data."
+            )
 
     # -------------------------------------------------------------------------
     # Plotly coordinate aliases / Plotly用の位置列alias
@@ -729,6 +765,8 @@ def main():
         plot_figure = st.radio(
             "Plot type",
             (fig_type_d18Osal, fig_type_dD_d18O, fig_type_TS, fig_type_custom_xy, fig_type_geo),
+            **select_default('interactive_2d_plot_type_selection', 0, (fig_type_d18Osal, fig_type_dD_d18O, fig_type_TS, fig_type_custom_xy, fig_type_geo)),
+            key='interactive_2d_plot_type_selection',
             horizontal=True,
             help="Choose the interactive Plotly view to display.",
         )
@@ -766,10 +804,10 @@ def main():
                 st.markdown("**Axes**")
                 custom_cols = st.columns(2)
                 with custom_cols[0]:
-                    custom_x = st.selectbox("X axis", numeric_options, index=numeric_options.index("d18O") if "d18O" in numeric_options else 0, key="3d_custom_xy_x")
+                    custom_x = st.selectbox("X axis", numeric_options, **select_default('3d_custom_xy_x', numeric_options.index("d18O") if "d18O" in numeric_options else 0, numeric_options), key="3d_custom_xy_x")
                 with custom_cols[1]:
                     y_default = "dD" if "dD" in numeric_options else numeric_options[min(1, len(numeric_options)-1)]
-                    custom_y = st.selectbox("Y axis", numeric_options, index=numeric_options.index(y_default), key="3d_custom_xy_y")
+                    custom_y = st.selectbox("Y axis", numeric_options, **select_default('3d_custom_xy_y', numeric_options.index(y_default), numeric_options), key="3d_custom_xy_y")
             st.markdown("**Colors**")
             if plot_figure in (fig_type_custom_xy, fig_type_geo):
                 key_prefix = f"fig_custom_xy_{custom_x}_{custom_y}" if plot_figure == fig_type_custom_xy else "fig_locations"
@@ -789,7 +827,7 @@ def main():
                 a, b = st.columns(2)
                 with a:
                     color_choice = st.selectbox(
-                        "Color parameter", color_options, index=color_options.index(default_color),
+                        "Color parameter", color_options, **select_default(f'{key_prefix}_color_mode', color_options.index(default_color), color_options),
                         key=f"{key_prefix}_color_mode",
                         help="Choose the variable used to color the plotted points, or Single color for a uniform color.",
                     )
@@ -807,10 +845,10 @@ def main():
                         labels = list(options)
                         default = labels.index("EnvGeo variable default") if "EnvGeo variable default" in labels else 0
                         palette = st.selectbox(
-                            "Colormap", labels, index=default, key=f"{key_prefix}_colormap",
+                            "Colormap", labels, **select_default(f'{key_prefix}_colormap', default, labels), key=f"{key_prefix}_colormap",
                             help="Choose the color palette used for the plotted points. cmocean palettes are designed for oceanographic data.",
                         )
-                        reverse_colormap = st.checkbox("Reverse colormap", value=False, key=f"{key_prefix}_reverse_colormap")
+                        reverse_colormap = st.checkbox("Reverse colormap", **widget_default(f'{key_prefix}_reverse_colormap', False), key=f"{key_prefix}_reverse_colormap")
                         colorscale = envgeo_utils.get_plotly_colormap(color_col, palette, reverse=reverse_colormap)
             else:
                 prefixes = {fig_type_TS: "fig_TS_zoom", fig_type_d18Osal: "fig_d18O_zoom", fig_type_dD_d18O: "fig_dD_d18O"}
@@ -824,12 +862,12 @@ def main():
             if color_col is not None:
                 missing_cols = st.columns(2)
                 with missing_cols[0]:
-                    uploaded_style['show_reference_missing_color'] = st.checkbox('Show reference points without color values', value=True, key=f'2d_missing_ref::{plot_figure}')
+                    uploaded_style['show_reference_missing_color'] = st.checkbox('Show reference points without color values', **widget_default(f'2d_missing_ref::{plot_figure}', True), key=f'2d_missing_ref::{plot_figure}')
                 with missing_cols[1]:
-                    uploaded_style['show_uploaded_missing_color'] = st.checkbox('Show uploaded points without color values', value=True, key=f'2d_missing_upload::{plot_figure}', help='Fixed-color uploaded points are shown regardless of this option.')
+                    uploaded_style['show_uploaded_missing_color'] = st.checkbox('Show uploaded points without color values', **widget_default(f'2d_missing_upload::{plot_figure}', True), key=f'2d_missing_upload::{plot_figure}', help='Fixed-color uploaded points are shown regardless of this option.')
             st.markdown("**Markers**")
             figure_marker_size = st.number_input(
-                "Scatter marker size (px)", min_value=1, max_value=50, value=6, step=1,
+                "Scatter marker size (px)", min_value=1, max_value=50, **widget_default(f'interactive_2d_marker_size::{plot_figure}', 6), step=1,
                 key=f"interactive_2d_marker_size::{plot_figure}",
                 help="Adjust reference points. Uploaded points use the sidebar marker size unless they match the reference appearance.",
             )
@@ -839,38 +877,38 @@ def main():
                 if plot_figure == fig_type_geo:
                     figure_height = 600
                     figure_tick_font = st.number_input(
-                        "Tick font size (px)", min_value=6, max_value=40, value=12, step=1,
+                        "Tick font size (px)", min_value=6, max_value=40, **widget_default(f'interactive_2d_tick_font::{plot_figure}', 12), step=1,
                         key=f"interactive_2d_tick_font::{plot_figure}",
                         help="Adjust the main plot axis tick labels.",
                     )
                 else:
                     figure_height = st.number_input(
-                        "Figure height (px)", min_value=300, max_value=1600, value=600, step=50,
+                        "Figure height (px)", min_value=300, max_value=1600, **widget_default(f'interactive_2d_height::{plot_figure}', 600), step=50,
                         key=f"interactive_2d_height::{plot_figure}",
                         help="Adjust the main plot height. Its width follows the available screen width.",
                     )
             with size_cols[1]:
                 if plot_figure == fig_type_geo:
                     figure_label_font = st.number_input(
-                        "Label font size (px)", min_value=6, max_value=40, value=14, step=1,
+                        "Label font size (px)", min_value=6, max_value=40, **widget_default(f'interactive_2d_label_font::{plot_figure}', 14), step=1,
                         key=f"interactive_2d_label_font::{plot_figure}",
                         help="Adjust the main plot axis and colorbar labels.",
                     )
                 else:
                     figure_tick_font = st.number_input(
-                        "Tick font size (px)", min_value=6, max_value=40, value=12, step=1,
+                        "Tick font size (px)", min_value=6, max_value=40, **widget_default(f'interactive_2d_tick_font::{plot_figure}', 12), step=1,
                         key=f"interactive_2d_tick_font::{plot_figure}",
                         help="Adjust the main plot axis tick labels.",
                     )
             if plot_figure != fig_type_geo:
                 figure_label_font = st.number_input(
-                    "Label font size (px)", min_value=6, max_value=40, value=14, step=1,
+                    "Label font size (px)", min_value=6, max_value=40, **widget_default(f'interactive_2d_label_font::{plot_figure}', 14), step=1,
                     key=f"interactive_2d_label_font::{plot_figure}",
                     help="Adjust the main plot axis and colorbar labels.",
                 )
             if plot_figure == fig_type_TS:
                 st.markdown("**Density contours**")
-                show_ts_density_contours = st.checkbox("Show density contours", value=True, help="Show approximate σ0 reference contours.", key="p03_ts_show_density_contours")
+                show_ts_density_contours = st.checkbox("Show density contours", **widget_default('p03_ts_show_density_contours', True), help="Show approximate σ0 reference contours.", key="p03_ts_show_density_contours")
                 ts_contour_interval = st.session_state.get("p03_ts_interval_saved", 1.0)
                 if show_ts_density_contours:
                     intervals = [0.2, 0.5, 1.0]
@@ -878,20 +916,66 @@ def main():
                         st.session_state.p03_ts_interval_saved = st.session_state.p03_ts_contour_interval
                     ts_contour_interval = st.selectbox(
                         "Density contour interval (approx. σ0)", options=intervals,
-                        index=intervals.index(ts_contour_interval), format_func=lambda v: f"{v} kg m⁻³",
+                        **select_default('p03_ts_contour_interval', intervals.index(ts_contour_interval), intervals), format_func=lambda v: f"{v} kg m⁻³",
                         help="Spacing between approximate σ0 reference contour lines; these are visual guides, not pointwise sample density.",
                         key="p03_ts_contour_interval", on_change=save_ts_interval,
                     )
             elif plot_figure != fig_type_geo:
                 st.markdown("**Regression**")
                 reg_key = "fig_d18O_zoom_regression_line" if plot_figure == fig_type_d18Osal else (f"fig_custom_xy_{custom_x}_{custom_y}_regression_line" if plot_figure == fig_type_custom_xy else "fig_dD_d18O_regression_line")
-                show_regression = st.checkbox("Regression line", value=False, key=reg_key, help=getattr(envgeo_utils, "REGRESSION_HELP_TEXT", "Add a simple least-squares regression line for quick visual reference."))
+                show_regression = st.checkbox("Regression line", **widget_default(reg_key, False), key=reg_key, help=getattr(envgeo_utils, "REGRESSION_HELP_TEXT", "Add a simple least-squares regression line for quick visual reference."))
                 show_regression_d18o = show_regression
             st.markdown("**Labels**")
-            isotope_style = st.selectbox("Isotope label style", envgeo_utils.ISOTOPE_LABEL_STYLES, key="interactive_2d_isotope_label_style")
+            isotope_style = st.selectbox("Isotope label style", envgeo_utils.ISOTOPE_LABEL_STYLES, **select_default('interactive_2d_isotope_label_style', 0, envgeo_utils.ISOTOPE_LABEL_STYLES), key="interactive_2d_isotope_label_style")
 
     figure_controls = dict(height=figure_height, marker_size=figure_marker_size,
                            tick_font_size=figure_tick_font, label_font_size=figure_label_font)
+
+    # Settings export / 設定の保存
+    def render_settings_export():
+        """Save the active view without embedding input data / 表示中の図の設定を保存する。"""
+        if embedded:
+            return
+        st.subheader('Save interactive 2D+ settings')
+        st.write('Save the current data selection, filters and active figure settings as JSON. The original data are **not included**.')
+        st.caption('Restore settings from the sidebar. If you used uploaded data, keep the **original CSV or Excel file** and upload it again before restoring. The filename uses the settings preparation time in UTC.')
+        views = {fig_type_d18Osal: 'salinity_d18o', fig_type_dD_d18O: 'dd_d18o',
+                 fig_type_TS: 'ts', fig_type_custom_xy: 'custom', fig_type_geo: 'locations'}
+        view = views[plot_figure]
+        prefix = ({fig_type_TS: 'fig_TS_zoom', fig_type_d18Osal: 'fig_d18O_zoom',
+                   fig_type_dD_d18O: 'fig_dD_d18O', fig_type_geo: 'fig_locations'}.get(plot_figure)
+                  or f'fig_custom_xy_{custom_x}_{custom_y}')
+        display = {'view': view, 'color_parameter': color_col or 'Single color',
+                   'colormap': st.session_state.get(f'{prefix}_colormap') if color_col else None,
+                   'reverse_colormap': st.session_state.get(f'{prefix}_reverse_colormap', False),
+                   'show_reference_missing_color': uploaded_style['show_reference_missing_color'],
+                   'show_uploaded_missing_color': uploaded_style['show_uploaded_missing_color'],
+                   'marker_size': figure_marker_size, 'tick_font_size': figure_tick_font,
+                   'label_font_size': figure_label_font, 'isotope_style': isotope_style}
+        if view != 'locations':
+            map_key = {'salinity_d18o': 'ms_d18o', 'ts': 'ms_ts', 'dd_d18o': 'fig_dD_d18O_map_style'}.get(view, f'{prefix}_map_style')
+            display.update(height=figure_height, map_style=st.session_state.get(map_key, envgeo_utils.MAP_MODE_DEFAULT))
+        if view in {'salinity_d18o', 'dd_d18o', 'custom'}:
+            display['regression'] = show_regression
+        if view == 'custom':
+            display.update(x_column=custom_x, y_column=custom_y)
+        if view == 'ts':
+            display.update(show_density_contours=show_ts_density_contours, density_interval=ts_contour_interval)
+        try:
+            snapshot = settings_2d.make_snapshot(ref_data, bundled_original, uploaded_original,
+                st.session_state.get(envgeo_utils._uploaded_filter_state_key('interactive_2d'), {}),
+                display, st.session_state, version)
+            prepared = datetime.now(timezone.utc)
+            snapshot['settings_prepared_at_utc'] = prepared.isoformat(timespec='microseconds')
+            snapshot['code_sha256'] = settings_2d.code_fingerprints()
+            data = json.dumps(snapshot, ensure_ascii=False, allow_nan=False, default=lambda value: value.item()).encode('utf-8')
+            settings_2d.validate(json.loads(data))
+        except (ValueError, TypeError, OverflowError) as exc:
+            st.warning(f'Settings cannot be saved yet: {exc}')
+        else:
+            filename = f"interactive_2d_settings_{prepared.strftime('%Y%m%dT%H%M%S_%fZ')}.json"
+            envgeo_settings_compat.render_settings_download('Download interactive 2D+ settings (JSON)', data, filename,
+                                                            key='interactive_2d_settings_json')
 
     # -------------------------------------------------------------------------
     # Cache control / キャッシュ制御
@@ -976,7 +1060,6 @@ def main():
             return
 
         regression_stats_text = ""
-        regression_stats_col = st.empty()
 
         # ---------------------------------------------------------------------
         # Plot-data preparation / 描画データの準備
@@ -1034,8 +1117,6 @@ def main():
 
         if show_regression:
             regression_stats_text = add_regression_line(fig_xy, df_plot, x_col, y_col)
-            with regression_stats_col:
-                render_regression_stats(regression_stats_text)
 
         fig_xy = unify_plot_layout(
             fig_xy,
@@ -1083,6 +1164,8 @@ def main():
                 config={"scrollZoom": False, "displayModeBar": True},
                 **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
             )
+        if show_regression:
+            render_regression_stats(regression_stats_text)
         selected_points = [
             {"curveNumber": point.get("curve_number", point.get("curveNumber", 0)),
              "pointIndex": point.get("point_index", point.get("pointIndex"))}
@@ -1169,7 +1252,7 @@ def main():
             map_mode = st.radio(
                 "Map style",
                 envgeo_utils.MAP_MODE_OPTIONS,
-                index=envgeo_utils.MAP_MODE_DEFAULT_INDEX,
+                **select_default(f'{key_prefix}_map_style', envgeo_utils.MAP_MODE_DEFAULT_INDEX, envgeo_utils.MAP_MODE_OPTIONS),
                 horizontal=True,
                 key=f"{key_prefix}_map_style",
                 help=getattr(
@@ -1233,6 +1316,7 @@ def main():
         if df_plot_ts.empty:
             st.warning("No valid rows remain for the selected plot settings.")
             show_filtered_plot_tables(df1, required_ts, 'interactive_2d_ts', uploaded_required=upload_required_ts, reference_required=ref_required_ts)
+            render_settings_export()
             return
         for column in dict.fromkeys(required_ts):
             df_plot_ts[column] = pd.to_numeric(df_plot_ts[column], errors="coerce")
@@ -1464,7 +1548,7 @@ def main():
             map_mode_ts = st.radio(
                 "Map style",
                 envgeo_utils.MAP_MODE_OPTIONS,
-                index=envgeo_utils.MAP_MODE_DEFAULT_INDEX,
+                **select_default('ms_ts', envgeo_utils.MAP_MODE_DEFAULT_INDEX, envgeo_utils.MAP_MODE_OPTIONS),
                 horizontal=True,
                 key="ms_ts",
                 help=getattr(
@@ -1544,7 +1628,6 @@ def main():
         if 'd18o_selected_indices' not in st.session_state:
             st.session_state.d18o_selected_indices = []
     
-        regression_stats_col = st.empty()
         regression_stats_text_d18o = ""
 
         # ---------------------------------------------------------------------
@@ -1562,6 +1645,7 @@ def main():
         if df_plot_d18o.empty:
             st.warning("No valid rows remain for the selected plot settings.")
             show_filtered_plot_tables(df1, required_d18o, 'interactive_2d_salinity_d18o', uploaded_required=upload_required_d18o, reference_required=ref_required_d18o)
+            render_settings_export()
             return
         for column in dict.fromkeys(required_d18o):
             df_plot_d18o[column] = pd.to_numeric(df_plot_d18o[column], errors="coerce")
@@ -1595,9 +1679,6 @@ def main():
                 "Salinity",
                 "d18O",
             )
-        with regression_stats_col:
-            if show_regression_d18o:
-                render_regression_stats(regression_stats_text_d18o)
         
         fig_d18O = unify_plot_layout(fig_d18O, "Salinity", plot_label("d18O"), plot_label(target_item))
         
@@ -1636,6 +1717,8 @@ def main():
                 config={"scrollZoom": False, "displayModeBar": True},
                 **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
             )
+        if show_regression_d18o:
+            render_regression_stats(regression_stats_text_d18o)
         selected_points_d18o = [
             {"curveNumber": point.get("curve_number", point.get("curveNumber", 0)),
              "pointIndex": point.get("point_index", point.get("pointIndex"))}
@@ -1702,7 +1785,7 @@ def main():
             map_mode_d18o = st.radio(
                 "Map style",
                 envgeo_utils.MAP_MODE_OPTIONS,
-                index=envgeo_utils.MAP_MODE_DEFAULT_INDEX,
+                **select_default('ms_d18o', envgeo_utils.MAP_MODE_DEFAULT_INDEX, envgeo_utils.MAP_MODE_OPTIONS),
                 horizontal=True,
                 key="ms_d18o",
                 help=getattr(
@@ -1741,6 +1824,8 @@ def main():
         show_selection_csv_heading(is_selected)
         original_d18o = df_plot_d18o_original.iloc[st.session_state.d18o_selected_indices] if is_selected else df_plot_d18o_original
         render_custom_selected_table(original_d18o, uploaded_df, 'fig_d18o_custom_color', is_selected)
+
+    render_settings_export()
     
 
     
