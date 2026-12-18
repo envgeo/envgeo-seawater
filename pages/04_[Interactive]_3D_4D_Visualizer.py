@@ -11,6 +11,8 @@ Last reviewed: 2026-09-30
 """
 
 import math
+import json
+from datetime import datetime, timezone
 
 import numpy as np
 import pandas as pd
@@ -21,6 +23,9 @@ import streamlit as st
 
 import envgeo_utils
 import envgeo_user_data
+import envgeo_interactive_3d_settings as settings_3d
+import envgeo_settings_compat
+from envgeo_ts_settings import select_default, widget_default
 
 # =============================================================================
 # Page configuration / ページ設定
@@ -73,13 +78,18 @@ def color_range_inputs(label, lower, upper, key):
     step, fmt = envgeo_utils.upload_color_input_format((lower, upper))
     # A new data range gets fresh defaults while edits persist for that range.
     range_key = f'{key}::{lower:.17g}::{upper:.17g}'
+    restore = st.session_state.get('interactive_3d_pending_display')
+    if restore is not None:
+        values = restore['color_range_3d' if key.startswith('p04_3d_color_') else 'color_range_map']
+        st.session_state[f'{range_key}::min'] = float(values[0])
+        st.session_state[f'{range_key}::max'] = float(values[1])
     st.markdown(f'**{label}**')
     left, right = st.columns(2)
     with left:
-        minimum = st.number_input('Minimum', value=float(lower), step=step, format=fmt,
+        minimum = st.number_input('Minimum', **widget_default(f'{range_key}::min', float(lower)), step=step, format=fmt,
                                   key=f'{range_key}::min')
     with right:
-        maximum = st.number_input('Maximum', value=float(upper), step=step, format=fmt,
+        maximum = st.number_input('Maximum', **widget_default(f'{range_key}::max', float(upper)), step=step, format=fmt,
                                   key=f'{range_key}::max')
     if minimum >= maximum:
         st.warning('The minimum must be less than the maximum; the initial range is used until corrected.')
@@ -135,6 +145,8 @@ def map_depth_camera_for_aspect(camera, aspect):
 
 
 def main():
+    settings_3d.apply_pending()
+    restore_slot = st.sidebar.empty()
     # -------------------------------------------------------------------------
     # Page introduction / ページの概要
     # -------------------------------------------------------------------------
@@ -182,7 +194,13 @@ def main():
     data_source_GLOBAL = envgeo_utils.data_source_GLOBAL
     
 
-    ref_data = st.radio("Data source (see Home > About)", (data_source_ENVGEO, data_source_AROUND_JAPAN, data_source_GLOBAL), horizontal=True)
+    ref_data = st.radio("Data source (see Home > About)", (data_source_ENVGEO, data_source_AROUND_JAPAN, data_source_GLOBAL), key='interactive_3d_data_source', horizontal=True)
+    if st.session_state.get('interactive_3d_restored_source') not in (None, ref_data):
+        if st.session_state.get('interactive_3d_seen_json') is not None:
+            st.session_state['interactive_3d_blocked_json'] = st.session_state['interactive_3d_seen_json']
+        for key in ('interactive_3d_restored_source', 'interactive_3d_restored_filters', 'interactive_3d_restore_generation'):
+            st.session_state.pop(key, None)
+        st.info('The data source changed, so restored filters were cleared.')
 
     # Citation display / 引用表示
     if ref_data == data_source_ENVGEO:
@@ -204,6 +222,8 @@ def main():
         st.warning("No data available for the selected conditions.")
         return
 
+    bundled_original = df1.copy()
+
     # Derived isotope parameter / 派生同位体パラメータ
     df1 = envgeo_utils.add_d_excess(df1)
 
@@ -213,7 +233,12 @@ def main():
 
     embedded = st.session_state.get(envgeo_utils.INTEGRATED_EMBEDDED_PAGE_KEY) == '04_[Interactive]_3D_4D_Visualizer.py'
     uploaded_df = (envgeo_utils.get_uploaded_data() if embedded else
-                   envgeo_user_data.render_upload_panel('interactive_3d', 'Uploaded data can be explored in the interactive 3D and 4D views.'))
+                   envgeo_user_data.render_upload_panel('interactive_3d', 'Uploaded data can be explored in the interactive 3D and 4D views.',
+                                                       clear_with_callback=True))
+    uploaded_original = uploaded_df.copy()
+    if not embedded:
+        with restore_slot.container():
+            settings_3d.render_settings_inspection(uploaded_original, version)
     uploaded_df = envgeo_user_data.render_column_controls(uploaded_df, {}, 'interactive_3d', optional_roles={
         'Longitude column (optional)': 'Longitude_degE', 'Latitude column (optional)': 'Latitude_degN',
         'Depth column (optional)': 'Depth_m',
@@ -240,7 +265,9 @@ def main():
          ref_data, data_source_ENVGEO, data_source_AROUND_JAPAN,
          uploaded_df=uploaded_df, uploaded_filter_key='interactive_3d',
          uploaded_dataset_label=envgeo_utils.UPLOADED_DATA_LABEL,
-         allow_upload_geographic_bypass=True)
+         allow_upload_geographic_bypass=True,
+         restored_filters=st.session_state.get('interactive_3d_restored_filters'),
+         restore_prefix=(f"interactive_3d_restore::{st.session_state['interactive_3d_restore_generation']}" if 'interactive_3d_restore_generation' in st.session_state else None))
 
     # -------------------------------------------------------------------------
     # Coordinate helpers / 座標補助処理
@@ -358,6 +385,7 @@ def main():
         display_option = st.radio(
             "Plot type",
             options,
+            key='interactive_3d_plot_selection',
             help="Choose one of the standard 4D views or the custom 4D view.",
         )
 
@@ -391,15 +419,17 @@ def main():
                     st.warning("Custom 4D view requires at least four numeric columns.")
                     return
 
+                custom_modes = [
+                    custom_salinity_d18o_mode,
+                    custom_ts_mode,
+                    custom_map_depth_mode,
+                    custom_full_mode,
+                ]
                 custom_mode = st.radio(
                     "Custom view type",
-                    [
-                        custom_salinity_d18o_mode,
-                        custom_ts_mode,
-                        custom_map_depth_mode,
-                        custom_full_mode,
-                    ],
-                    index=3,
+                    custom_modes,
+                    **select_default('interactive_3d_custom_mode', 3, custom_modes),
+                    key='interactive_3d_custom_mode',
                     horizontal=True,
                     help="Choose the base layout for the custom 4D plot.",
                 )
@@ -411,7 +441,7 @@ def main():
                     custom_y = "d18O"
                     custom_z = st.selectbox(
                         "Z axis", numeric_options,
-                        index=safe_option_index(numeric_options, "Depth_m"),
+                        **select_default('custom_4d_sal_d18o_z', safe_option_index(numeric_options, "Depth_m"), numeric_options),
                         key="custom_4d_sal_d18o_z",
                     )
                     custom_color_key, custom_color_default = "custom_4d_sal_d18o_color", "Temperature_degC"
@@ -420,7 +450,7 @@ def main():
                     custom_y = "Temperature_degC"
                     custom_z = st.selectbox(
                         "Z axis", numeric_options,
-                        index=safe_option_index(numeric_options, "Depth_m"),
+                        **select_default('custom_4d_ts_z', safe_option_index(numeric_options, "Depth_m"), numeric_options),
                         key="custom_4d_ts_z",
                     )
                     custom_color_key, custom_color_default = "custom_4d_ts_color", "d18O"
@@ -435,19 +465,19 @@ def main():
                         custom_x = st.selectbox(
                             "X axis",
                             numeric_options,
-                            index=safe_option_index(numeric_options, "d18O"),
+                            **select_default('custom_4d_full_x', safe_option_index(numeric_options, "d18O"), numeric_options),
                             key="custom_4d_full_x",
                         )
                     with custom_cols_top[1]:
                         custom_y = st.selectbox(
                             "Y axis",
                             numeric_options,
-                            index=safe_option_index(numeric_options, "dD"),
+                            **select_default('custom_4d_full_y', safe_option_index(numeric_options, "dD"), numeric_options),
                             key="custom_4d_full_y",
                         )
                     custom_z = st.selectbox(
                         "Z axis", numeric_options,
-                        index=safe_option_index(numeric_options, "Depth_m"),
+                        **select_default('custom_4d_full_z', safe_option_index(numeric_options, "Depth_m"), numeric_options),
                         key="custom_4d_full_z",
                     )
                     custom_color_key, custom_color_default = "custom_4d_full_color", "Temperature_degC"
@@ -461,7 +491,7 @@ def main():
             if display_option == custom_option:
                 custom_color = st.selectbox(
                     "Color parameter", numeric_options,
-                    index=safe_option_index(numeric_options, custom_color_default),
+                    **select_default(custom_color_key, safe_option_index(numeric_options, custom_color_default), numeric_options),
                     key=custom_color_key,
                     help=getattr(envgeo_utils, "COLOR_PARAMETER_HELP_TEXT", "Choose the variable used to color the plotted points or map markers."),
                 )
@@ -475,28 +505,28 @@ def main():
                     standard_numeric.insert(0, default_color)
                 selected_standard_color = st.selectbox(
                     'Color parameter', standard_numeric,
-                    index=standard_numeric.index(default_color),
+                    **select_default(f'interactive_3d_standard_color_{standard_index}', standard_numeric.index(default_color), standard_numeric),
                     key=f'interactive_3d_standard_color_{standard_index}',
                     help='Choose a numeric variable for both the 3D figure and the location map. Uploaded markers follow the sidebar color setting.',
                 )
                 standard_colors[standard_index] = selected_standard_color
             missing_cols = st.columns(2)
             with missing_cols[0]:
-                uploaded_style['show_reference_missing_color'] = st.checkbox('Show reference points without color values', value=True, key='3d_missing_ref')
+                uploaded_style['show_reference_missing_color'] = st.checkbox('Show reference points without color values', **widget_default('3d_missing_ref', True), key='3d_missing_ref')
             with missing_cols[1]:
-                uploaded_style['show_uploaded_missing_color'] = st.checkbox('Show uploaded points without color values', value=True, key='3d_missing_upload', help='Fixed-color uploaded points are shown regardless of this option.')
+                uploaded_style['show_uploaded_missing_color'] = st.checkbox('Show uploaded points without color values', **widget_default('3d_missing_upload', True), key='3d_missing_upload', help='Fixed-color uploaded points are shown regardless of this option.')
             color_columns = st.columns(2, vertical_alignment="bottom")
             with color_columns[0]:
                 selected_colormap_label = st.selectbox(
                     "Colormap", list(colormap_options.keys()),
-                    index=list(colormap_options.keys()).index(
-                        envgeo_utils.recommended_plotly_colormap_label("d18O")
-                    ),
+                    key='interactive_3d_colormap',
+                    **select_default('interactive_3d_colormap', list(colormap_options.keys()).index(
+                        envgeo_utils.recommended_plotly_colormap_label("d18O")), list(colormap_options.keys())),
                     help="Applied to the 4D plot and the sampling-location map.",
                 )
             with color_columns[1]:
                 reverse_colormap = st.checkbox(
-                    "Reverse colormap", value=False, key="interactive_3d_reverse_colormap",
+                    "Reverse colormap", **widget_default('interactive_3d_reverse_colormap', False), key="interactive_3d_reverse_colormap",
                     help="Reverse the color order in both the 3D figure and the sampling location map. Fixed uploaded-marker colors in the 3D figure are unchanged.",
                 )
             map_colorscale = colormap_options[selected_colormap_label]
@@ -513,6 +543,10 @@ def main():
             if show_map_settings:
                 st.markdown("**Map-depth view**")
             region_options = ["Dataset default"] + list(envgeo_utils.MAP_REGION_PRESETS)
+            restore_display = st.session_state.get('interactive_3d_pending_display')
+            if restore_display is not None and 'region_preset' in restore_display:
+                st.session_state.p04_saved_region = restore_display['region_preset']
+                st.session_state.p04_saved_center = restore_display['map_center']
             saved_region = st.session_state.get("p04_saved_region", "Dataset default")
             if saved_region not in region_options:
                 saved_region = "Dataset default"
@@ -586,6 +620,14 @@ def main():
                 f"figure_scale::{ref_data}::{lon_center_3d}::{region_preset_4d}"
             )
             saved_ranges = st.session_state.setdefault("p04_saved_map_ranges", {})
+            if restore_display is not None:
+                st.session_state[f'{figure_scale_state_key}::marker_size'] = restore_display['marker_size']
+                if 'longitude_range' in restore_display:
+                    restored_lon = tuple(restore_display['longitude_range'])
+                    restored_lat = tuple(restore_display['latitude_range'])
+                    saved_ranges[figure_scale_state_key] = (restored_lon, restored_lat)
+                    for suffix, value in zip(('lon_min', 'lon_max', 'lat_min', 'lat_max'), (*restored_lon, *restored_lat)):
+                        st.session_state[f'{figure_scale_state_key}::{suffix}'] = int(value)
             previous_lon, previous_lat = saved_ranges.get(
                 figure_scale_state_key, (map_lon_default, map_lat_default)
             )
@@ -628,19 +670,19 @@ def main():
                 lon_cols = st.columns(2)
                 with lon_cols[0]:
                     lon_min = st.number_input("Longitude minimum", min_value=lon_slider_min, max_value=lon_slider_max,
-                                              value=int(previous_lon[0]), step=1, key=f"{figure_scale_state_key}::lon_min",
+                                              **widget_default(f"{figure_scale_state_key}::lon_min", int(previous_lon[0])), step=1, key=f"{figure_scale_state_key}::lon_min",
                                               help="Shown in the 3D map-depth view; the sidebar filters data separately.")
                 with lon_cols[1]:
                     lon_max = st.number_input("Longitude maximum", min_value=lon_slider_min, max_value=lon_slider_max,
-                                              value=int(previous_lon[1]), step=1, key=f"{figure_scale_state_key}::lon_max")
+                                              **widget_default(f"{figure_scale_state_key}::lon_max", int(previous_lon[1])), step=1, key=f"{figure_scale_state_key}::lon_max")
                 lat_cols = st.columns(2)
                 with lat_cols[0]:
                     lat_min = st.number_input("Latitude minimum", min_value=lat_slider_min, max_value=lat_slider_max,
-                                              value=int(previous_lat[0]), step=1, key=f"{figure_scale_state_key}::lat_min",
+                                              **widget_default(f"{figure_scale_state_key}::lat_min", int(previous_lat[0])), step=1, key=f"{figure_scale_state_key}::lat_min",
                                               help="Shown in the 3D map-depth view; the sidebar filters data separately.")
                 with lat_cols[1]:
                     lat_max = st.number_input("Latitude maximum", min_value=lat_slider_min, max_value=lat_slider_max,
-                                              value=int(previous_lat[1]), step=1, key=f"{figure_scale_state_key}::lat_max")
+                                              **widget_default(f"{figure_scale_state_key}::lat_max", int(previous_lat[1])), step=1, key=f"{figure_scale_state_key}::lat_max")
                 if lon_min < lon_max and lat_min < lat_max:
                     map_lon_raw, map_lat_raw = (lon_min, lon_max), (lat_min, lat_max)
                     saved_ranges[figure_scale_state_key] = (map_lon_raw, map_lat_raw)
@@ -653,17 +695,20 @@ def main():
             depth_slider_max = int(sld_depth_max + 100)
             depth_key = f"{figure_scale_state_key}::depth::{depth_slider_max}"
             saved_depths = st.session_state.setdefault("p04_saved_depth_ranges", {})
+            if restore_display is not None and 'depth_range' in restore_display:
+                saved_depths[depth_key] = tuple(restore_display['depth_range'])
+                st.session_state[f'{depth_key}::min'], st.session_state[f'{depth_key}::max'] = restore_display['depth_range']
             depth_default = saved_depths.get(depth_key, (0, int(sld_depth_max)))
             if display_option != custom_option or custom_z == "Depth_m":
                 st.markdown("**Depth range**")
                 depth_cols = st.columns(2)
                 with depth_cols[0]:
                     depth_min = st.number_input("Depth minimum (m)", min_value=0, max_value=depth_slider_max,
-                                                value=int(depth_default[0]), step=10, key=f"{depth_key}::min",
+                                                **widget_default(f"{depth_key}::min", int(depth_default[0])), step=10, key=f"{depth_key}::min",
                                                 help="Display range of the 3D view; the sidebar filters data separately.")
                 with depth_cols[1]:
                     depth_max = st.number_input("Depth maximum (m)", min_value=0, max_value=depth_slider_max,
-                                                value=int(depth_default[1]), step=10, key=f"{depth_key}::max")
+                                                **widget_default(f"{depth_key}::max", int(depth_default[1])), step=10, key=f"{depth_key}::max")
                 if depth_min < depth_max:
                     fig_depth_min, fig_depth_max = depth_min, depth_max
                     saved_depths[depth_key] = (fig_depth_min, fig_depth_max)
@@ -676,9 +721,9 @@ def main():
             st.markdown("**Markers**")
             marker_size = st.number_input(
                 "Marker size",
-                1,
-                10,
-                3,
+                min_value=1,
+                max_value=10,
+                **widget_default(f'{figure_scale_state_key}::marker_size', 3),
                 key=f"{figure_scale_state_key}::marker_size",
                 help="Adjust reference points in the 3D view. Uploaded points use the sidebar marker settings unless Match reference data appearance is selected.",
             )
@@ -692,6 +737,9 @@ def main():
             )
             st.markdown("**Labels**")
             isotope_style = st.selectbox("Isotope label style", envgeo_utils.ISOTOPE_LABEL_STYLES, key="interactive_3d_isotope_label_style")
+    # Preserve the 3D marker size before the map calculates its own marker size.
+    # 地点地図用に点サイズを計算し直す前に、3D図のサイズを保持する。
+    figure_marker_size = marker_size
     if display_option == custom_option:
         figure_heading.subheader(display_option)
     else:
@@ -1627,7 +1675,7 @@ def main():
         map_mode = st.radio(
             "Map style",
             envgeo_utils.MAP_MODE_OPTIONS,
-            index=envgeo_utils.MAP_MODE_DEFAULT_INDEX,
+            **select_default('map_style_04_auto', envgeo_utils.MAP_MODE_DEFAULT_INDEX, envgeo_utils.MAP_MODE_OPTIONS),
             horizontal=True,
             key="map_style_04_auto",
             help=getattr(envgeo_utils, "MAP_STYLE_HELP_TEXT", "Choose the background map style for the sampling-location map."),
@@ -1637,6 +1685,9 @@ def main():
         st.caption("The map shows 3D-eligible points with valid coordinates, including points outside the 3D view. The map and 3D color ranges are set separately.")
     st.caption(f"Map style: {map_mode}")
 
+    # If no location map is available, use the active figure's color range.
+    # 地点地図がない場合は3D図の有効な色範囲を既定値として保存する。
+    r_map = r_3d
     if map_plot_df.empty:
         st.info("No 3D-plot rows have valid coordinates for the sampling location map.")
     else:
@@ -1819,6 +1870,48 @@ def main():
     # -------------------------------------------------------------------------
 
     show_current_filtered_tables()
+
+    # Save the active 3D/4D view / 表示中の3D/4D図の設定を保存する
+    if not embedded:
+        st.subheader('Save interactive 3D/4D settings')
+        st.write('Save the current data selection, filters and active figure settings as JSON. The original data are **not included**.')
+        st.caption('Restore settings from the sidebar. If you used uploaded data, keep the **original CSV or Excel file** and upload it again before restoring. The filename uses the settings preparation time in UTC.')
+        view = 'custom' if display_option == custom_option else f'fig{options.index(display_option) + 1}'
+        modes = {custom_salinity_d18o_mode: 'salinity_d18o', custom_ts_mode: 'ts',
+                 custom_map_depth_mode: 'map_depth', custom_full_mode: 'full'}
+        axis_values = ((custom_x, custom_y, custom_z) if view == 'custom'
+                       else settings_3d.STANDARD_AXES[view])
+        display = {'view': view, 'axes': dict(zip(('x', 'y', 'z'), axis_values)),
+                   'color_parameter': t_col, 'colormap': selected_colormap_label,
+                   'reverse_colormap': reverse_colormap,
+                   'show_reference_missing_color': uploaded_style['show_reference_missing_color'],
+                   'show_uploaded_missing_color': uploaded_style['show_uploaded_missing_color'],
+                   'marker_size': figure_marker_size, 'isotope_style': isotope_style, 'map_style': map_mode,
+                   'color_range_3d': list(r_3d), 'color_range_map': list(r_map)}
+        if view == 'custom':
+            display['custom_mode'] = modes[custom_mode]
+        if axis_values[2] == 'Depth_m':
+            display['depth_range'] = [fig_depth_min, fig_depth_max]
+        if show_map_settings:
+            display.update(region_preset=region_preset_4d, map_center=center_option_3d,
+                           longitude_range=list(map_lon_raw), latitude_range=list(map_lat_raw))
+        try:
+            snapshot = settings_3d.make_snapshot(ref_data, bundled_original, uploaded_original,
+                st.session_state.get(envgeo_utils._uploaded_filter_state_key('interactive_3d'), {}),
+                display, st.session_state, version)
+            prepared = datetime.now(timezone.utc)
+            snapshot['settings_prepared_at_utc'] = prepared.isoformat(timespec='microseconds')
+            snapshot['code_sha256'] = settings_3d.code_fingerprints()
+            data = json.dumps(snapshot, ensure_ascii=False, allow_nan=False,
+                              default=lambda value: value.item()).encode('utf-8')
+            settings_3d.validate(json.loads(data))
+        except (ValueError, TypeError, OverflowError) as exc:
+            st.warning(f'Settings cannot be saved yet: {exc}')
+        else:
+            filename = f"interactive_3d_settings_{prepared.strftime('%Y%m%dT%H%M%S_%fZ')}.json"
+            envgeo_settings_compat.render_settings_download('Download interactive 3D/4D settings (JSON)',
+                                                            data, filename, key='interactive_3d_settings_json')
+    st.session_state.pop('interactive_3d_pending_display', None)
 
 
 if __name__ == '__main__':

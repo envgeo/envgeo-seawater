@@ -322,10 +322,12 @@ def preview_saved_filter_rows(snapshot, bundled, uploaded):
     return check_selected_columns(snapshot, reference, upload), reference, upload
 
 
-def preview_filter_rows(filters, bundled, mapped):
+def preview_filter_rows(filters, bundled, mapped, effective_ranges=None):
     """Preview shared sidebar filters on prepared inputs without changing them.
 
     整形済みデータで共通フィルターを試算し、入力は変更しない。
+    Optionally report effective numeric ranges after widget fallback.
+    必要に応じて入力範囲外の既定値を反映した数値範囲を返す。
     """
     frame = envgeo_utils.combine_reference_and_uploaded_for_filtering(bundled, mapped)
     frame = frame.copy()
@@ -420,7 +422,10 @@ def preview_filter_rows(filters, bundled, mapped):
             if low == high:
                 low, high = low - 0.1, high + 0.1
             default, bounds = (low, high), (low, high)
-        apply_range(column, restored_range(key, default, *bounds))
+        selected_range = restored_range(key, default, *bounds)
+        if effective_ranges is not None:
+            effective_ranges[key] = selected_range
+        apply_range(column, selected_range)
     reference, upload = envgeo_utils.split_uploaded_rows(frame, envgeo_utils.UPLOADED_DATA_LABEL)
     return None, reference, upload
 

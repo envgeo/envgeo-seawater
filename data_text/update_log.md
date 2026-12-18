@@ -11,6 +11,9 @@ Detailed development log for recent EnvGeo-Seawater updates.
 
 ### Recent changes and representative checks
 
+- Added settings JSON for the active Interactive 3D/4D view, including filters, axes, colors, map-depth display ranges, and uploaded-data column assignments and marker appearance. Compatible inputs are checked before one-time restoration; original data and interactive camera and map positions are not included.
+- Improved Interactive 3D/4D restoration: reject figure depth ranges outside the available limits derived from the effective filter range before applying settings, avoid widget default/Session State warnings, and remove duplicate reselection guidance after a data-source change.
+- Clarified in the Interactive 3D/4D manuals that the figure depth display range is saved when the Z axis is Depth_m, separately from the sidebar depth filter.
 - Added settings JSON for the active Interactive 2D+ view, including filters, figure and linked-map settings, and uploaded-data column assignments and markers. Compatible inputs are checked before one-time restoration; original data and interactive selections are not included.
 - Added guidance in Interactive 2D+ to check the dataset selection and filters when no uploaded rows remain but reference data are available.
 - Fixed Custom Parameter Plot so a scatter plot with no valid axis pairs does not interrupt the sampling-location map, CSV or settings JSON when an uploaded column is used for color.

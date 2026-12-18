@@ -56,6 +56,20 @@ maximum inputs. Narrow data ranges initialize from the data; a small interval
 is provided around a constant value.
 For map-depth views, region presets set the initial region and map center; both can be adjusted. **Fit region and uploaded locations** expands the display to include the region and valid uploaded locations. Plot counts and CSV `Plotted` can include points outside the visible range.
 
+## Save and restore settings (JSON)
+
+The JSON records the data source and filters, the **currently displayed view** and its axes, color and marker settings, and the sampling-location map style and color range. For map-depth views it also records the region preset, map center and longitude–latitude display ranges. When uploaded data are used, the column assignments and uploaded-marker appearance are included.
+
+When the Z axis is **Depth_m**, the JSON also records the 3D figure's depth display range. This display range is separate from the sidebar's depth filter, which is saved as part of the filters.
+
+The JSON does **not** contain the original data, settings for other views, the interactive 3D camera rotation, pan or zoom, or the location map's interactive pan and zoom. These interactive positions are not restored. Changing a control can also reset the 3D camera.
+
+1. Set the filters and figure controls. Under **Save interactive 3D/4D settings**, choose **Prepare settings JSON**, then download the file from the dialog. The filename uses the preparation time in UTC.
+2. To restore, first load the original CSV or Excel data if an upload was used. In the sidebar, select the JSON under **Restore interactive 3D/4D settings (JSON)**. The app checks the data and selected columns and applies compatible settings automatically once.
+3. Invalid JSON, differing data or unavailable required columns are reported and the settings are not applied. A difference in the recorded app version or code is also reported when available; that difference alone does not prevent restoration.
+
+**Clear restored filters and selected JSON** clears the restored filters and JSON selection while retaining the current figure settings. Switching the data source also clears the restored filters. To restore again, remove the selected JSON if necessary and select it again. Removing or replacing uploaded data can reset settings that depend on its columns; reload the original data and select the JSON again to restore them. If no rows have valid values for the selected 3D axes, the save section is currently unavailable.
+
 ## Outputs
 
 - Six standard 4D views
@@ -63,6 +77,7 @@ For map-depth views, region presets set the initial region and map center; both 
 - Sampling location map
 - Self-contained interactive HTML for the selected figure and location map
 - Current-view data table and CSV download
+- Settings JSON for the current view
 
 ## Notes And Limitations
 
