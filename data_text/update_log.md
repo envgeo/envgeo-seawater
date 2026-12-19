@@ -11,6 +11,8 @@ Detailed development log for recent EnvGeo-Seawater updates.
 
 ### Recent changes and representative checks
 
+- Added settings JSON for Vertical Section, including filters, the applied section line or axis, figure settings, uploaded-data assignments and markers, and seafloor options. Inputs are checked before one-time restoration; original observation and bathymetry files are not included.
+- Clarified how to select an uploaded bathymetry file for Vertical Section settings, and corrected guidance after removing and re-adding it. Unreadable files now show a message instead of stopping the page.
 - Fixed Interactive 3D/4D settings JSON validation after the Interactive 2D+ settings format changed; existing 3D/4D files remain readable.
 - Added editable numeric profile-mean color limits shared by the Depth Profile figure and map, saved in settings JSON. Reduced the numeric colorbar's size; version 1 settings remain readable with data-derived limits.
 - Fixed Depth Profile PNG exports so colorbar labels, titles and legends are not cut off; preserve the requested figure canvas and add margins where needed. Added title space when compact figures would otherwise overlap the plot.

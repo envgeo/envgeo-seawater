@@ -14,6 +14,8 @@ This file uses a lightweight bathymetry grid derived from the GEBCO 2025 Grid.
 """
 
 import io
+import json
+from datetime import datetime, timezone
 from decimal import Decimal
 
 import numpy as np
@@ -23,10 +25,14 @@ import streamlit as st
 from scipy.interpolate import RegularGridInterpolator, griddata
 from scipy.ndimage import gaussian_filter
 from scipy.io import netcdf_file
+from hashlib import sha256
 
 import envgeo_assets
+import envgeo_settings_compat
 import envgeo_user_data
 import envgeo_utils
+import envgeo_vertical_section_settings
+from envgeo_ts_settings import select_default, widget_default
 
 # =============================================================================
 # Page configuration and scientific-data constants / ページ設定と科学データ定数
@@ -624,15 +630,18 @@ def load_bathymetry_table(uploaded_file):
         return None, None
 
     suffix = uploaded_file.name.lower()
-    raw = uploaded_file.getvalue()
-    bio = io.BytesIO(raw)
-
-    if suffix.endswith(".csv") or suffix.endswith(".txt"):
-        df = pd.read_csv(bio)
-    elif suffix.endswith(".xlsx") or suffix.endswith(".xls"):
-        df = pd.read_excel(bio)
-    else:
+    if not suffix.endswith((".csv", ".txt", ".xlsx", ".xls")):
         return None, "Bathymetry file must be CSV or Excel."
+    try:
+        bio = io.BytesIO(uploaded_file.getvalue())
+        if suffix.endswith((".csv", ".txt")):
+            df = pd.read_csv(bio)
+        else:
+            df = pd.read_excel(bio)
+    except Exception:
+        # File readers may raise different errors for corrupt or mismatched formats.
+        # 破損や拡張子の不一致で生じる読込エラーを画面の案内に変える。
+        return None, "Bathymetry file could not be read. Check the file format and select a valid CSV or Excel file."
 
     col_map = {str(col).strip().lower(): col for col in df.columns}
 
@@ -1798,18 +1807,231 @@ def prepare_uploaded_axis_section(
     return uploaded_axis
 
 
+def preview_restore_section(saved, bundled, uploaded, source, bathy_file):
+    """Check the saved section and dynamic input bounds before applying anything.
+
+    保存条件の測線と動的な入力範囲を、設定の適用前に確認する。
+    """
+    reason, reference, user = envgeo_vertical_section_settings.preview_saved_filter_rows(
+        saved, bundled, uploaded, source=source, bathymetry_file=bathy_file, gebco_path=DEFAULT_GEBCO_PATH)
+    if reason:
+        return reason
+    display, geometry = saved['display'], saved['section']
+    target = display['target']
+    filtered = pd.concat([reference, user], ignore_index=True, sort=False)
+    required = ['Longitude_degE', 'Latitude_degN', 'Depth_m', target]
+
+    def eligible(frame):
+        frame = frame.copy()
+        if not display['include_unknown_month']:
+            frame = frame.loc[~section_month_mask(frame)].copy()
+        for column in required:
+            if column not in frame:
+                frame[column] = np.nan
+            frame[column] = pd.to_numeric(frame[column], errors='coerce').replace([np.inf, -np.inf], np.nan)
+        return frame.dropna(subset=required).loc[lambda f: f['Latitude_degN'].between(-90, 90)]
+
+    ref_valid, upload_valid = eligible(reference), eligible(user)
+    inputs = pd.concat([ref_valid, upload_valid], ignore_index=True, sort=False) if display['include_uploaded_interpolation'] else ref_valid
+    vertices = geometry.get('vertices')
+    if geometry['mode'] == 'A-B section':
+        section, length, _ = project_points_to_polyline(inputs, vertices, display['corridor_km'])
+        overlay, _, _ = project_points_to_polyline(upload_valid, vertices, display['corridor_km'])
+    else:
+        section, length = prepare_axis_section(inputs, target, geometry['axis'], distance_origin_df=filtered)
+        overlay = prepare_uploaded_axis_section(upload_valid, target, geometry['axis'], filtered)
+    if len(section) <= 5 or len(section) > display['max_rows']:
+        return 'The saved section cannot be plotted with the selected data and row limit. Settings were not applied.'
+    bathy = saved['bathymetry']
+    source_name = bathy.get('source', BATHY_SOURCE_GEBCO)
+    loaded = None
+    if bathy['show'] and geometry['mode'] == 'A-B section' and source_name == BATHY_SOURCE_UPLOAD:
+        loaded, error = load_bathymetry_table(bathy_file)
+        if error:
+            return 'The bathymetry file could not be read. Settings were not applied.'
+    limit = estimate_plot_depth_slider_max(section, geometry['mode'], source_name, vertices, length, display['corridor_km'], loaded)
+    limit = max(10.0, include_overlay_depth_in_limit(limit, overlay))
+    if display['max_depth'] > limit:
+        return 'The saved plotting depth is outside the available range. Settings were not applied.'
+    values = section[target].dropna()
+    defaults = {'d18O': (-5., 2.), 'dD': (-200., 100.), 'd-excess': (-30., 40.),
+                'Salinity': (0., 42.), 'Temperature_degC': (-5., 40.)}
+    low, high = defaults[target]
+    low, high = min(low, float(values.min())), max(high, float(values.max()))
+    if display['color_range'][0] < low or display['color_range'][1] > high:
+        return 'The saved color range is outside the available range. Settings were not applied.'
+    return None
+
+
+def apply_pending_section_settings():
+    """Apply one preflighted snapshot before creating any widgets.
+
+    検証済み設定を入力欄の作成前に一度だけ反映する。
+    """
+    saved = st.session_state.pop('vertical_section_pending_settings', None)
+    if saved is None:
+        return
+    d, geometry, bathy = saved['display'], saved['section'], saved['bathymetry']
+    state = st.session_state
+    state['vertical_section_data_source'] = saved['source']
+    state['vertical_section_restored_filters'] = saved['filters']
+    state['vertical_section_restored_source'] = saved['source']
+    state['vertical_section_restore_generation'] = state.get('vertical_section_restore_generation', 0) + 1
+    fields = {'target': 'target_parameter', 'max_rows': 'max_rows',
+              'include_unknown_month': 'include_unknown_month', 'include_uploaded_interpolation': 'include_uploaded_interpolation',
+              'map_style': 'map_style', 'figure_height': 'figure_height', 'legend_position': 'legend_position',
+              'isotope_style': 'isotope_label_style', 'show_color_labels': 'color_contour_labels',
+              'show_line_labels': 'line_contour_labels', 'reverse_colormap': 'reverse_colormap',
+              'colorbar_thickness': 'colorbar_thickness', 'colorbar_length': 'colorbar_length',
+              'colorbar_font_size': 'colorbar_font_size', 'colorbar_tick_count': 'colorbar_tick_count',
+              'corridor_km': 'corridor', 'show_corridor': 'show_corridor', 'resolution': 'resolution',
+              'smoothing': 'smoothing', 'max_depth': 'plot_depth'}
+    for field, suffix in fields.items():
+        state[f'vertical_section_{suffix}'] = d[field]
+    state['vertical_section_section_mode'] = geometry['mode']
+    if geometry['mode'] == 'Axis-based':
+        state['vertical_section_axis'] = geometry['axis']
+    elif geometry['input'] == 'Manual':
+        state['vertical_section_prefer_manual'] = True
+        state['vertical_section_endpoint_mode'] = 'Manual'
+        state['vertical_section_active_drawn_line'] = False
+        for key, value in zip(('a_lat', 'a_lon', 'b_lat', 'b_lon'), (*geometry['vertices'][0], *geometry['vertices'][1])):
+            state[f'vertical_section_{key}'] = value
+        state['vertical_section_manual_line_seed'] = [geometry['vertices'][0], geometry['vertices'][1]]
+    else:
+        state['vertical_section_prefer_manual'] = False
+        state['vertical_section_endpoint_mode'] = 'Draw on map'
+        state['vertical_section_active_drawn_line'] = True
+        state['v003_submitted_section_vertices'] = geometry['vertices']
+        state.pop('vertical_section_manual_line_seed', None)
+    state['vertical_section_show_seafloor'] = bathy['show']
+    if bathy['show']:
+        # Remount with the restored defaults so the browser displays them too.
+        # 部品を復元値で再生成し、ブラウザの表示も一致させる。
+        state.pop('vertical_section_bathy_source', None)
+        state.pop('vertical_section_bottom_fill_limit', None)
+        state['vertical_section_saved_bathy_source'] = bathy['source']
+        state['vertical_section_saved_bottom_fill_limit'] = float(bathy['bottom_fill_limit'])
+        state['vertical_section_reuse_bathy_file'] = bathy['source'] == BATHY_SOURCE_UPLOAD
+    state[f"vertical_section_colormap::{d['target']}"] = d['colormap']
+    state[f"vertical_section_contour_spacing::{d['target']}"] = float(d['contour_interval'])
+    state['vertical_section_pending_display'] = d
+    if saved['upload'] is not None:
+        for role, column in saved['upload']['mapping'].items():
+            role = d['target'] if role == 'target' else role
+            state[f'vertical_section_uploaded_column_{role}'] = column
+        marker = {'match_reference': 'match_reference', 'color_mode': 'color_mode', 'color': 'marker_color',
+                  'shape': 'marker_shape', 'size': 'marker_size', 'outline_width': 'outline_width',
+                  'opacity': 'marker_opacity', 'outline_color': 'outline_color'}
+        for field, suffix in marker.items():
+            state[f'vertical_section_uploaded_{suffix}'] = saved['upload']['marker'][field]
+
+
+def clear_restored_section_settings():
+    """Clear restored filters and JSON without clearing uploaded data.
+
+    アップロードデータを残し、復元フィルターとJSONを解除する。
+    """
+    for key in list(st.session_state):
+        if key.startswith('vertical_section_restore::'):
+            st.session_state.pop(key, None)
+    for key in ('vertical_section_restored_filters', 'vertical_section_restored_source',
+                'vertical_section_restore_generation', 'vertical_section_seen_json',
+                'vertical_section_blocked_json', 'vertical_section_applied_json',
+                'vertical_section_pending_settings', 'vertical_section_pending_display'):
+        st.session_state.pop(key, None)
+    st.session_state['vertical_section_json_generation'] = st.session_state.get('vertical_section_json_generation', 0) + 1
+
+
+def inspect_section_settings(bundled, uploaded, source):
+    """Check JSON, inputs and dynamic bounds before scheduling restoration.
+
+    JSON・入力・動的な範囲を確認してから復元を予約する。
+    """
+    key = f"vertical_section_settings_inspection::{st.session_state.get('vertical_section_json_generation', 0)}"
+    with st.expander('Restore vertical section settings (JSON)', expanded=st.session_state.get(key) is not None):
+        st.caption('First load the original observation data. For a bathymetry file, enable Show seafloor in Figure controls and select Bathymetry source → Upload bathymetry CSV/Excel. If the inputs match, the saved settings are applied once.')
+        selected = st.file_uploader('Saved vertical section settings', type=['json'], key=key)
+        if selected is None:
+            for name in ('vertical_section_seen_json', 'vertical_section_blocked_json', 'vertical_section_applied_json'):
+                st.session_state.pop(name, None)
+        else:
+            token = None
+            try:
+                raw = selected.getvalue()
+                if len(raw) > 1_000_000:
+                    raise ValueError('The settings file is too large.')
+                token = (str(getattr(selected, 'file_id', '')), sha256(raw).hexdigest())
+                if st.session_state.get('vertical_section_seen_json') != token:
+                    st.session_state['vertical_section_seen_json'] = token
+                    st.session_state.pop('vertical_section_blocked_json', None)
+                def reject_constant(_value):
+                    raise ValueError('Non-finite values are not allowed.')
+                saved = envgeo_vertical_section_settings.validate(json.loads(raw.decode('utf-8'), parse_constant=reject_constant))
+                bathy_file = st.session_state.get('vertical_section_saved_bathy_file')
+                # The active uploader reflects this interaction before the figure controls run.
+                # 図の設定欄より先に実行されるため、表示中の選択状態を優先する。
+                if (st.session_state.get('vertical_section_show_seafloor', True)
+                        and st.session_state.get('vertical_section_bathy_source') == BATHY_SOURCE_UPLOAD
+                        and 'vertical_section_bathy_upload' in st.session_state):
+                    current_bathy = st.session_state['vertical_section_bathy_upload']
+                    if current_bathy is not None or not st.session_state.get('vertical_section_reuse_bathy_file'):
+                        bathy_file = current_bathy
+                # Check the saved source before changing the visible selection.
+                # 画面の選択を変える前に、保存時のデータを読み込んで照合する。
+                try:
+                    saved_bundled = bundled if saved['source'] == source else envgeo_utils.load_isotope_data(saved['source'])
+                except Exception:
+                    saved_bundled = None
+                reason = preview_restore_section(saved, saved_bundled, uploaded, saved['source'], bathy_file)
+                if reason:
+                    st.session_state['vertical_section_blocked_json'] = token
+                    st.warning(reason)
+                elif st.session_state.get('vertical_section_blocked_json') == token:
+                    st.info('Remove the selected JSON and select it again to restore its settings.')
+                elif st.session_state.get('vertical_section_applied_json') != token:
+                    st.session_state['vertical_section_applied_json'] = token
+                    st.session_state['vertical_section_pending_settings'] = saved
+                    st.rerun()
+                else:
+                    st.success('The saved input data match. Settings were applied once; current settings are not compared.')
+                if not reason:
+                    status = envgeo_settings_compat.app_version_status(saved.get('app_version'), envgeo_utils.APP_VERSION)
+                    saved_code = saved.get('code_sha256')
+                    current_code = envgeo_vertical_section_settings.code_fingerprints() if saved_code is not None else None
+                    if status == 'different' or (saved_code is not None and current_code is not None and saved_code != current_code):
+                        st.warning('The app version or code differs from the saved settings. The resulting figure may differ.')
+                    if status == 'missing' or saved_code is None or current_code is None:
+                        st.info('App version or code information is unavailable; reproducibility cannot be checked fully.')
+            except (ValueError, TypeError, UnicodeError, OverflowError, RecursionError, KeyError) as exc:
+                if token is not None:
+                    st.session_state['vertical_section_blocked_json'] = token
+                st.error(f'Cannot read settings: {exc} Settings were not applied.')
+        if st.session_state.get('vertical_section_restored_filters') is not None:
+            st.button('Clear restored filters and selected JSON', key='vertical_section_clear_settings', on_click=clear_restored_section_settings)
+
+
 def main():
     # Main app body: filters, section settings, interpolation, and map visualization.
     # アプリ本体：フィルター、断面条件、補間、地図表示を順に扱う。
     version = envgeo_utils.APP_VERSION
+    apply_pending_section_settings()
     envgeo_utils.page_heading('Vertical Section Visualizer', version)
     st.caption("Interpret interpolated sections in light of sample locations, data coverage, and the selected settings.")
 
     ref_data_source = st.radio(
         "Select Data Source:",
         envgeo_utils.DATA_SOURCES,
+        **select_default('vertical_section_data_source', 0, envgeo_utils.DATA_SOURCES),
+        key='vertical_section_data_source',
         horizontal=True,
     )
+    if st.session_state.get('vertical_section_restored_source') not in (None, ref_data_source):
+        if st.session_state.get('vertical_section_seen_json') is not None:
+            st.session_state['vertical_section_blocked_json'] = st.session_state['vertical_section_seen_json']
+        for key in ('vertical_section_restored_filters', 'vertical_section_restored_source', 'vertical_section_restore_generation'):
+            st.session_state.pop(key, None)
+        st.info('The data source changed, so restored filters were cleared. Remove and reselect the JSON to restore it again.')
     try:
         df_raw = envgeo_utils.load_isotope_data(ref_data_source)
     except Exception as exc:
@@ -1835,6 +2057,7 @@ def main():
         st.session_state.get(envgeo_utils.INTEGRATED_EMBEDDED_PAGE_KEY)
         == "53_Vertical_Section_Visualizer.py"
     )
+    restore_slot = st.sidebar.empty() if not embedded_in_integrated else None
     if embedded_in_integrated:
         uploaded_df = envgeo_utils.get_uploaded_data()
     else:
@@ -1843,6 +2066,10 @@ def main():
             "The vertical-section overlay requires longitude, latitude, depth, "
             f"and the selected target parameter ({target_col}).",
         )
+    uploaded_original = uploaded_df.copy()
+    if not embedded_in_integrated:
+        with restore_slot.container():
+            inspect_section_settings(df_raw, uploaded_original, ref_data_source)
     uploaded_df = envgeo_user_data.render_column_controls(
         uploaded_df,
         {
@@ -1875,6 +2102,9 @@ def main():
         uploaded_df=uploaded_df,
         uploaded_filter_key="vertical_section",
         uploaded_dataset_label=envgeo_utils.UPLOADED_DATA_LABEL,
+        restored_filters=st.session_state.get('vertical_section_restored_filters'),
+        restore_prefix=(f"vertical_section_restore::{st.session_state['vertical_section_restore_generation']}"
+                        if 'vertical_section_restore_generation' in st.session_state else None),
     )
     df_f = filter_result[0]
     # Keep a stable, private row identifier through section projection.
@@ -1985,6 +2215,7 @@ def main():
             if section_mode == "Axis-based":
                 x_axis_option = st.selectbox(
                     "X-axis for section", ["Longitude_degE", "Latitude_degN", "Distance_km"],
+                    key="vertical_section_axis",
                 )
             elif _eff_53_early == "Coastline (offline)":
                 # Preserve the applied polyline until the user requests a manual line.
@@ -2001,7 +2232,10 @@ def main():
                 # 端点の順序は設定のヘルプにまとめる。
                 endpoint_mode = st.radio(
                     "A-B input", ["Manual", "Draw on map"],
-                    index=0 if st.session_state.get("vertical_section_prefer_manual", False) else 1,
+                    **select_default('vertical_section_endpoint_mode',
+                        0 if st.session_state.get("vertical_section_prefer_manual", False) else 1,
+                        ["Manual", "Draw on map"]),
+                    key="vertical_section_endpoint_mode",
                     horizontal=False,
                     help="For a drawn line, the first point becomes A and the last point becomes B.",
                 )
@@ -2016,7 +2250,8 @@ def main():
         else:
             corridor_default = 150.0
         corridor_km = st.slider(
-            "Half-width of section corridor (km)", 1.0, 300.0, corridor_default, 1.0,
+            "Half-width of section corridor (km)", 1.0, 300.0, step=1.0,
+            **widget_default('vertical_section_corridor', corridor_default), key='vertical_section_corridor',
         )
         # Pair independent display and missing-month options without changing defaults.
         # 表示と月欠損の設定を横に並べ、初期値は維持する。
@@ -2025,12 +2260,13 @@ def main():
         with display_col:
             if section_mode == "A-B section":
                 show_section_corridor = st.checkbox(
-                    "Show section corridor", value=True,
+                    "Show section corridor", **widget_default('vertical_section_show_corridor', True),
+                    key='vertical_section_show_corridor',
                     help="Show the ±corridor half-width band around the A-B line on the Section Map below.",
                 )
         with month_col:
             include_unknown_month = st.checkbox(
-                "Include data with unknown month", value=True,
+                "Include data with unknown month", **widget_default('vertical_section_include_unknown_month', True),
                 help="Applies to reference and uploaded section data. Unknown years remain included.",
                 key="vertical_section_include_unknown_month",
             )
@@ -2041,7 +2277,7 @@ def main():
                 "Max valid rows for section plotting",
                 min_value=100,
                 max_value=MAX_ROWS_FOR_SECTION_INTERPOLATION_HARD_CAP,
-                value=DEFAULT_MAX_ROWS_FOR_SECTION_PLOT,
+                **widget_default(_max_rows_key, DEFAULT_MAX_ROWS_FOR_SECTION_PLOT),
                 step=100,
                 key=_max_rows_key,
                 help=(
@@ -2062,7 +2298,7 @@ def main():
             st.caption("No uploaded rows are currently selected for the section.")
         else:
             include_uploaded_in_section = uploaded_selected and st.checkbox(
-                "Include uploaded data in interpolation", value=True,
+                "Include uploaded data in interpolation", **widget_default('vertical_section_include_uploaded_interpolation', True),
                 key="vertical_section_include_uploaded_interpolation",
                 help="When off, eligible uploaded points are shown on the section but do not affect interpolation. The unknown-month setting applies to both uses.",
             )
@@ -2070,7 +2306,8 @@ def main():
         # Keep the less-used axis-based option below the A-B default.
         # 標準のA-Bを上に置き、利用頻度の低い軸指定はその下に配置する。
         section_mode = st.radio(
-            "Section mode", ["A-B section", "Axis-based"], index=0,
+            "Section mode", ["A-B section", "Axis-based"],
+            **select_default(section_mode_key, 0, ["A-B section", "Axis-based"]),
             key=section_mode_key,
         )
 
@@ -2158,7 +2395,7 @@ def main():
         map_mode = st.radio(
             "Map style",
             MAP_MODE_OPTIONS,
-            index=envgeo_utils.MAP_MODE_DEFAULT_INDEX,
+            **select_default("vertical_section_map_style", envgeo_utils.MAP_MODE_DEFAULT_INDEX, MAP_MODE_OPTIONS),
             horizontal=True,
             key="vertical_section_map_style",
             help=getattr(
@@ -2181,8 +2418,11 @@ def main():
             st.caption(f"Using the applied line ({len(section_vertices)} vertices).")
             if st.button("Switch to manual straight line", key="vertical_section_switch_manual"):
                 st.session_state[manual_seed_key] = [section_vertices[0], section_vertices[-1]]
+                for key, value in zip(('a_lat', 'a_lon', 'b_lat', 'b_lon'), (*section_vertices[0], *section_vertices[-1])):
+                    st.session_state[f'vertical_section_{key}'] = value
                 st.session_state[active_drawn_key] = False
                 st.session_state["vertical_section_prefer_manual"] = True
+                st.session_state["vertical_section_endpoint_mode"] = "Manual"
                 st.rerun()
         elif endpoint_mode == "Manual":
             manual_seed = st.session_state.get(manual_seed_key)
@@ -2192,11 +2432,11 @@ def main():
             st.caption("Section endpoints")
             col_a, col_b = st.columns(2)
             with col_a:
-                a_lat = st.number_input("A lat", value=float(default_a["Latitude_degN"]), format="%.4f")
-                a_lon = st.number_input("A lon", value=float(default_a["Longitude_degE"]), format="%.4f")
+                a_lat = st.number_input("A lat", **widget_default('vertical_section_a_lat', float(default_a["Latitude_degN"])), key='vertical_section_a_lat', format="%.4f")
+                a_lon = st.number_input("A lon", **widget_default('vertical_section_a_lon', float(default_a["Longitude_degE"])), key='vertical_section_a_lon', format="%.4f")
             with col_b:
-                b_lat = st.number_input("B lat", value=float(default_b["Latitude_degN"]), format="%.4f")
-                b_lon = st.number_input("B lon", value=float(default_b["Longitude_degE"]), format="%.4f")
+                b_lat = st.number_input("B lat", **widget_default('vertical_section_b_lat', float(default_b["Latitude_degN"])), key='vertical_section_b_lat', format="%.4f")
+                b_lon = st.number_input("B lon", **widget_default('vertical_section_b_lon', float(default_b["Longitude_degE"])), key='vertical_section_b_lon', format="%.4f")
         else:
             a_lat, a_lon = float(default_a["Latitude_degN"]), float(default_a["Longitude_degE"])
             b_lat, b_lon = float(default_b["Latitude_degN"]), float(default_b["Longitude_degE"])
@@ -2460,13 +2700,15 @@ def main():
             st.markdown("**Interpolation**")
             interpolation_left, interpolation_right = st.columns(2)
             with interpolation_left:
-                grid_res = st.select_slider("Resolution", options=[30, 50, 70, 90, 110, 130, 150, 180], value=70)
+                grid_res = st.select_slider("Resolution", options=[30, 50, 70, 90, 110, 130, 150, 180],
+                                            **widget_default('vertical_section_resolution', 70), key='vertical_section_resolution')
             with interpolation_right:
-                smoothness = st.slider("Smoothing (visual only)", 0.0, 5.0, 1.0)
+                smoothness = st.slider("Smoothing (visual only)", 0.0, 5.0,
+                                       **widget_default('vertical_section_smoothing', 1.0), key='vertical_section_smoothing')
             # Seafloor options affect the interpolation mask and fill.
             # 海底設定は補間値のマスクと延長に影響する。
             st.markdown("**Seafloor / bathymetry**")
-            show_seafloor = st.checkbox("Show seafloor", value=True, key="vertical_section_show_seafloor")
+            show_seafloor = st.checkbox("Show seafloor", **widget_default("vertical_section_show_seafloor", True), key="vertical_section_show_seafloor")
             uploaded_bathy = None
             bathy_source = BATHY_SOURCE_GEBCO
             bottom_fill_limit_m = 250.0
@@ -2476,19 +2718,21 @@ def main():
                 # 設定欄の非表示中も選択した値を保持する。
                 source_key = "vertical_section_bathy_source"
                 fill_key = "vertical_section_bottom_fill_limit"
-                if source_key not in st.session_state:
-                    st.session_state[source_key] = st.session_state.get("vertical_section_saved_bathy_source", BATHY_SOURCE_GEBCO)
-                if fill_key not in st.session_state:
-                    st.session_state[fill_key] = st.session_state.get("vertical_section_saved_bottom_fill_limit", 250.0)
+                bathy_options = [BATHY_SOURCE_OBSERVED, BATHY_SOURCE_GEBCO, BATHY_SOURCE_UPLOAD]
+                initial_source = st.session_state.get(source_key, st.session_state.get("vertical_section_saved_bathy_source", BATHY_SOURCE_GEBCO))
+                if initial_source not in bathy_options:
+                    initial_source = BATHY_SOURCE_GEBCO
+                initial_fill = st.session_state.get(fill_key, st.session_state.get("vertical_section_saved_bottom_fill_limit", 250.0))
                 bathy_left, bathy_right = st.columns(2)
                 with bathy_left:
                     bathy_source = st.selectbox(
-                        "Bathymetry source", [BATHY_SOURCE_OBSERVED, BATHY_SOURCE_GEBCO, BATHY_SOURCE_UPLOAD],
+                        "Bathymetry source", bathy_options, index=bathy_options.index(initial_source),
                         key=source_key,
                     )
                 with bathy_right:
                     bottom_fill_limit_m = st.slider(
-                        "Bottom fill limit below deepest data (m)", 0.0, 1000.0, step=10.0, key=fill_key,
+                        "Bottom fill limit below deepest data (m)", 0.0, 1000.0,
+                        value=float(initial_fill), step=10.0, key=fill_key,
                     )
                 st.session_state["vertical_section_saved_bathy_source"] = bathy_source
                 st.session_state["vertical_section_saved_bottom_fill_limit"] = bottom_fill_limit_m
@@ -2522,7 +2766,7 @@ def main():
                     st.session_state["vertical_section_reuse_bathy_file"] = True
             st.markdown("**Figure formatting**")
             figure_height = st.number_input(
-                "Figure height (px)", min_value=500, max_value=1200, value=620,
+                "Figure height (px)", min_value=500, max_value=1200, **widget_default("vertical_section_figure_height", 620),
                 step=20, key="vertical_section_figure_height",
                 help="Adjust the height of the section plot and its downloaded image.",
             )
@@ -2592,6 +2836,9 @@ def main():
         )
         default_depth_max = min(slider_depth_max, max(10.0, float(df_section["Depth_m"].max())))
         slider_depth_max = include_overlay_depth_in_limit(slider_depth_max, uploaded_overlay_section)
+        current_depth = st.session_state.get('vertical_section_plot_depth')
+        if current_depth is not None and not 10.0 <= current_depth <= max(10.0, slider_depth_max):
+            st.session_state['vertical_section_plot_depth'] = max(10.0, default_depth_max)
         with axis_controls_slot.container():
             st.markdown("**Axis range**")
             # Enter an exact displayed depth while retaining the automatic default.
@@ -2600,7 +2847,8 @@ def main():
                 "Max plotting depth (m)",
                 min_value=10.0,
                 max_value=max(10.0, slider_depth_max),
-                value=max(10.0, default_depth_max),
+                **widget_default('vertical_section_plot_depth', max(10.0, default_depth_max)),
+                key='vertical_section_plot_depth',
                 step=10.0,
             )
     else:
@@ -2616,6 +2864,7 @@ def main():
     section_colorscale = envgeo_utils.get_plotly_colormap(target_col)
     section_colorbar_settings = None
     section_rendered = False
+    invalid_color_range = False
     initial_plot_bounds = None
     if len(df_section) > 5:
         # 測線方向距離 x 深度 の2次元格子を作って、そこへ観測値を補間する
@@ -2725,6 +2974,11 @@ def main():
             value_max = float(min(scale_max, d_max))
             if value_min >= value_max:
                 value_min, value_max = scale_min, scale_max
+            pending_display = st.session_state.pop('vertical_section_pending_display', None)
+            min_key = f"vertical_section_color_min::{target_col}::{value_min:.12g}::{scale_min:.12g}::{scale_max:.12g}"
+            max_key = f"vertical_section_color_max::{target_col}::{value_max:.12g}::{scale_min:.12g}::{scale_max:.12g}"
+            if pending_display is not None:
+                st.session_state[min_key], st.session_state[max_key] = pending_display['color_range']
             with color_controls_slot.container():
                 st.markdown("**Colors**")
                 # Separate numeric bounds make small changes precise.
@@ -2733,31 +2987,30 @@ def main():
                 with color_left:
                     z_min = st.number_input(
                         "Color minimum", min_value=scale_min, max_value=scale_max,
-                        value=value_min, step=0.01, format="%.2f",
-                        key=f"vertical_section_color_min::{target_col}::{value_min:.12g}::{scale_min:.12g}::{scale_max:.12g}",
+                        **widget_default(min_key, value_min), step=0.01, format="%.2f", key=min_key,
                     )
                 with color_right:
                     z_max = st.number_input(
                         "Color maximum", min_value=scale_min, max_value=scale_max,
-                        value=value_max, step=0.01, format="%.2f",
-                        key=f"vertical_section_color_max::{target_col}::{value_max:.12g}::{scale_min:.12g}::{scale_max:.12g}",
+                        **widget_default(max_key, value_max), step=0.01, format="%.2f", key=max_key,
                     )
                 if z_min >= z_max:
+                    invalid_color_range = True
                     st.warning("Color minimum must be less than the maximum; using the automatic range until corrected.")
                     z_min, z_max = value_min, value_max
                 st.markdown("**Contour lines**")
                 label_color_col, label_line_col = st.columns(2)
                 with label_color_col:
-                    show_color_labels = st.checkbox("Show values on Color plot", value=False,
+                    show_color_labels = st.checkbox("Show values on Color plot", **widget_default("vertical_section_color_contour_labels", False),
                                                     key="vertical_section_color_contour_labels")
                 with label_line_col:
-                    show_line_labels = st.checkbox("Show values on Line plot", value=True,
+                    show_line_labels = st.checkbox("Show values on Line plot", **widget_default("vertical_section_line_contour_labels", True),
                                                    key="vertical_section_line_contour_labels")
                 span = z_max - z_min
                 spacing_digits = min(12, max(2, int(max(0, -np.floor(np.log10(span)))) + 3))
                 spacing_step = float(f"{span / 100:.{spacing_digits}f}") or 10.0 ** -spacing_digits
                 contour_spacing = st.number_input(
-                    "Contour interval", min_value=0.0, value=0.0, step=spacing_step,
+                    "Contour interval", min_value=0.0, **widget_default(f"vertical_section_contour_spacing::{target_col}", 0.0), step=spacing_step,
                     format=f"%.{spacing_digits}f", key=f"vertical_section_contour_spacing::{target_col}",
                     help="0 = automatic. Set a larger interval for fewer contour lines and labels.",
                 )
@@ -2774,14 +3027,14 @@ def main():
                 selected_colormap_label = st.selectbox(
                     "Colormap",
                     colormap_labels,
-                    index=colormap_labels.index(recommended_colormap),
+                    **select_default(f"vertical_section_colormap::{target_col}", colormap_labels.index(recommended_colormap), colormap_labels),
                     key=f"vertical_section_colormap::{target_col}",
                     help=(
                         "Choose the palette used for the section contour and "
                         "its matching uploaded-data markers."
                     ),
                 )
-                reverse_colormap = st.checkbox("Reverse colormap", value=False, key="vertical_section_reverse_colormap")
+                reverse_colormap = st.checkbox("Reverse colormap", **widget_default("vertical_section_reverse_colormap", False), key="vertical_section_reverse_colormap")
                 section_colorscale = envgeo_utils.get_plotly_colormap(
                     target_col,
                     selected_colormap_label,
@@ -2795,7 +3048,7 @@ def main():
                         "Colorbar thickness",
                         min_value=10,
                         max_value=40,
-                        value=20,
+                        **widget_default("vertical_section_colorbar_thickness", 20),
                         step=2,
                         key="vertical_section_colorbar_thickness",
                         help="Adjust the thickness of the horizontal colorbar.",
@@ -2804,7 +3057,7 @@ def main():
                         "Colorbar font size",
                         min_value=8,
                         max_value=20,
-                        value=11,
+                        **widget_default("vertical_section_colorbar_font_size", 11),
                         step=1,
                         key="vertical_section_colorbar_font_size",
                     )
@@ -2813,7 +3066,7 @@ def main():
                         "Colorbar length",
                         min_value=40,
                         max_value=100,
-                        value=70,
+                        **widget_default("vertical_section_colorbar_length", 70),
                         step=5,
                         key="vertical_section_colorbar_length",
                         help=(
@@ -2824,7 +3077,7 @@ def main():
                     colorbar_tick_count = st.select_slider(
                         "Colorbar tick count",
                         options=[3, 4, 5, 6, 7, 8],
-                        value=5,
+                        **widget_default("vertical_section_colorbar_tick_count", 5),
                         key="vertical_section_colorbar_tick_count",
                         help=(
                             "Choose an approximate number of horizontal, "
@@ -3132,6 +3385,66 @@ def main():
             )
         else:
             st.caption("No section plot was created, so there are no plotted rows to export.")
+
+    # Save only a fully specified, currently rendered section.
+    # 現在描画できている断面の設定だけを保存する。
+    if not embedded_in_integrated:
+        st.subheader("Save vertical section settings")
+        st.write("Save the current filters, section, figure and bathymetry settings as JSON. Original data are **not included**.")
+        st.caption("Keep the original uploaded observation and bathymetry files and load them before restoring these settings.")
+        try:
+            if not section_rendered:
+                raise ValueError("Create a section plot before saving settings.")
+            if invalid_color_range:
+                raise ValueError("Color minimum must be less than the maximum.")
+            geometry = ({'mode': 'Axis-based', 'axis': x_axis_option} if section_mode == 'Axis-based'
+                        else {'mode': 'A-B section', 'input': 'Manual' if endpoint_mode == 'Manual' else 'Draw on map',
+                              'vertices': [[float(lat), float(lon)] for lat, lon in section_vertices]})
+            bathymetry = {'show': bool(show_seafloor)}
+            if show_seafloor:
+                bathymetry.update(source=bathy_source, bottom_fill_limit=float(bottom_fill_limit_m),
+                                  fingerprint=None, file_type=None, dataset_id=None)
+                if section_mode == 'A-B section' and bathy_source == BATHY_SOURCE_GEBCO:
+                    if DEFAULT_GEBCO_PATH is None:
+                        raise ValueError("The built-in GEBCO file is unavailable.")
+                    bathymetry['dataset_id'] = DEFAULT_GEBCO_PATH.name
+                elif section_mode == 'A-B section' and bathy_source == BATHY_SOURCE_UPLOAD:
+                    if uploaded_bathy is None:
+                        raise ValueError("Select the original bathymetry file before saving.")
+                    bathymetry['fingerprint'] = envgeo_vertical_section_settings.bathymetry_fingerprint(uploaded_bathy.getvalue())
+                    bathymetry['file_type'] = uploaded_bathy.name.rsplit('.', 1)[-1].lower()
+            display = {'target': target_col, 'corridor_km': float(corridor_km),
+                       'show_corridor': bool(show_section_corridor), 'include_unknown_month': bool(include_unknown_month),
+                       'include_uploaded_interpolation': bool(include_uploaded_in_section),
+                       'max_rows': int(max_rows_for_section_plot), 'resolution': int(grid_res),
+                       'smoothing': float(smoothness), 'max_depth': float(plot_depth_max),
+                       'color_range': [float(z_min), float(z_max)], 'colormap': selected_colormap_label,
+                       'reverse_colormap': bool(reverse_colormap), 'show_color_labels': bool(show_color_labels),
+                       'show_line_labels': bool(show_line_labels), 'contour_interval': float(contour_spacing),
+                       'figure_height': int(figure_height), 'legend_position': legend_position,
+                       'isotope_style': isotope_style, 'map_style': map_mode,
+                       'colorbar_thickness': int(colorbar_thickness), 'colorbar_length': int(colorbar_length),
+                       'colorbar_font_size': int(colorbar_font_size), 'colorbar_tick_count': int(colorbar_tick_count)}
+            snapshot = envgeo_vertical_section_settings.make_snapshot(
+                ref_data_source, df_raw, uploaded_original,
+                st.session_state.get(envgeo_utils._uploaded_filter_state_key('vertical_section'), {}),
+                geometry, bathymetry, display, st.session_state, version)
+            reason = envgeo_vertical_section_settings.check_inputs(
+                snapshot, df_raw, uploaded_original, source=ref_data_source,
+                bathymetry_file=uploaded_bathy, gebco_path=DEFAULT_GEBCO_PATH)
+            if reason:
+                raise ValueError(reason)
+            prepared = datetime.now(timezone.utc)
+            snapshot['settings_prepared_at_utc'] = prepared.isoformat(timespec='microseconds')
+            data = json.dumps(snapshot, ensure_ascii=False, allow_nan=False,
+                              default=lambda value: value.item()).encode('utf-8')
+            envgeo_vertical_section_settings.validate(json.loads(data))
+        except (ValueError, TypeError, OverflowError, OSError) as exc:
+            st.warning(f"Settings cannot be saved yet: {exc}")
+        else:
+            filename = f"vertical_section_settings_{prepared.strftime('%Y%m%dT%H%M%S_%fZ')}.json"
+            envgeo_settings_compat.render_settings_download('Download vertical section settings (JSON)', data, filename,
+                                                            key='vertical_section_settings_json')
 
 
 if __name__ == "__main__":

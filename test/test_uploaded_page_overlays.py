@@ -2870,7 +2870,10 @@ def test_vertical_section_sidebar_uses_shared_upload_and_filter_layout():
     )
     assert data_source_radio.proto.horizontal
     sidebar_expanders = [item.label for item in app.sidebar.expander]
-    assert sidebar_expanders[:3] == [
+    # Restore comes first, followed by the shared upload controls.
+    # 復元欄の後に共通アップロード欄が並ぶことを確認する。
+    assert sidebar_expanders[:4] == [
+        "Restore vertical section settings (JSON)",
         "Uploaded data overlay",
         "Uploaded data columns",
         "Uploaded marker style",

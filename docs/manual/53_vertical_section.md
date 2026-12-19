@@ -48,6 +48,20 @@ The page reports valid and missing/invalid counts for the selected target parame
 - **Figure controls → Interpolation** includes **Resolution** and **Smoothing (visual only)**. The page enforces an internal row cap to protect shared/Cloud environments.
 - Target-parameter range, colormap, and horizontal colour-bar controls.
 
+## Save and restore settings (JSON)
+
+After creating a section, use **Save vertical section settings → Download vertical section settings (JSON)** to save the current settings. The file records the data source and filters, section mode and applied A–B line or axis, figure and map settings, and uploaded-data column assignments and marker style. It also records whether the seafloor is shown; when shown, the selected bathymetry source and bottom fill limit are saved.
+
+To restore settings:
+
+1. If the saved settings used uploaded observations, load the original observation file through **Uploaded data overlay**. For an A–B section with an uploaded bathymetry file, enable **Figure controls → Seafloor / bathymetry → Show seafloor**, choose **Bathymetry source → Upload bathymetry CSV/Excel**, and select the original file.
+2. Open **Restore vertical section settings (JSON)** in the sidebar and select the saved JSON. The saved bundled-data source is checked even if a different source is currently selected.
+3. If the inputs and saved section are compatible, the saved source and settings are applied once. If they are not compatible or the JSON is invalid, an explanation appears and the settings are not partially applied. Correct the inputs and select the JSON again.
+
+The original observation and bathymetry files are not included in the JSON. Interactive map position and zoom are not saved. Clearing restored filters also clears the selected JSON; to restore again, reselect it. After changing a data source or removing an upload, select the necessary original data and JSON again to restore the saved settings.
+
+The default seafloor source is **Built-in GEBCO**, with a **250 m** bottom fill limit below the deepest data. Uploaded bathymetry and GEBCO are used for A–B sections; Axis-based sections use observed deepest samples as an approximate line. When seafloor display is off at save time, only the off state is saved, not the hidden source or fill limit. A section must be plotted before its settings can be saved; settings that cannot produce a valid section are not restored.
+
 ## Outputs
 
 - Colour-filled and contour-line section views
