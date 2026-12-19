@@ -11,6 +11,34 @@ import envgeo_user_data
 import envgeo_utils
 
 
+def test_unreadable_json_reports_no_settings_applied(monkeypatch):
+    """Explain that malformed JSON was not applied / 不正JSONは未適用と案内する。"""
+    import io
+    from pathlib import Path
+    import streamlit as st
+    from streamlit.testing.v1 import AppTest
+
+    original = st.file_uploader
+    selected = {'json': None}
+
+    def uploader(label, *args, **kwargs):
+        if label == 'Saved interactive 3D/4D settings' and selected['json'] is not None:
+            return io.BytesIO(selected['json'])
+        return original(label, *args, **kwargs)
+
+    monkeypatch.setattr(st, 'file_uploader', uploader)
+    page = Path(__file__).resolve().parents[1] / 'pages/04_[Interactive]_3D_4D_Visualizer.py'
+    app = AppTest.from_file(str(page), default_timeout=150).run(timeout=150)
+    plot_type = next(w for w in app.radio if w.label == 'Plot type')
+    plot_type.set_value(settings.VIEW_LABELS[2])
+    app.run(timeout=150)
+    selected['json'] = b'{ invalid json'
+    app.run(timeout=150)
+    assert not app.exception
+    assert any('Cannot read settings:' in e.value and 'Settings were not applied.' in e.value for e in app.error)
+    assert next(w.value for w in app.radio if w.label == 'Plot type') == settings.VIEW_LABELS[2]
+
+
 def test_source_switch_notice_and_reselection(monkeypatch):
     """Show one reselection instruction after a source switch and allow restoration.
 

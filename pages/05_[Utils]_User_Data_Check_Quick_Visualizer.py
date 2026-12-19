@@ -236,7 +236,9 @@ def add_quick_traces(figure, dataframe, axes, color_column, style, palette_label
         marker = marker_settings(style, color_values[mask] if is_colored else None, color_column, palette_label)
         if name == "Reference (no color value)": marker["color"] = "#888888"
         if is_colored:
-            marker.update(cmin=float(color_range.min()), cmax=float(color_range.max()), showscale=first_color)
+            bounds = style.get("color_range")
+            marker.update(cmin=float(bounds[0] if bounds else color_range.min()),
+                          cmax=float(bounds[1] if bounds else color_range.max()), showscale=first_color)
             if geographic:
                 # Geographic views have no 2D x-axis title below the plot.
                 marker["colorbar"]["y"] = -0.06
@@ -746,7 +748,7 @@ def main():
         with axis_right:
             y_column = st.selectbox("Y axis", numeric_options, **select_default("quick_visualizer_y_axis", numeric_options.index(y_default), numeric_options), key="quick_visualizer_y_axis", help="Used by Custom 2D and 3D / 4D. The standard 2D plots use fixed axes; maps use geographic coordinates.")
             isotope_style = st.selectbox("Isotope label style", envgeo_utils.ISOTOPE_LABEL_STYLES, **select_default("quick_visualizer_isotope_label_style", 0, envgeo_utils.ISOTOPE_LABEL_STYLES), key="quick_visualizer_isotope_label_style")
-        st.markdown("**Colors and display**")
+        st.markdown("**Colors**")
         color_default = "Temperature_degC" if "Temperature_degC" in numeric_options else NO_COLOR
         color_options = [NO_COLOR] + numeric_options
         color_left, color_right = st.columns(2)
@@ -765,6 +767,35 @@ def main():
                 disabled=color_column == NO_COLOR,
                 help="Reverse the color scale in all figures and maps.",
             )
+        # Share the selected range across figures and maps.
+        # 選択した色範囲を全ての図と地図で共有する。
+        chosen_color_range = None
+        invalid_color_range = False
+        if color_column != NO_COLOR:
+            values = pd.to_numeric(filtered_df[color_column], errors="coerce")
+            values = values[np.isfinite(values)]
+            if not values.empty:
+                low, high = envgeo_utils.readable_color_range(values)
+                st.markdown("Colorbar range")
+                min_key = f"quick_visualizer_color_min::{color_column}"
+                max_key = f"quick_visualizer_color_max::{color_column}"
+                color_step, color_format = envgeo_utils.upload_color_input_format((low, high))
+                left, right = st.columns(2)
+                with left:
+                    color_min = st.number_input("Color minimum", **widget_default(min_key, low), key=min_key, step=color_step, format=color_format)
+                with right:
+                    color_max = st.number_input("Color maximum", **widget_default(max_key, high), key=max_key, step=color_step, format=color_format)
+                invalid_color_range = not (math.isfinite(color_min) and math.isfinite(color_max) and -1e100 <= color_min < color_max <= 1e100)
+                if invalid_color_range:
+                    st.warning("Color minimum must be less than color maximum. The automatic range is used until corrected; settings cannot be saved yet.")
+                else:
+                    chosen_color_range = [float(color_min), float(color_max)]
+            else:
+                st.caption("No valid values are available for the colorbar.")
+        style["color_range"] = chosen_color_range
+        if color_column != NO_COLOR:
+            style["show_uploaded_missing_color"] = st.checkbox("Show uploaded points without color values", **widget_default("quick_upload_missing_color", True), key="quick_upload_missing_color", help="Fixed-color uploaded points are shown regardless of this option.")
+        st.markdown("**Display**")
         display_left, display_right = st.columns(2)
         with display_left:
             maximum_rows = st.number_input(
@@ -777,8 +808,6 @@ def main():
                 **select_default("quick_visualizer_geographic_region", 0, ["Auto from uploaded data"] + list(envgeo_utils.MAP_REGION_PRESETS)), key="quick_visualizer_geographic_region",
                 help="Sets the displayed longitude-latitude extent for the 2D and 3D maps; it does not filter rows.",
             )
-        if color_column != NO_COLOR:
-            style["show_uploaded_missing_color"] = st.checkbox("Show uploaded points without color values", **widget_default("quick_upload_missing_color", True), key="quick_upload_missing_color", help="Fixed-color uploaded points are shown regardless of this option.")
 
     # Keep interactive figures responsive / インタラクティブ図の応答性を保つため表示行を制限する。
     displayed_df, sampled = sample_rows(filtered_df, int(maximum_rows))
@@ -955,6 +984,8 @@ def main():
     st.write("Save the filters, column assignments and figure settings as JSON. The original data are **not included**.")
     st.caption("Keep the **original CSV or Excel file** for restoring these settings. The filename uses the settings preparation time in UTC.")
     try:
+        if invalid_color_range:
+            raise ValueError("Enter a valid color range before saving.")
         mapping = {role: st.session_state[f"quick_visualizer_uploaded_column_{role}"]
                    for role in ("Longitude_degE", "Latitude_degN", "Depth_m")}
         marker_fields = {"color_mode": "color_mode", "color": "marker_color", "shape": "marker_shape",
@@ -965,6 +996,7 @@ def main():
         upload = {"fingerprint": fingerprint(original_uploaded_df), "mapping": mapping, "marker": marker}
         display = {"x_column": x_column, "y_column": y_column, "z_column": z_column,
                    "color_column": color_column, "colormap": palette_label,
+                   "color_range": chosen_color_range,
                    "reverse_colormap": style["reverse_colormap"],
                    "show_uploaded_missing_color": style.get("show_uploaded_missing_color", True),
                    "isotope_style": isotope_style, "maximum_rows": int(maximum_rows),

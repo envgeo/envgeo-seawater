@@ -96,10 +96,31 @@ import os
 import socket
 import time
 import math
-from decimal import Decimal
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, localcontext
 from functools import lru_cache
 
 import pandas as pd
+
+
+def readable_color_range(values):
+    """Round color limits outward and widen constant data / 色範囲を外側に丸め、定数なら広げる。"""
+    numeric = pd.to_numeric(values, errors='coerce').replace([float('inf'), float('-inf')], float('nan')).dropna()
+    if numeric.empty:
+        return 0.0, 1.0
+    low, high = float(numeric.min()), float(numeric.max())
+    if low == high:
+        margin = abs(low) * 0.05 if low else 0.01
+        low, high = low - margin, high + margin
+    span = high - low
+    if not math.isfinite(span) or span <= 0:
+        return low, high
+    digits = max(2, min(324, 1 - math.floor(math.log10(span))))
+    with localcontext() as context:
+        context.prec = 750
+        quantum = Decimal(1).scaleb(-digits)
+        lower = Decimal(str(low)).quantize(quantum, rounding=ROUND_FLOOR)
+        upper = Decimal(str(high)).quantize(quantum, rounding=ROUND_CEILING)
+    return float(lower), float(upper)
 
 
 def upload_color_input_format(color_range):

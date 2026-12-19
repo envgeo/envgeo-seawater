@@ -66,6 +66,8 @@ When uploaded rows exceed the row limit, a reproducible sample is used for figur
 
 The preview contains the figure candidates after the row limit is applied; the CSV contains all filtered rows. Each figure reports plotted and excluded candidate rows. Map counts can include eligible locations outside the visible map extent. Missing-color uploaded points can be shown or hidden; fixed-color points do not require a color value unless it is also an axis. **Reverse colormap** applies to all four figure/map tabs and is off by default.
 
+Under **Shared figure controls**, the color minimum and maximum start from the data range and can be edited; the same values apply across figures and maps. Changing the color column resets the range to defaults derived from the selected data; a previously edited range is not retained when switching back. The minimum must be less than the maximum. The selected range is included in settings JSON.
+
 ## Performance And Data Handling
 
 The default **Maximum plotted rows** is 5,000 for responsive Plotly figures.

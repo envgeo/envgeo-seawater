@@ -19,7 +19,7 @@ from envgeo_ts_settings import FILTER_KEYS, fingerprint
 
 # Stable format and view identifiers / 保存形式と図の識別子
 FORMAT = 'envgeo-interactive-2d-settings'
-VERSION = 1
+VERSION = 2
 VIEWS = {'salinity_d18o', 'dd_d18o', 'ts', 'custom', 'locations'}
 VIEW_LABELS = {'salinity_d18o': 'd18O-Salinity relationship', 'dd_d18o': 'dD-δ18O relationship',
                'ts': 'Temperature–Salinity (T–S) diagram', 'custom': 'Custom 2D/2.5D plot',
@@ -66,6 +66,8 @@ def make_snapshot(source, bundled, uploaded, filters, display, state, app_versio
         except KeyError as exc:
             raise ValueError('Uploaded-data settings are incomplete.') from exc
         upload = {'fingerprint': fingerprint(uploaded), 'mapping': mapping, 'marker': marker}
+    display = deepcopy(display)
+    display.setdefault('color_range', None)
     snapshot = {'format': FORMAT, 'version': VERSION, 'source': source,
                 'fingerprint': fingerprint(bundled), 'upload': upload,
                 'filters': {k: list(v) if isinstance(v, tuple) else deepcopy(v) for k, v in filters.items()},
@@ -106,7 +108,7 @@ def validate(settings):
     optional = {'app_version', 'code_sha256', 'settings_prepared_at_utc'}
     if not isinstance(settings, dict) or not required <= settings.keys() or set(settings) - required - optional:
         raise ValueError('Settings contain missing or unsupported fields.')
-    if settings['format'] != FORMAT or type(settings['version']) is not int or settings['version'] != VERSION:
+    if settings['format'] != FORMAT or type(settings['version']) is not int or settings['version'] not in (1, VERSION):
         raise ValueError('This is not a supported interactive 2D+ settings file.')
     if not _choice(settings['source'], (envgeo_utils.data_source_ENVGEO, envgeo_utils.data_source_AROUND_JAPAN, envgeo_utils.data_source_GLOBAL)):
         raise ValueError('Invalid data source.')
@@ -169,8 +171,17 @@ def validate(settings):
     required_display |= ({'regression'} if view in {'salinity_d18o', 'dd_d18o', 'custom'} else set())
     required_display |= ({'x_column', 'y_column'} if view == 'custom' else set())
     required_display |= ({'show_density_contours', 'density_interval'} if view == 'ts' else set())
+    if settings['version'] == 2:
+        required_display.add('color_range')
     if set(display) != required_display:
         raise ValueError('Saved figure settings are incomplete or unsupported.')
+    color_range = display.get('color_range')
+    if color_range is not None and (not isinstance(color_range, list) or len(color_range) != 2
+            or any(not _number(v, -1e100, 1e100) for v in color_range)
+            or color_range[0] >= color_range[1]):
+        raise ValueError('Invalid color range: the minimum must be less than the maximum.')
+    if color_range is not None and display['color_parameter'] == 'Single color':
+        raise ValueError('A color range requires a color parameter.')
     if not _name(display['color_parameter']):
         raise ValueError('Invalid color parameter.')
     if display['color_parameter'] == 'Single color':
@@ -331,6 +342,13 @@ def apply_pending():
         prefix = f"fig_custom_xy_{display['x_column']}_{display['y_column']}"
     color = display['color_parameter']
     color_label = COLOR_LABELS.get(color, color)
+    color_range = display.get('color_range')
+    for index, suffix in enumerate(('min', 'max')):
+        key = f'interactive_2d_color_{suffix}::{label}::{color}'
+        if color_range is None:
+            st.session_state.pop(key, None)
+        else:
+            st.session_state[key] = float(color_range[index])
     st.session_state[f"{prefix}_{'color_mode' if view in ('custom', 'locations') else 'color_filtered'}"] = color_label
     if color != 'Single color':
         st.session_state[f'{prefix}_colormap'] = display['colormap']

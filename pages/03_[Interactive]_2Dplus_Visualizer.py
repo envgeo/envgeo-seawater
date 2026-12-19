@@ -501,7 +501,7 @@ def apply_interactive_figure_controls(fig, height, marker_size, tick_font_size, 
 # =============================================================================
 # Coordinate selection / 座標による地点選択
 # =============================================================================
-def render_coordinate_selection(df, color_col, colorscale, uploaded_style, isotope_style, ref_data, figure_controls, has_uploaded_data=False):
+def render_coordinate_selection(df, color_col, colorscale, uploaded_style, isotope_style, ref_data, figure_controls, has_uploaded_data=False, color_range=None):
     """Plot selectable stations with the same bundled coastline used by 3D/4D. / 3D/4Dと同じ同梱海岸線を使い選択可能な地点を表示する。"""
     required = list(dict.fromkeys(["Longitude_degE", "Latitude_degN"] + ([color_col] if color_col else [])))
     axes = ['Longitude_degE', 'Latitude_degN']
@@ -529,7 +529,7 @@ def render_coordinate_selection(df, color_col, colorscale, uploaded_style, isoto
     points["_map_longitude"] = wrap(points["Longitude_degE"])
     kwargs = {"x": "_map_longitude", "y": "Latitude_degN", "labels": {"_map_longitude": "Longitude (wrapped)"}, "hover_data": [c for c in ("Station", "Longitude_degE", "Latitude_degN", "Depth_m", "Salinity", "d18O", "Dataset") if c in points.columns]}
     if color_col:
-        kwargs.update(color=color_col, color_continuous_scale=colorscale)
+        kwargs.update(color=color_col, color_continuous_scale=colorscale, range_color=color_range)
     else:
         kwargs.update(color_discrete_sequence=["#2563eb"])
     fig = px.scatter(points, **kwargs)
@@ -857,6 +857,30 @@ def main():
                     sel_col, target_item, c_scale_final = selected_label, color_col, colorscale
                 elif plot_figure == fig_type_d18Osal:
                     sel_col_d18o, target_item, c_scale_final = selected_label, color_col, colorscale
+            # Share the color range between the current figure and its map.
+            # 色範囲は表示中の図と連動地図で共有する。
+            color_range = None
+            invalid_color_range = False
+            if color_col is not None:
+                values = pd.to_numeric(df1[color_col], errors='coerce').replace([np.inf, -np.inf], np.nan).dropna()
+                if not values.empty:
+                    low, high = envgeo_utils.readable_color_range(values)
+                    st.markdown('Colorbar range')
+                    min_key = f'interactive_2d_color_min::{plot_figure}::{color_col}'
+                    max_key = f'interactive_2d_color_max::{plot_figure}::{color_col}'
+                    color_step, color_format = envgeo_utils.upload_color_input_format((low, high))
+                    color_left, color_right = st.columns(2)
+                    with color_left:
+                        color_min = st.number_input('Color minimum', **widget_default(min_key, low), key=min_key, step=color_step, format=color_format)
+                    with color_right:
+                        color_max = st.number_input('Color maximum', **widget_default(max_key, high), key=max_key, step=color_step, format=color_format)
+                    invalid_color_range = not (math.isfinite(color_min) and math.isfinite(color_max) and -1e100 <= color_min < color_max <= 1e100)
+                    if invalid_color_range:
+                        st.warning('Color minimum must be less than color maximum. The automatic range is used until corrected; settings cannot be saved yet.')
+                    else:
+                        color_range = [float(color_min), float(color_max)]
+                else:
+                    st.caption('No valid values are available for the colorbar.')
             uploaded_style['show_reference_missing_color'] = False
             uploaded_style['show_uploaded_missing_color'] = False
             if color_col is not None:
@@ -946,6 +970,7 @@ def main():
                    fig_type_dD_d18O: 'fig_dD_d18O', fig_type_geo: 'fig_locations'}.get(plot_figure)
                   or f'fig_custom_xy_{custom_x}_{custom_y}')
         display = {'view': view, 'color_parameter': color_col or 'Single color',
+                   'color_range': color_range,
                    'colormap': st.session_state.get(f'{prefix}_colormap') if color_col else None,
                    'reverse_colormap': st.session_state.get(f'{prefix}_reverse_colormap', False),
                    'show_reference_missing_color': uploaded_style['show_reference_missing_color'],
@@ -962,6 +987,8 @@ def main():
         if view == 'ts':
             display.update(show_density_contours=show_ts_density_contours, density_interval=ts_contour_interval)
         try:
+            if invalid_color_range:
+                raise ValueError('Enter a valid color range before saving.')
             snapshot = settings_2d.make_snapshot(ref_data, bundled_original, uploaded_original,
                 st.session_state.get(envgeo_utils._uploaded_filter_state_key('interactive_2d'), {}),
                 display, st.session_state, version)
@@ -1110,7 +1137,7 @@ def main():
             },
         }
         if color_col is not None:
-            scatter_kwargs.update(color=color_col, color_continuous_scale=colorscale)
+            scatter_kwargs.update(color=color_col, color_continuous_scale=colorscale, range_color=color_range)
         else:
             scatter_kwargs.update(color_discrete_sequence=["#2563eb"])
         fig_xy = px.scatter(**scatter_kwargs)
@@ -1222,7 +1249,7 @@ def main():
             ],
         }
         if color_col is not None:
-            map_kwargs.update(color=color_col, color_continuous_scale=colorscale)
+            map_kwargs.update(color=color_col, color_continuous_scale=colorscale, range_color=color_range)
         else:
             map_kwargs.update(color_discrete_sequence=["#2563eb"])
         fig_map = px.scatter_mapbox(**map_kwargs)
@@ -1289,7 +1316,7 @@ def main():
     # =============================================================================
     
     if plot_figure == fig_type_geo:
-        render_coordinate_selection(df1, color_col, colorscale, uploaded_style, isotope_style, ref_data, figure_controls, not uploaded_df.empty)
+        render_coordinate_selection(df1, color_col, colorscale, uploaded_style, isotope_style, ref_data, figure_controls, not uploaded_df.empty, color_range)
 
     elif plot_figure == fig_type_TS:
 
@@ -1324,7 +1351,7 @@ def main():
         fig_fixed_TS = px.scatter(
             df_plot_ts,
             x="Salinity", y="Temperature_degC", 
-            color=target_item, color_continuous_scale=c_scale_final,
+            color=target_item, color_continuous_scale=c_scale_final, range_color=color_range,
             hover_data={
                 "Salinity": True,
                 "Temperature_degC": True,
@@ -1506,7 +1533,7 @@ def main():
         fig_ts_map = px.scatter_mapbox(
             map_points,
             lat="Latitude_degN", lon="Longitude_degE", 
-            color=target_item, color_continuous_scale=c_scale_final,
+            color=target_item, color_continuous_scale=c_scale_final, range_color=color_range,
             mapbox_style="open-street-map",
             hover_data=["d18O",'dD',"Salinity",'Temperature_degC','Year','Month','Day','Cruise','Station','Depth_m','reference'],
         )
@@ -1654,7 +1681,7 @@ def main():
         fig_d18O = px.scatter(
             df_plot_d18o,
             x="Salinity", y="d18O", 
-            color=target_item, color_continuous_scale=c_scale_final,
+            color=target_item, color_continuous_scale=c_scale_final, range_color=color_range,
             hover_data={
                 "Salinity": True,
                 "d18O": True,
@@ -1751,7 +1778,7 @@ def main():
         # Render the linked map / 連動地図を描画する。
         fig_map_d18o = px.scatter_mapbox(
             map_points, lat="Latitude_degN", lon="Longitude_degE",
-            color=target_item, color_continuous_scale=c_scale_final,
+            color=target_item, color_continuous_scale=c_scale_final, range_color=color_range,
             mapbox_style="open-street-map",
             hover_data=["d18O",'dD',"Salinity",'Temperature_degC','Year','Month','Day','Cruise','Station','Depth_m','reference'],
         )

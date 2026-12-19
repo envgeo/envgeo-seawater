@@ -38,7 +38,7 @@ def test_missing_root_fields(snapshot, field):
 
 
 @pytest.mark.parametrize('group,key,value', [
-    ('root', 'version', True), ('root', 'version', 2), ('root', 'extra', 1), ('root', 'code_sha256', {'page': 'X' * 64}), ('root', 'app_version', 10),
+    ('root', 'version', True), ('root', 'version', 3), ('root', 'extra', 1), ('root', 'code_sha256', {'page': 'X' * 64}), ('root', 'app_version', 10),
     ('upload', 'fingerprint', 'z' * 64), ('upload', 'extra', 1), ('mapping', 'Depth_m', 'east'), ('mapping', 'Latitude_degN', ''),
     ('marker', 'size', True), ('marker', 'opacity', float('nan')), ('marker', 'color', '#123'), ('marker', 'extra', 1),
     ('filters', 'selected_months', [13]), ('filters', 'depth_range', [3, 2]), ('filters', 'depth_range', [0, float('inf')]), ('filters', 'extra', 1),
@@ -52,6 +52,24 @@ def test_invalid_values_and_unknown_fields(snapshot, group, key, value):
     with pytest.raises(ValueError):
         settings.validate(snapshot)
     assert snapshot == before
+
+
+@pytest.mark.parametrize('bounds', [[2, 2], [5, 1], [0, float('inf')], [True, 5], [1], 'auto'])
+def test_invalid_color_range(snapshot, bounds):
+    """Reject malformed manual ranges / 不正な手動色範囲を拒否する。"""
+    snapshot['version'] = 2
+    snapshot['display']['color_range'] = bounds
+    with pytest.raises(ValueError):
+        settings.validate(snapshot)
+
+
+def test_old_and_new_color_range_formats(snapshot):
+    """Old JSON stays valid and new JSON records the range / 旧形式と新しい色範囲を検証。"""
+    assert settings.validate(snapshot)['version'] == 1
+    new = settings.make_snapshot(snapshot['upload'], snapshot['filters'], snapshot['display'])
+    assert new['version'] == 2 and new['display']['color_range'] is None
+    new['display']['color_range'] = [-2.5, 7.5]
+    assert settings.validate(new)['display']['color_range'] == [-2.5, 7.5]
 
 
 @pytest.mark.parametrize('group,key', [('upload', 'mapping'), ('mapping', 'Depth_m'), ('marker', 'opacity'), ('filters', 'year_range'), ('display', 'reverse_z')])
@@ -380,6 +398,9 @@ def test_page_restores_upload_and_rejects_mismatch_atomically(monkeypatch):
     next(w for w in app.selectbox if w.label == 'Color / fourth dimension (optional)').set_value('tracer')
     next(w for w in app.number_input if w.label == 'Marker size').set_value(80)
     app.run(timeout=120)
+    next(w for w in app.number_input if w.label == 'Color minimum').set_value(1.0)
+    next(w for w in app.number_input if w.label == 'Color maximum').set_value(8.0)
+    app.run(timeout=120)
     next(w for w in app.slider if w.label == 'Water Depth (m)').set_value((10, 50))
     next(w for w in app.button if w.label == 'Apply settings!').click()
     app.run(timeout=120)
@@ -388,10 +409,12 @@ def test_page_restores_upload_and_rejects_mismatch_atomically(monkeypatch):
     saved = json.loads(selected['json'])
     assert saved['filters']['depth_range'] == [10, 50]
     assert saved['display']['x_column'] == 'd18O'
+    assert saved['display']['color_range'] == [1.0, 8.0]
     next(w for w in app.selectbox if w.label == 'X axis').set_value('Salinity')
     next(w for w in app.selectbox if w.label == 'Z axis').set_value('Depth_m')
     next(w for w in app.checkbox if w.label == 'Reverse Z axis').set_value(False)
     next(w for w in app.number_input if w.label == 'Marker size').set_value(120)
+    next(w for w in app.number_input if w.label == 'Color maximum').set_value(12.0)
     next(w for w in app.slider if w.label == 'Water Depth (m)').set_value((10, 300))
     next(w for w in app.button if w.label == 'Apply settings!').click()
     app.run(timeout=120)
@@ -401,6 +424,8 @@ def test_page_restores_upload_and_rejects_mismatch_atomically(monkeypatch):
     assert app.session_state['quick_visualizer_z_axis'] == 'Salinity'
     assert app.session_state['quick_visualizer_reverse_z'] is True
     assert app.session_state['quick_visualizer_color_column'] == 'tracer'
+    assert app.session_state['quick_visualizer_color_min::tracer'] == 1.0
+    assert app.session_state['quick_visualizer_color_max::tracer'] == 8.0
     assert app.session_state['quick_visualizer_uploaded_marker_size'] == 80
     assert app.session_state['quick_visualizer_restored_filters']['depth_range'] == [10, 50]
     # Clearing and re-adding data must not silently reapply the selected JSON.
@@ -436,6 +461,17 @@ def test_page_restores_upload_and_rejects_mismatch_atomically(monkeypatch):
     assert any('Uploaded data differ' in str(x.value) for x in app.warning)
     assert (app.session_state['quick_visualizer_x_axis'], app.session_state['quick_visualizer_uploaded_marker_size'],
             app.session_state['quick_visualizer_restored_filters']) == before
+
+    # A version 1 file restores automatic color limits after manual settings.
+    # 旧形式の復元では手動範囲を解除して自動範囲に戻す。
+    old = copy.deepcopy(saved)
+    old['version'] = 1
+    del old['display']['color_range']
+    selected['json'] = json.dumps(old).encode()
+    app.run(timeout=120)
+    assert not app.exception
+    assert any('Settings were applied once' in str(x.value) for x in app.success)
+    assert app.session_state['quick_visualizer_color_max::tracer'] != 8.0
 
     # Malformed JSON also states explicitly that nothing was applied.
     # 不正なJSONでも設定を適用していないことを明示する。

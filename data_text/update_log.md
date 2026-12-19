@@ -11,6 +11,11 @@ Detailed development log for recent EnvGeo-Seawater updates.
 
 ### Recent changes and representative checks
 
+- Fixed Interactive 3D/4D settings JSON validation after the Interactive 2D+ settings format changed; existing 3D/4D files remain readable.
+- Added editable numeric profile-mean color limits shared by the Depth Profile figure and map, saved in settings JSON. Reduced the numeric colorbar's size; version 1 settings remain readable with data-derived limits.
+- Fixed Depth Profile PNG exports so colorbar labels, titles and legends are not cut off; preserve the requested figure canvas and add margins where needed. Added title space when compact figures would otherwise overlap the plot.
+- Added editable color ranges to each Interactive 2D+ view, shared with its linked map and saved in settings JSON.
+- Added a shared editable color range to Quick Visualizer figures and maps, including settings JSON save and restore.
 - In Quick Visualizer, select `Depth_m` for the Z axis when depth becomes available unless the axis was manually chosen; automatically set Z reversal until it is manually changed. Restored JSON preserves its saved choices. Renamed the restore panel to “Restore Quick Vis. settings (JSON)” and clarified where to upload data.
 - Added settings JSON for User Data Check & Quick Visualizer, including upload column assignments, filters, shared axes and colors, markers, and 2D/3D/map settings. Compatible uploaded data are checked before one-time restoration; original data and interactive camera/zoom are not stored. Clearing or changing an upload may reset column or figure settings and change effective filter ranges; restoring the saved settings requires reselecting the original data and JSON.
 - Kept Quick Visualizer axis and color choices across reruns, and reorganized the figure-controls heading and spacing. Standardized the restore-panel labels for Interactive 2D+, 3D/4D, Salinity–δ¹⁸O and Depth Profile.

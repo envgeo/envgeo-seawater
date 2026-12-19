@@ -12,7 +12,7 @@ from envgeo_settings_compat import app_version_status
 from envgeo_ts_settings import FILTER_KEYS
 
 FORMAT = 'envgeo-quick-visualizer-settings'
-VERSION = 1
+VERSION = 2
 ROLES = {'Longitude_degE', 'Latitude_degN', 'Depth_m'}
 FILTER_REQUIRED = {'selected_dataset', 'selected_references', 'selected_cruise',
                    'selected_months', 'year_range', 'longitude_range', 'latitude_range',
@@ -58,7 +58,7 @@ def validate(settings):
     optional = {'app_version', 'code_sha256', 'settings_prepared_at_utc'}
     if not isinstance(settings, dict) or not required <= settings.keys() or set(settings) - required - optional:
         raise ValueError('Settings contain missing or unsupported fields.')
-    if settings['format'] != FORMAT or type(settings['version']) is not int or settings['version'] != VERSION:
+    if settings['format'] != FORMAT or type(settings['version']) is not int or settings['version'] not in (1, VERSION):
         raise ValueError('This is not a supported Quick Visualizer settings file.')
     app_version_status(settings.get('app_version'), '')
     code = settings.get('code_sha256')
@@ -108,8 +108,14 @@ def validate(settings):
         raise ValueError('Invalid overlap display mode.')
 
     display = settings['display']
-    if not isinstance(display, dict) or set(display) != DISPLAY_KEYS:
+    expected_display = DISPLAY_KEYS | ({'color_range'} if settings['version'] == 2 else set())
+    if not isinstance(display, dict) or set(display) != expected_display:
         raise ValueError('Saved figure settings are incomplete or unsupported.')
+    color_range = display.get('color_range')
+    if color_range is not None and (not isinstance(color_range, list) or len(color_range) != 2
+            or any(not _number(value, -1e100, 1e100) for value in color_range)
+            or color_range[0] >= color_range[1]):
+        raise ValueError('Invalid color range: the minimum must be less than the maximum.')
     if any(not _name(display[k]) for k in ('x_column', 'y_column', 'z_column', 'color_column')):
         raise ValueError('Invalid axis or color column.')
     color = display['color_column']
@@ -131,6 +137,8 @@ def validate(settings):
 
 def make_snapshot(upload, filters, display, app_version=None):
     """Create a validated independent snapshot / 独立した検証済み設定を作る。"""
+    display = deepcopy(display)
+    display.setdefault('color_range', None)
     result = {'format': FORMAT, 'version': VERSION, 'upload': deepcopy(upload),
               'filters': {k: list(v) if isinstance(v, tuple) else deepcopy(v)
                           for k, v in filters.items()}, 'display': deepcopy(display)}
@@ -257,6 +265,13 @@ def apply_pending():
               'show_coastline': 'quick_visualizer_show_coastline', 'longitude_center': 'quick_visualizer_longitude_center'}
     for field, key in fields.items():
         st.session_state[key] = display[field]
+    color_range = display.get('color_range')
+    for index, suffix in enumerate(('min', 'max')):
+        key = f'quick_visualizer_color_{suffix}::{display["color_column"]}'
+        if color_range is None:
+            st.session_state.pop(key, None)
+        else:
+            st.session_state[key] = float(color_range[index])
     # Restored choices are explicit and must not be overwritten by automatic defaults.
     # 復元値は明示的な選択として扱い、自動初期値で上書きしない。
     st.session_state['quick_visualizer_z_explicit'] = True

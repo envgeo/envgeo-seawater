@@ -22,6 +22,7 @@ maps for selected reference and uploaded datasets.
 - **Figure controls** — color, figure height, font and marker sizes, and plot-specific options
 - **Color parameter**
 - **Colormap**
+- **Colorbar range** — the minimum and maximum start from the data range and can be edited. The active figure and its linked map share these values. The minimum must be less than the maximum.
 - **Density contour interval (approx. σ0)** — spacing between approximate σ0
   reference contour lines on the T–S diagram (0.2, 0.5, or 1.0 kg m⁻³;
   default 1.0 kg m⁻³). Available only in the Temperature–Salinity view.
@@ -42,6 +43,8 @@ maps for selected reference and uploaded datasets.
 ## Save and restore settings (JSON)
 
 The JSON records the data source and filters, the **currently displayed plot type** and its figure settings, including colors, marker and font sizes, regression or T–S density contours where available, and the linked map style. For uploaded data it also records column assignments and marker appearance. It does **not** contain the original data, the settings of other plot types, selected points, or interactive zoom and pan positions.
+
+The active color range is saved. Changing the color parameter resets the range to defaults derived from the selected data; a previously edited range is not retained when switching back.
 
 1. Set the filters and figure controls, then choose **Prepare settings JSON** under **Save interactive 2D+ settings**. Download the prepared file from the dialog. Its filename uses the preparation time in UTC.
 2. To restore, first upload the original CSV or Excel file if one was used, then select the JSON under **Restore 2D+ settings (JSON)** in the sidebar. The app checks the saved data and selected columns before automatically applying compatible settings once.

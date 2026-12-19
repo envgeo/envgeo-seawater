@@ -248,6 +248,11 @@ def test_reverse_colormap_applies_to_all_colored_traces(p05, monkeypatch, kind):
     fig = MagicMock()
     p05.add_quick_traces(fig, frame, axes, "color", style, None, kind)
     assert all(call.args[0]["marker"]["reversescale"] is False for call in fig.add_trace.call_args_list)
+    style["color_range"] = [-3.0, 8.0]
+    fig = MagicMock()
+    p05.add_quick_traces(fig, frame, axes, "color", style, None, kind)
+    assert all((call.args[0]["marker"]["cmin"], call.args[0]["marker"]["cmax"]) == (-3.0, 8.0)
+               for call in fig.add_trace.call_args_list)
 
 
 

@@ -24,6 +24,7 @@ shown together.
 - **Legend font size / Legend position**
 - **Profile parameter**
 - **Color parameter / Colormap** — retain three-month colors, use a single color, or color profiles by a numeric mean or a category. Longitude uses a circular mean.
+- **Colorbar range** — for numeric colors, edit the minimum and maximum shared by the profile figure and location map. Initial limits are derived from the drawable profile means. Changing the color parameter resets the range to defaults derived from the selected data; a previously edited range is not retained when switching back. Values outside the limits use the end colors. Correct invalid limits before saving settings.
 - **Depth minimum / maximum**
 - **X-axis minimum / maximum**
 - **Show points without connecting lines**
@@ -68,6 +69,8 @@ When re-uploading a Depth Profile CSV, select **Use saved profile groups from up
 Depth Profile CSVs produced in the current format identify their own metadata columns. Re-uploading and saving them updates those columns rather than adding another set; original source and user columns are retained. Older files are preserved as supplied and receive a new set of managed columns on their first new export.
 
 When compatible settings are loaded, the saved bundled data source and selected datasets are restored automatically. The page identifies the restored source and datasets. If a saved dataset is unavailable or the saved input has changed, automatic restoration stops with a warning.
+
+Settings format version 2 records the numeric color range. Version 1 files remain readable and use data-derived initial color limits; their colors may therefore differ from the earlier application. Version 2 files cannot be restored by earlier versions of the page.
 
 After restoration, selecting a different bundled source clears the restored filters and updates the compatibility message; select the JSON again to restore its saved source and filters.
 

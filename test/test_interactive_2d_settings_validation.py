@@ -64,7 +64,7 @@ def test_missing_required_fields(snapshot, field):
 
 
 @pytest.mark.parametrize('group,key,value', [
-    ('root', 'version', True), ('root', 'version', 2), ('root', 'fingerprint', 'x'),
+    ('root', 'version', True), ('root', 'version', 3), ('root', 'fingerprint', 'x'),
     ('root', 'code_sha256', {'page': 'z' * 64}), ('root', 'unknown', 1),
     ('filters', 'selected_months', [13]), ('filters', 'depth_range', [2, 1]),
     ('filters', 'depth_range', [0, float('inf')]), ('filters', 'extra', 1),
@@ -86,6 +86,35 @@ def test_view_specific_fields_are_required(snapshot):
     del snapshot['display']['regression']
     with pytest.raises(ValueError):
         settings.validate(snapshot)
+
+
+@pytest.mark.parametrize('bounds', [[2, 2], [4, 1], [0, float('inf')], [True, 5], [1], 'auto'])
+def test_invalid_manual_color_ranges(snapshot, bounds):
+    """Reject invalid color bounds / 不正な色範囲を拒否する。"""
+    snapshot['version'] = 2
+    snapshot['display']['color_range'] = bounds
+    with pytest.raises(ValueError):
+        settings.validate(snapshot)
+
+
+def test_v1_and_v2_color_ranges(snapshot):
+    """Read old JSON and validate new color bounds / 旧JSONと新しい色範囲を検証。"""
+    assert settings.validate(snapshot)['version'] == 1
+    newer = copy.deepcopy(snapshot)
+    newer['version'] = 2
+    newer['display']['color_range'] = [-2., 8.]
+    assert settings.validate(newer)['display']['color_range'] == [-2., 8.]
+    del newer['display']['color_range']
+    with pytest.raises(ValueError):
+        settings.validate(newer)
+
+
+@pytest.mark.parametrize('values', [[1.234, 5.678], [-2.351, -0.002], [5.0, 5.0], [0.0, 0.0], [1e-15, 2e-15]])
+def test_color_defaults_enclose_data(values):
+    """Round outwards, including small and constant data / 小さい値や定数も含む範囲に丸める。"""
+    low, high = envgeo_utils.readable_color_range(pd.Series(values))
+    assert low <= min(values) <= max(values) <= high
+    assert low < high
 
 
 @pytest.fixture
@@ -437,13 +466,21 @@ def test_restore_and_mismatch_are_atomic(monkeypatch, with_upload):
     next(w for w in app.checkbox if w.label == 'Reverse colormap').check()
     next(w for w in app.number_input if w.label == 'Scatter marker size (px)').set_value(11)
     app.run(timeout=120)
+    next(w for w in app.number_input if w.label == 'Color minimum').set_value(0.0)
+    next(w for w in app.number_input if w.label == 'Color maximum').set_value(500.0)
+    app.run(timeout=120)
     assert not app.exception
+    charts = [json.loads(chart.proto.spec) for chart in app.get('plotly_chart')]
+    scales = [chart['layout']['coloraxis'] for chart in charts if 'coloraxis' in chart.get('layout', {})]
+    assert scales and all(axis.get('cmin') == 0.0 and axis.get('cmax') == 500.0 for axis in scales)
     saved_json = captured['json']
     saved = json.loads(saved_json)
     assert saved['display']['regression'] and saved['display']['marker_size'] == 11
+    assert saved['display']['color_range'] == [0.0, 500.0]
     next(w for w in app.checkbox if w.label == 'Regression line').uncheck()
     next(w for w in app.checkbox if w.label == 'Reverse colormap').uncheck()
     next(w for w in app.number_input if w.label == 'Scatter marker size (px)').set_value(6)
+    next(w for w in app.number_input if w.label == 'Color maximum').set_value(700.0)
     if with_upload:
         next(w for w in app.selectbox if w.label == 'Salinity column (optional)').set_value('Not assigned')
         next(w for w in app.number_input if w.label == 'Marker size').set_value(40)
@@ -454,6 +491,8 @@ def test_restore_and_mismatch_are_atomic(monkeypatch, with_upload):
     assert next(w.value for w in app.checkbox if w.label == 'Regression line') is True
     assert next(w.value for w in app.checkbox if w.label == 'Reverse colormap') is True
     assert next(w.value for w in app.number_input if w.label == 'Scatter marker size (px)') == 11
+    assert next(w.value for w in app.number_input if w.label == 'Color minimum') == 0.0
+    assert next(w.value for w in app.number_input if w.label == 'Color maximum') == 500.0
     assert list(next(w.value for w in app.slider if w.label == 'Water Depth (m)')) == saved['filters']['depth_range']
     if with_upload:
         assert next(w.value for w in app.selectbox if w.label == 'Salinity column (optional)') == 'salt'
@@ -471,6 +510,17 @@ def test_restore_and_mismatch_are_atomic(monkeypatch, with_upload):
         assert not app.exception
         assert any('data differ' in item.value for item in app.warning)
         assert next(w.value for w in app.checkbox if w.label == 'Reverse colormap') is False
+
+    # Legacy JSON restores automatic bounds after a manual range was selected.
+    # 旧JSONの復元では手動範囲を解除して自動範囲に戻す。
+    old = copy.deepcopy(saved)
+    old['version'] = 1
+    del old['display']['color_range']
+    selected['json'] = json.dumps(old).encode()
+    app.run(timeout=120)
+    assert not app.exception
+    assert any('Settings were applied once' in item.value for item in app.success)
+    assert next(w.value for w in app.number_input if w.label == 'Color maximum') != 500.0
 
 
 @pytest.mark.parametrize('view', ['dD-δ18O relationship', 'Temperature–Salinity (T–S) diagram',
@@ -503,6 +553,13 @@ def test_restore_other_view_settings(monkeypatch, view):
         next(w for w in app.selectbox if w.label == 'X axis').set_value('Salinity')
     next(w for w in app.number_input if w.label == 'Scatter marker size (px)').set_value(14)
     app.run(timeout=120)
+    next(w for w in app.number_input if w.label == 'Color minimum').set_value(0.0)
+    next(w for w in app.number_input if w.label == 'Color maximum').set_value(500.0)
+    app.run(timeout=120)
+    assert not app.exception, app.exception
+    charts = [json.loads(chart.proto.spec) for chart in app.get('plotly_chart')]
+    scales = [chart['layout']['coloraxis'] for chart in charts if 'coloraxis' in chart.get('layout', {})]
+    assert scales and all(axis.get('cmin') == 0.0 and axis.get('cmax') == 500.0 for axis in scales)
     saved_json = captured['json']
     saved = json.loads(saved_json)
     next(w for w in app.radio if w.label == 'Plot type').set_value('d18O-Salinity relationship')
@@ -512,6 +569,7 @@ def test_restore_other_view_settings(monkeypatch, view):
     assert not app.exception, app.exception
     assert next(w.value for w in app.radio if w.label == 'Plot type') == view
     assert next(w.value for w in app.number_input if w.label == 'Scatter marker size (px)') == 14
+    assert next(w.value for w in app.number_input if w.label == 'Color maximum') == 500.0
     assert json.loads(captured['json'])['display'] == saved['display']
 
 

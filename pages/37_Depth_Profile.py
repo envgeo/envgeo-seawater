@@ -30,6 +30,7 @@ from matplotlib.ticker import FormatStrFormatter
 from matplotlib.collections import LineCollection
 from matplotlib.colors import Normalize, to_hex
 from matplotlib.cm import ScalarMappable
+from matplotlib.transforms import Bbox
 
 import envgeo_user_data
 import envgeo_utils
@@ -794,7 +795,7 @@ def render_profile_restore(loaded_code_fingerprints):
             st.session_state.pop("depth_profile_auto_applied_file", None)
         try:
             manifest = json.loads(file.getvalue().decode("utf-8-sig"), parse_constant=lambda v: (_ for _ in ()).throw(ValueError("non-finite value")))
-            if not isinstance(manifest, dict) or manifest.get("schema") != "envgeo-depth-profile-settings/1":
+            if not isinstance(manifest, dict) or manifest.get("schema") not in ("envgeo-depth-profile-settings/1", "envgeo-depth-profile-settings/2"):
                 raise ValueError("Unsupported Depth Profile settings format.")
             for section in ("inputs", "grouping", "filters", "display"):
                 if not isinstance(manifest.get(section), dict):
@@ -837,6 +838,16 @@ def render_profile_restore(loaded_code_fingerprints):
                 raise ValueError("Invalid reverse colormap setting.")
             if not isinstance(display.get("profile_color"), str):
                 raise ValueError("Invalid color parameter.")
+            if manifest["schema"] == "envgeo-depth-profile-settings/2" and "color_range" not in display:
+                raise ValueError("Missing color range setting.")
+            color_range = display.get("color_range") if manifest["schema"].endswith("/2") else None
+            if color_range is not None:
+                if (not isinstance(color_range, list) or len(color_range) != 2
+                        or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or abs(v) > 1e100 for v in color_range)
+                        or color_range[0] >= color_range[1]):
+                    raise ValueError("Invalid color range: the minimum must be less than the maximum.")
+                if display["profile_color"] in ("3-month groups", "Single color") or display["profile_color"].startswith("Category: "):
+                    raise ValueError("A color range requires a numeric color parameter.")
             if display.get("colormap") is not None and display.get("colormap") not in envgeo_utils.get_plotly_colormap_options():
                 raise ValueError("The saved colormap is unavailable.")
             style = display.get("upload_marker_style")
@@ -1007,6 +1018,13 @@ def apply_pending_profile_restore():
         settings["depth_profile_single_color"] = d["single_color"]
     if d.get("colormap"):
         settings[f"depth_profile_cmap::{d['profile_color']}"] = d["colormap"]
+    color_range = d.get("color_range") if manifest.get("schema") == "envgeo-depth-profile-settings/2" else None
+    for index, suffix in enumerate(("min", "max")):
+        key = f"depth_profile_color_{suffix}::{source}::{d['profile_color']}"
+        if color_range is None:
+            st.session_state.pop(key, None)
+        else:
+            settings[key] = float(color_range[index])
     for target, column in inp["upload_column_mapping"].items():
         if target in (d["parameter_column"], "Depth_m", "Month", "Latitude_degN", "Longitude_degE") and isinstance(column, str):
             settings[f"depth_profile_uploaded_column_{target}"] = column
@@ -1428,6 +1446,10 @@ def main():
                     profile_reverse_colormap = st.checkbox("Reverse colormap", value=False, key="depth_profile_reverse_colormap")
                 st.caption("Lines use the profile mean; profiles without valid color values use gray.")
 
+            # Fill after drawable profile means are computed below.
+            # 描画対象プロファイルの平均を計算した後に色範囲を表示する。
+            color_range_slot = st.empty()
+
             st.markdown("**Lines and markers**")
             line_col, style_col = st.columns(2)
             with line_col:
@@ -1628,6 +1650,8 @@ def main():
     # 描画対象の同梱・アップロードの平均値から共通の色範囲を作る。
     mean_color_mapper = None
     mean_color_scale = None
+    profile_color_range = None
+    invalid_color_range = False
     if profile_color not in ("3-month groups", "Single color"):
         use_upload_colormap = (uploaded_style.get("match_reference", False) or
                                uploaded_style.get("color_mode") == "Use current colorbar when possible")
@@ -1655,11 +1679,28 @@ def main():
             if profile_reverse_colormap:
                 profile_cmap = profile_cmap.reversed()
             if len(mean_values):
-                lower, upper = float(mean_values.min()), float(mean_values.max())
-                if lower == upper:
-                    padding = max(abs(lower) * 0.01, 0.01)
-                    lower, upper = lower - padding, upper + padding
+                default_low, default_high = envgeo_utils.readable_color_range(pd.Series(mean_values))
+                step, number_format = envgeo_utils.upload_color_input_format((default_low, default_high))
+                min_key = f"depth_profile_color_min::{ref_data}::{profile_color}"
+                max_key = f"depth_profile_color_max::{ref_data}::{profile_color}"
+                with color_range_slot.container():
+                    st.markdown("Colorbar range")
+                    st.caption("The range applies to profile means and the location map. Values outside it use the end colors.")
+                    lower_col, upper_col = st.columns(2)
+                    with lower_col:
+                        lower = st.number_input("Color minimum", **_widget_default(min_key, default_low), step=step, format=number_format, key=min_key)
+                    with upper_col:
+                        upper = st.number_input("Color maximum", **_widget_default(max_key, default_high), step=step, format=number_format, key=max_key)
+                    invalid_color_range = not (math.isfinite(lower) and math.isfinite(upper) and -1e100 <= lower < upper <= 1e100)
+                    if invalid_color_range:
+                        st.warning("Color minimum must be less than color maximum. The automatic range is used until corrected; settings cannot be saved yet.")
+                if invalid_color_range:
+                    lower, upper = default_low, default_high
+                else:
+                    profile_color_range = [float(lower), float(upper)]
                 mean_color_scale = Normalize(vmin=lower, vmax=upper)
+            else:
+                color_range_slot.caption("No drawable profiles have valid values for the colorbar.")
             def mean_color_mapper(value):
                 return profile_cmap(mean_color_scale(value)) if mean_color_scale is not None and np.isfinite(value) else "#999999"
 
@@ -1935,7 +1976,7 @@ def main():
             if mean_color_mapper is not None:
                 if mean_color_scale is not None:
                     scalar = ScalarMappable(norm=mean_color_scale, cmap=profile_cmap)
-                    colorbar = fig.colorbar(scalar, ax=ax, pad=0.02)
+                    colorbar = fig.colorbar(scalar, ax=ax, pad=0.02, fraction=0.035, shrink=0.82, aspect=36) if not color_categorical else fig.colorbar(scalar, ax=ax, pad=0.02)
                     color_label = envgeo_utils.isotope_figure_label(color_column, isotope_style) if color_column in ("d18O", "dD", "d-excess") else color_column
                     colorbar.set_label(color_label if color_categorical else f"Mean {color_label}", fontsize=sld_font_size_max_L)
                     if color_categorical:
@@ -1998,10 +2039,28 @@ def main():
         # Apply Japanese font fallback before display and export / 表示と保存前に日本語フォントを補完する。
         if not envgeo_utils.apply_japanese_font_fallback(fig):
             st.warning("A Japanese font is needed to display Japanese labels in the figure.")
+        # Add title space only when a compact figure would overlap its plot.
+        # 小さい図で図題が描画領域と重なる場合だけ、上側に余白を足す。
+        renderer = envgeo_utils.ensure_figure_renderer(fig)
+        if (fig._suptitle is not None and fig._suptitle.get_visible()
+                and fig._suptitle.get_window_extent(renderer).y0 < ax.get_window_extent(renderer).y1 + 0.08 * fig.dpi):
+            legend = ax.get_legend()
+            old_height = fig.get_figheight()
+            legend_anchor = (legend.get_bbox_to_anchor().transformed(fig.transFigure.inverted()).bounds
+                             if legend is not None and legend_position == 'Outside below' else None)
+            added_height = envgeo_utils.add_title_space_preserving_axes(fig)
+            if legend_anchor is not None and added_height:
+                legend.set_bbox_to_anchor((legend_anchor[0], legend_anchor[1] * old_height / fig.get_figheight()),
+                                          transform=fig.transFigure)
         safe_parameter_name = envgeo_utils.safe_filename_text(X_data)
         fn = envgeo_utils.build_figure_filename(f"Fig_depth_{safe_parameter_name}", sub_title)
         img = io.BytesIO()
-        fig.savefig(img, format='png')
+        # Retain the requested canvas and add space only where labels extend beyond it.
+        # 指定した図の大きさを保ち、ラベルがはみ出す部分だけ余白を追加する。
+        renderer = envgeo_utils.ensure_figure_renderer(fig)
+        content_bbox = fig.get_tightbbox(renderer).padded(0.08)
+        export_bbox = Bbox.union([fig.bbox_inches, content_bbox])
+        fig.savefig(img, format='png', bbox_inches=export_bbox)
         img.seek(0)
 
         st.pyplot(fig)
@@ -2286,7 +2345,7 @@ def main():
     settings_prepared_at = datetime.now(timezone.utc)
     settings_filename = f"depth_profile_settings_{settings_prepared_at.strftime('%Y%m%dT%H%M%S_%fZ')}.json"
     manifest = {
-        'schema': 'envgeo-depth-profile-settings/1',
+        'schema': 'envgeo-depth-profile-settings/2',
         'settings_prepared_at_utc': settings_prepared_at.isoformat(timespec='microseconds'),
         'purpose': 'Record settings and prepared-input fingerprints; original ordered inputs and matching code are needed for regeneration.',
         'displayed_app_version': version,
@@ -2326,6 +2385,7 @@ def main():
             'show_upload_without_month': bool(show_nodata_uploaded),
             'month_partition': ['1-3', '4-6', '7-9', '10-12', 'unknown'],
             'profile_color': profile_color, 'colormap': profile_cmap_label, 'single_color': profile_single_color,
+            'color_range': profile_color_range,
             'reverse_colormap': bool(profile_reverse_colormap),
             'show_background': bool(plot_all_data), 'show_title': bool(show_figure_title),
             'show_legend': bool(show_legend), 'legend_position': legend_position,
@@ -2374,13 +2434,16 @@ def main():
     if missing_filter_fields:
         st.caption('Restart the app to record all reference and overlap filter settings in the JSON.')
     st.caption('Profile IDs are run-specific inferred groups. Keep the original ordered data and settings JSON to reproduce the grouping. The filename uses the settings preparation time in UTC.')
-    envgeo_settings_compat.render_settings_download(
-        'Download profile settings (JSON)',
-        json.dumps(manifest, ensure_ascii=False, indent=2,
-                   default=lambda value: value.item() if isinstance(value, np.generic) else str(value),
-                   allow_nan=False).encode('utf-8'),
-        settings_filename, key='depth_profile_settings_json',
-    )
+    if invalid_color_range:
+        st.warning('Correct the color range above before saving settings.')
+    else:
+        envgeo_settings_compat.render_settings_download(
+            'Download profile settings (JSON)',
+            json.dumps(manifest, ensure_ascii=False, indent=2,
+                       default=lambda value: value.item() if isinstance(value, np.generic) else str(value),
+                       allow_nan=False).encode('utf-8'),
+            settings_filename, key='depth_profile_settings_json',
+        )
 
 if __name__ == '__main__':
     main()

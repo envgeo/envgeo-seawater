@@ -96,10 +96,12 @@ def validate(settings):
 
     # Reuse the existing source, fingerprint, metadata and filter checks.
     # 既存のデータソース・照合値・メタデータ・フィルター検証を再利用する。
+    # The temporary 2D display must satisfy the current 2D schema; it is not saved in 3D JSON.
+    # 一時的な2D表示設定は現行の2D形式に合わせ、3DのJSONには保存しない。
     base = {key: copy.deepcopy(value) for key, value in settings.items() if key != 'display'}
     base.update(format=common.FORMAT, version=common.VERSION, upload=None,
                 display={'view': 'salinity_d18o', 'color_parameter': 'Depth_m',
-                         'colormap': 'EnvGeo variable default', 'reverse_colormap': False,
+                         'colormap': 'EnvGeo variable default', 'reverse_colormap': False, 'color_range': None,
                          'show_reference_missing_color': True, 'show_uploaded_missing_color': True,
                          'marker_size': 6, 'tick_font_size': 12, 'label_font_size': 14,
                          'isotope_style': envgeo_utils.ISOTOPE_LABEL_STYLES[0],
@@ -418,6 +420,6 @@ def render_settings_inspection(uploaded, app_version):
             except (ValueError, TypeError, UnicodeError, OverflowError, RecursionError, KeyError) as exc:
                 if token is not None:
                     st.session_state['interactive_3d_blocked_json'] = token
-                st.error(f'Cannot read settings: {exc}')
+                st.error(f'Cannot read settings: {exc} Settings were not applied.')
         if st.session_state.get('interactive_3d_restored_filters') is not None:
             st.button('Clear restored filters and selected JSON', key='interactive_3d_clear_settings', on_click=clear_restored_settings)
