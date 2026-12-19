@@ -3518,6 +3518,7 @@ def sidebar_filter_and_display(
     restored_filters=None,
     restore_prefix=None,
     show_survey_area_map=True,
+    record_filter_key=None,
 ):
     """Render shared sidebar filters and return filtered data plus UI settings.
 
@@ -4214,8 +4215,8 @@ def sidebar_filter_and_display(
                 else:
                     st.caption("No uploaded data is currently available.")
 
-        if uploaded_filter_key is not None:
-            st.session_state[_uploaded_filter_state_key(uploaded_filter_key)] = {
+        if uploaded_filter_key is not None or record_filter_key is not None:
+            st.session_state[_uploaded_filter_state_key(uploaded_filter_key or record_filter_key)] = {
                 "show": show_uploaded_data,
                 "apply_reference_filters": apply_reference_filters,
                 "uploaded_dataset_mode": uploaded_dataset_label is not None,

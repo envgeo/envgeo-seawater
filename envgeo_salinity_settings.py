@@ -307,7 +307,7 @@ def clear_restored_settings():
 def render_restore(uploaded, app_version):
     """Validate and compare before scheduling one restore / 検証・照合後に一度だけ復元する。"""
     file_key = f"sal_d18o_settings_upload::{st.session_state.get('sal_d18o_settings_upload_generation', 0)}"
-    with st.expander('Restore Sal–δ¹⁸O (JSON)', expanded=st.session_state.get(file_key) is not None):
+    with st.expander('Restore Sal–δ¹⁸O settings (JSON)', expanded=st.session_state.get(file_key) is not None):
         st.caption('Load the original uploaded data first, if used. Compatible settings are applied automatically once.')
         uploaded_json = st.file_uploader('Saved salinity–δ¹⁸O settings', type=['json'], key=file_key)
         if uploaded_json is None:

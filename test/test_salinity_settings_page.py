@@ -40,7 +40,7 @@ def test_bundled_roundtrip_and_mismatch(monkeypatch, direct_settings_download_fo
     page = Path(__file__).resolve().parents[1] / 'pages/31_Salinity-d18O_Relationship.py'
     app = AppTest.from_file(str(page)).run(timeout=120)
     assert not app.exception
-    assert any(x.label == 'Restore Sal–δ¹⁸O (JSON)' for x in app.get('expander'))
+    assert any(x.label == 'Restore Sal–δ¹⁸O settings (JSON)' for x in app.get('expander'))
     assert 'json' in captured, [item.value for item in app.warning]
     source = next(x for x in app.radio if x.label.startswith('Data source'))
     source.set_value(source.options[1])

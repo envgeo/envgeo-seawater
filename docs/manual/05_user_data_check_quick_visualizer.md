@@ -19,6 +19,19 @@ shared Data filtering, and simple 2D–4D exploration.
 5. Review **Figure candidates preview and filtered CSV** and **Overview & Quality**. Open **Shared figure controls** for axes, color, palette, missing-color visibility, row limit, and map region; use each tab's controls for settings specific to that view.
 6. Choose a plot or map tab and download its interactive HTML, or download all filtered rows as CSV from the preview or **Data & Export**.
 
+## Depth and the 3D Z axis
+
+When an assigned depth column makes `Depth_m` available, it is selected for the Z axis if you have not chosen a Z axis yourself. Until you set **Reverse Z axis** yourself, it is on for `Depth_m` and off for other Z-axis columns. Your manual Z-axis and reversal choices are retained while the selected column is available. Restoring settings JSON uses the saved Z axis and reversal instead of replacing them with automatic defaults. The geographic 3D map uses the assigned depth column separately.
+
+## Saving and restoring settings
+
+1. Under **Save Quick Visualizer settings**, select **Prepare settings JSON** and download the prepared file. It records the filter choices, coordinate-column assignments, shared axes, colors, markers and row limit, and the 2D, 3D and map controls. The original uploaded data are **not included**. The filename uses the preparation time in UTC.
+2. To restore, first upload the **original CSV or Excel data**; for a workbook, select the same sheet. Then choose the JSON under **Restore Quick Vis. settings (JSON)** in the sidebar. After the app checks the data, column assignments and saved filters, compatible settings are applied automatically once.
+3. If the data differ, a required column is missing, or the JSON is invalid, an explanation is displayed and settings are not partially applied. If a previously restored configuration remains, the page says so. App-version or code differences are reported separately and may affect the result.
+4. **Clear restored filters and selected JSON** clears the restored filters and selected JSON while retaining the uploaded data and, where still available, figure settings. To apply the same JSON again, select it again. Clearing or replacing the upload can reset column assignments and some figure settings, and can change the effective filter ranges. To restore the saved settings, load the original data, then remove and reselect the JSON; it is not silently reapplied.
+
+The JSON does not contain the uploaded file, figure or CSV outputs, the active tab, interactive camera position or map zoom. Figures and tables are regenerated from the data and settings. A file whose saved filters select no rows or leave insufficient numeric columns cannot currently be restored; the page also stops before the save section in those cases.
+
 ## 3D Camera Controls
 
 The **3D / 4D** and **3D Map** tabs use the same camera controls as the main

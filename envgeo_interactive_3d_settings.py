@@ -375,7 +375,7 @@ def render_settings_inspection(uploaded, app_version):
     全項目を照合後、設定を一括復元する。
     """
     file_key = f"interactive_3d_settings_inspection::{st.session_state.get('interactive_3d_settings_upload_generation', 0)}"
-    with st.expander('Restore interactive 3D/4D settings (JSON)', expanded=st.session_state.get(file_key) is not None):
+    with st.expander('Restore 3D/4D settings (JSON)', expanded=st.session_state.get(file_key) is not None):
         st.caption('Load the original uploaded data first, if used. Compatible settings are applied automatically once.')
         selected = st.file_uploader('Saved interactive 3D/4D settings', type=['json'], key=file_key)
         if selected is None:

@@ -13,7 +13,9 @@ Last updated: 2026-09-22
 """
 
 import html
+import json
 import math
+from datetime import datetime, timezone
 
 import numpy as np
 import pandas as pd
@@ -23,6 +25,9 @@ import streamlit as st
 
 import envgeo_user_data
 import envgeo_utils
+import envgeo_quick_visualizer_settings as quick_settings
+import envgeo_settings_compat
+from envgeo_ts_settings import fingerprint, select_default, widget_default
 
 # =============================================================================
 # Page constants and internal metadata / ページ定数と内部メタデータ
@@ -61,6 +66,7 @@ def render_tab_style():
         <style>
         button[data-testid="stPopoverButton"]:has(.stMarkdownColoredBackground) {
             background-color: #e5f1ff; border: 2px solid #2463a8;
+            margin-top: 12px;
         }
         button[data-testid="stPopoverButton"] .stMarkdownColoredBackground {
             background-color: transparent !important;
@@ -68,6 +74,8 @@ def render_tab_style():
         button[data-testid="stPopoverButton"]:has(.stMarkdownColoredBackground) strong {
             color: #16477d; font-size: 1.2rem;
         }
+        /* Remove style-only gaps immediately above the tabs. */
+        div[data-testid="stTabs"] { margin-top: -32px; }
         div[data-baseweb="tab-list"] {
             gap: 0.25rem;
             flex-wrap: wrap;
@@ -630,12 +638,41 @@ def _user_facing_df(df):
     return df.drop(columns=[c for c in _INTERNAL_COLS if c in df.columns])
 
 
+def _mark_quick_choice(key):
+    """Remember an explicit choice / 利用者による選択を記録する。"""
+    st.session_state[key] = True
+
+
+def _prepare_quick_z_defaults(numeric_options):
+    """Apply automatic depth defaults only until explicitly chosen.
+
+    水深列が利用可能になった際の初期値は、手動選択やJSON復元を上書きしない。
+    """
+    depth_available = "Depth_m" in numeric_options
+    was_available = st.session_state.get("quick_visualizer_depth_available", False)
+    if depth_available and not was_available and not st.session_state.get("quick_visualizer_z_explicit", False):
+        st.session_state["quick_visualizer_z_axis"] = "Depth_m"
+    st.session_state["quick_visualizer_depth_available"] = depth_available
+    current_z = st.session_state.get("quick_visualizer_z_axis")
+    if current_z not in numeric_options:
+        current_z = "Depth_m" if depth_available else numeric_options[min(2, len(numeric_options) - 1)]
+    if not st.session_state.get("quick_visualizer_reverse_z_explicit", False):
+        st.session_state["quick_visualizer_reverse_z"] = current_z == "Depth_m"
+
+
 def main():
     """Render the upload-first visualizer / アップロード優先の可視化画面を表示する。"""
     envgeo_utils.page_heading('User Data Check & Quick Visualizer', version)
     st.caption("Check uploaded data for quality and missing values, then explore it as 2D–4D figures. Use the other pages to compare with bundled datasets.")
+    quick_settings.apply_pending()
+    # Place restoration above the upload panel, as on the other pages.
+    # 他ページと同様、復元欄をアップロード欄の上に置く。
+    restore_slot = st.sidebar.empty()
     # Shared session upload and editable role assignment / 共通セッションの読込と列の役割設定。
-    uploaded_df = envgeo_user_data.render_upload_panel("quick_visualizer", "Any numeric columns can be used for 2D/3D axes. Assign longitude, latitude, and depth below to enable the geographic 3D view.")
+    uploaded_df = envgeo_user_data.render_upload_panel("quick_visualizer", "Any numeric columns can be used for 2D/3D axes. Assign longitude, latitude, and depth below to enable the geographic 3D view.", clear_with_callback=True)
+    original_uploaded_df = uploaded_df.copy(deep=True)
+    with restore_slot.container():
+        quick_settings.render_settings_inspection(original_uploaded_df, version)
     uploaded_df = envgeo_user_data.render_column_controls(uploaded_df, {}, "quick_visualizer", optional_roles={"Longitude column (optional)": "Longitude_degE", "Latitude column (optional)": "Latitude_degN", "Depth column (optional)": "Depth_m"})
 
     # Keep uploaded-marker controls independent of the current data filter.
@@ -660,7 +697,7 @@ def main():
         if st.session_state.get("quick_visualizer_upload_issue"):
             st.info("No uploaded data rows are available. Check the upload message in the sidebar.")
         else:
-            st.info("Upload a CSV/XLSX/XLS file to begin.")
+            st.info("To begin, upload a CSV/XLSX/XLS file using **Uploaded data overlay** in the sidebar.")
         st.download_button("Download CSV template", envgeo_utils.build_upload_template_csv(), "envgeo_seawater_upload_template.csv", "text/csv")
         return
     filter_result = envgeo_utils.sidebar_filter_and_display(
@@ -672,6 +709,10 @@ def main():
         envgeo_utils.data_source_AROUND_JAPAN,
         show_result_count=False,
         show_survey_area_map=False,
+        record_filter_key="quick_visualizer",
+        restored_filters=st.session_state.get("quick_visualizer_restored_filters"),
+        restore_prefix=(f"quick_visualizer_restore::{st.session_state.get('quick_visualizer_restore_generation', 0)}"
+                        if st.session_state.get("quick_visualizer_restored_filters") is not None else None),
     )
     filtered_df = filter_result[0]
     # Count uploaded rows from internal origin column; fall back to split_uploaded_rows if column absent.
@@ -685,9 +726,11 @@ def main():
     if len(numeric_options) < 2:
         st.warning("At least two numeric columns are required after filtering.")
         return
+    _prepare_quick_z_defaults(numeric_options)
     # Reserve the data summary above the controls, while calculating its preview
     # after the shared maximum-row setting has been read.
     summary_container = st.container()
+    st.subheader("Data overview and plots")
     # These settings are shared by the figure tabs; geographic-only controls are
     # kept beside their corresponding figure.
     with st.popover(":blue-background[**Shared figure controls (click to open)**]", **envgeo_utils.stretch_width_kwargs(st.popover)):
@@ -698,43 +741,44 @@ def main():
         z_default = "Depth_m" if "Depth_m" in numeric_options else numeric_options[min(2, len(numeric_options) - 1)]
         axis_left, axis_right = st.columns(2)
         with axis_left:
-            x_column = st.selectbox("X axis", numeric_options, index=numeric_options.index(x_default), help="Used by Custom 2D and 3D / 4D. The standard 2D plots use fixed axes; maps use geographic coordinates.")
-            z_column = st.selectbox("Z axis", numeric_options, index=numeric_options.index(z_default), help="Used by 3D / 4D. Geographic 3D uses depth instead.")
+            x_column = st.selectbox("X axis", numeric_options, **select_default("quick_visualizer_x_axis", numeric_options.index(x_default), numeric_options), key="quick_visualizer_x_axis", help="Used by Custom 2D and 3D / 4D. The standard 2D plots use fixed axes; maps use geographic coordinates.")
+            z_column = st.selectbox("Z axis", numeric_options, **select_default("quick_visualizer_z_axis", numeric_options.index(z_default), numeric_options), key="quick_visualizer_z_axis", on_change=_mark_quick_choice, args=("quick_visualizer_z_explicit",), help="Used by 3D / 4D. Geographic 3D uses depth instead.")
         with axis_right:
-            y_column = st.selectbox("Y axis", numeric_options, index=numeric_options.index(y_default), help="Used by Custom 2D and 3D / 4D. The standard 2D plots use fixed axes; maps use geographic coordinates.")
-            isotope_style = st.selectbox("Isotope label style", envgeo_utils.ISOTOPE_LABEL_STYLES, key="quick_visualizer_isotope_label_style")
+            y_column = st.selectbox("Y axis", numeric_options, **select_default("quick_visualizer_y_axis", numeric_options.index(y_default), numeric_options), key="quick_visualizer_y_axis", help="Used by Custom 2D and 3D / 4D. The standard 2D plots use fixed axes; maps use geographic coordinates.")
+            isotope_style = st.selectbox("Isotope label style", envgeo_utils.ISOTOPE_LABEL_STYLES, **select_default("quick_visualizer_isotope_label_style", 0, envgeo_utils.ISOTOPE_LABEL_STYLES), key="quick_visualizer_isotope_label_style")
         st.markdown("**Colors and display**")
         color_default = "Temperature_degC" if "Temperature_degC" in numeric_options else NO_COLOR
         color_options = [NO_COLOR] + numeric_options
         color_left, color_right = st.columns(2)
         with color_left:
-            color_column = st.selectbox("Color / fourth dimension (optional)", color_options, index=color_options.index(color_default))
+            color_column = st.selectbox("Color / fourth dimension (optional)", color_options, **select_default("quick_visualizer_color_column", color_options.index(color_default), color_options), key="quick_visualizer_color_column")
         palette_options = envgeo_utils.get_plotly_colormap_options(None if color_column == NO_COLOR else color_column)
         with color_right:
             palette_label = st.selectbox(
                 "Color palette", list(palette_options),
-                index=list(palette_options).index(envgeo_utils.recommended_plotly_colormap_label(color_column)),
-                disabled=color_column == NO_COLOR,
+                **select_default("quick_visualizer_palette", list(palette_options).index(envgeo_utils.recommended_plotly_colormap_label(color_column)), list(palette_options)),
+                key="quick_visualizer_palette", disabled=color_column == NO_COLOR,
                 help="Applied consistently to the 2D, 3D/4D, and geographic figures.",
             )
             style["reverse_colormap"] = st.checkbox(
-                "Reverse colormap", value=False, key="quick_visualizer_reverse_colormap",
+                "Reverse colormap", **widget_default("quick_visualizer_reverse_colormap", False), key="quick_visualizer_reverse_colormap",
                 disabled=color_column == NO_COLOR,
                 help="Reverse the color scale in all figures and maps.",
             )
         display_left, display_right = st.columns(2)
         with display_left:
             maximum_rows = st.number_input(
-                "Maximum plotted rows", min_value=100, max_value=50000, value=5000, step=100,
+                "Maximum plotted rows", min_value=100, max_value=50000, **widget_default("quick_visualizer_maximum_rows", 5000), key="quick_visualizer_maximum_rows", step=100,
                 help="Each interactive figure uses at most this many filtered rows. Increase up to 50,000 when your browser can comfortably render the figure.",
             )
         with display_right:
             geographic_region = st.selectbox(
                 "Map display region (2D and 3D)", ["Auto from uploaded data"] + list(envgeo_utils.MAP_REGION_PRESETS),
+                **select_default("quick_visualizer_geographic_region", 0, ["Auto from uploaded data"] + list(envgeo_utils.MAP_REGION_PRESETS)), key="quick_visualizer_geographic_region",
                 help="Sets the displayed longitude-latitude extent for the 2D and 3D maps; it does not filter rows.",
             )
         if color_column != NO_COLOR:
-            style["show_uploaded_missing_color"] = st.checkbox("Show uploaded points without color values", value=True, key="quick_upload_missing_color", help="Fixed-color uploaded points are shown regardless of this option.")
+            style["show_uploaded_missing_color"] = st.checkbox("Show uploaded points without color values", **widget_default("quick_upload_missing_color", True), key="quick_upload_missing_color", help="Fixed-color uploaded points are shown regardless of this option.")
 
     # Keep interactive figures responsive / インタラクティブ図の応答性を保つため表示行を制限する。
     displayed_df, sampled = sample_rows(filtered_df, int(maximum_rows))
@@ -782,10 +826,10 @@ def main():
     with tab_explore:
         st.subheader("2D Explore")
         plot_mode = st.segmented_control(
-            "2D quick plot", ["Custom 2D", "Salinity-d18O", "Temperature-Salinity"], default="Custom 2D", key="quick_visualizer_2d_mode"
+            "2D quick plot", ["Custom 2D", "Salinity-d18O", "Temperature-Salinity"], **widget_default("quick_visualizer_2d_mode", "Custom 2D"), key="quick_visualizer_2d_mode"
         )
         with st.popover("Figure controls", **envgeo_utils.stretch_width_kwargs(st.popover)):
-            show_regression = st.checkbox("Show 2D linear regression", value=False)
+            show_regression = st.checkbox("Show 2D linear regression", **widget_default("quick_visualizer_regression", False), key="quick_visualizer_regression")
         if plot_mode == "Salinity-d18O":
             x_plot, y_plot = "Salinity", "d18O"
         elif plot_mode == "Temperature-Salinity":
@@ -805,7 +849,7 @@ def main():
     with tab_3d:
         st.subheader("3D / 4D")
         with st.popover("Figure controls", **envgeo_utils.stretch_width_kwargs(st.popover)):
-            reverse_z = st.checkbox("Reverse Z axis", value="Depth_m" in z_column)
+            reverse_z = st.checkbox("Reverse Z axis", **widget_default("quick_visualizer_reverse_z", "Depth_m" in z_column), key="quick_visualizer_reverse_z", on_change=_mark_quick_choice, args=("quick_visualizer_reverse_z_explicit",))
         figure, count = create_3d(displayed_df, x_column, y_column, z_column, color_column, style, reverse_z, palette_label)
         envgeo_utils.apply_plotly_isotope_labels(figure, isotope_style)
         st.caption(quick_caption(displayed_df, [x_column, y_column, z_column], color_column, style))
@@ -824,7 +868,7 @@ def main():
         with st.popover("Map controls (click to open)", **envgeo_utils.stretch_width_kwargs(st.popover)):
             map_mode = st.radio(
                 "Map style", envgeo_utils.MAP_MODE_OPTIONS,
-                index=envgeo_utils.MAP_MODE_DEFAULT_INDEX, horizontal=True,
+                **select_default("quick_visualizer_map_style", envgeo_utils.MAP_MODE_DEFAULT_INDEX, envgeo_utils.MAP_MODE_OPTIONS), horizontal=True,
                 key="quick_visualizer_map_style",
                 help=getattr(envgeo_utils, "MAP_STYLE_HELP_TEXT", "Choose the background map style."),
             )
@@ -854,9 +898,9 @@ def main():
     with tab_map_3d:
         st.subheader("3D Map (Geographic 3D)")
         with st.popover("Figure controls", **envgeo_utils.stretch_width_kwargs(st.popover)):
-            show_coastline = st.checkbox("Show coastline in geographic 3D view", value=True)
+            show_coastline = st.checkbox("Show coastline in geographic 3D view", **widget_default("quick_visualizer_show_coastline", True), key="quick_visualizer_show_coastline")
             center_option = st.radio(
-                "Map longitude center", ["Atlantic (0°)", "Pacific (180°)"], horizontal=True,
+                "Map longitude center", ["Atlantic (0°)", "Pacific (180°)"], **select_default("quick_visualizer_longitude_center", 0, ["Atlantic (0°)", "Pacific (180°)"]), key="quick_visualizer_longitude_center", horizontal=True,
                 help="Pacific-centred mode places the dateline near the center of the map for a continuous view of the Pacific.",
             )
         # Geographic 3-D needs assigned longitude, latitude, and depth columns.
@@ -903,6 +947,45 @@ def main():
         envgeo_utils.render_csv_download_guidance()
         st.dataframe(envgeo_utils.arrow_display_dataframe(_user_facing_df(filtered_df)), **envgeo_utils.stretch_width_kwargs(st.dataframe))
         st.download_button("Download filtered uploaded data (CSV)", _user_facing_df(filtered_df).to_csv(index=False).encode("utf-8-sig"), "envgeo_seawater_filtered_uploaded_data.csv", "text/csv", key="quick_visualizer_download_filtered")
+
+
+    # Save configuration only; the original upload stays outside the JSON.
+    # 設定だけを保存し、元のアップロードデータはJSONに含めない。
+    st.subheader("Save Quick Visualizer settings")
+    st.write("Save the filters, column assignments and figure settings as JSON. The original data are **not included**.")
+    st.caption("Keep the **original CSV or Excel file** for restoring these settings. The filename uses the settings preparation time in UTC.")
+    try:
+        mapping = {role: st.session_state[f"quick_visualizer_uploaded_column_{role}"]
+                   for role in ("Longitude_degE", "Latitude_degN", "Depth_m")}
+        marker_fields = {"color_mode": "color_mode", "color": "marker_color", "shape": "marker_shape",
+                         "size": "marker_size", "outline_width": "outline_width",
+                         "opacity": "marker_opacity", "outline_color": "outline_color"}
+        marker = {name: st.session_state[f"quick_visualizer_uploaded_{suffix}"]
+                  for name, suffix in marker_fields.items()}
+        upload = {"fingerprint": fingerprint(original_uploaded_df), "mapping": mapping, "marker": marker}
+        display = {"x_column": x_column, "y_column": y_column, "z_column": z_column,
+                   "color_column": color_column, "colormap": palette_label,
+                   "reverse_colormap": style["reverse_colormap"],
+                   "show_uploaded_missing_color": style.get("show_uploaded_missing_color", True),
+                   "isotope_style": isotope_style, "maximum_rows": int(maximum_rows),
+                   "geographic_region": geographic_region, "plot_mode": plot_mode,
+                   "regression": show_regression, "reverse_z": reverse_z, "map_style": map_mode,
+                   "show_coastline": show_coastline, "longitude_center": center_option}
+        snapshot = quick_settings.make_snapshot(upload,
+            st.session_state.get(envgeo_utils._uploaded_filter_state_key("quick_visualizer"), {}),
+            display, version)
+        prepared = datetime.now(timezone.utc)
+        snapshot["settings_prepared_at_utc"] = prepared.isoformat(timespec="microseconds")
+        snapshot["code_sha256"] = quick_settings.code_fingerprints()
+        data = json.dumps(snapshot, ensure_ascii=False, allow_nan=False,
+                          default=lambda value: value.item()).encode("utf-8")
+        quick_settings.validate(json.loads(data))
+    except (ValueError, TypeError, OverflowError, KeyError) as exc:
+        st.warning(f"Settings cannot be saved yet: {exc}")
+    else:
+        filename = f"quick_visualizer_settings_{prepared.strftime('%Y%m%dT%H%M%S_%fZ')}.json"
+        envgeo_settings_compat.render_settings_download("Download Quick Visualizer settings (JSON)",
+                                                       data, filename, key="quick_visualizer_settings_json")
 
 
 if __name__ == "__main__":

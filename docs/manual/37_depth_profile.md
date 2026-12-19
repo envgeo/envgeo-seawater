@@ -46,7 +46,7 @@ shown together.
 - Sampling-location map showing one shallowest valid-coordinate sample per displayed filtered profile line, plus unconnected points when enabled. If the shallowest sample has no valid coordinates, the next shallowest sample with valid coordinates is used; profiles with no valid coordinates are omitted. Background profiles are not mapped.
 - Downloadable PNG figure
 - Expandable table for the filtered data used by the current view
-- Reference and uploaded CSVs with group IDs, methods and plot status; use **Prepare settings JSON**, then download the prepared settings in the dialog. Close it before changing settings. The JSON can be automatically restored after input validation via **Restore profile settings (JSON)** in the sidebar.
+- Reference and uploaded CSVs with group IDs, methods and plot status; use **Prepare settings JSON**, then download the prepared settings in the dialog. Close it before changing settings. The JSON can be automatically restored after input validation via **Restore depth settings (JSON)** in the sidebar.
 
 ## Notes And Limitations
 

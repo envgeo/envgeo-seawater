@@ -775,7 +775,7 @@ def render_profile_restore(loaded_code_fingerprints):
 
     generation = st.session_state.get("depth_profile_restore_file_generation", 0)
     file_key = f"depth_profile_restore_file_{generation}"
-    with st.expander("Restore profile settings (JSON)", expanded=st.session_state.get(file_key) is not None):
+    with st.expander("Restore depth settings (JSON)", expanded=st.session_state.get(file_key) is not None):
         st.caption("Load the original uploaded data first. Compatible settings are applied automatically once.")
         file = st.file_uploader("Saved profile settings", type=["json"], key=file_key)
         if file is None:
@@ -2369,7 +2369,7 @@ def main():
     st.subheader('Save profile settings')
     if invalid_axis_ranges:
         st.warning('The JSON will use the default range for each invalid axis; all valid axis ranges and other settings are retained. Correct the axis ranges above to save your chosen values.')
-    st.write('Save the current dataset selection, filters, display ranges, colors, and other plot settings as a JSON file. To restore them, use **Restore profile settings (JSON)** in the sidebar. The original data are **not included** in the JSON.')
+    st.write('Save the current dataset selection, filters, display ranges, colors, and other plot settings as a JSON file. To restore them, use **Restore depth settings (JSON)** in the sidebar. The original data are **not included** in the JSON.')
     st.caption('If you used uploaded data, keep the **original CSV or Excel file** and upload it again before restoring the settings.')
     if missing_filter_fields:
         st.caption('Restart the app to record all reference and overlap filter settings in the JSON.')

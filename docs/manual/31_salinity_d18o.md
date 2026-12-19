@@ -48,7 +48,7 @@ reference data and, when supplied, browser-uploaded data.
 ## Save and Restore Settings
 
 1. Apply the desired filters and adjust the figure and regression settings. At the bottom of the page, select **Prepare settings JSON**, then download the prepared file. Close the download window before changing settings. The filename records the preparation time in UTC.
-2. To restore settings, load the original uploaded data first if the JSON was saved with an upload. Then select the JSON under **Restore Sal–δ¹⁸O (JSON)** in the sidebar. Compatible settings are applied automatically once.
+2. To restore settings, load the original uploaded data first if the JSON was saved with an upload. Then select the JSON under **Restore Sal–δ¹⁸O settings (JSON)** in the sidebar. Compatible settings are applied automatically once.
 
 The JSON records the selected bundled source and datasets, filters, figure and regression settings, and uploaded-data column assignments and marker style when used. It does **not** contain the original data. Keep the original CSV or Excel file and upload it again before restoring. If settings were saved without an upload, clear any current shared upload and select the JSON again. When an upload is present, assign different uploaded columns for salinity and δ¹⁸O before saving, or clear shared uploaded data if it is not needed.
 
