@@ -526,11 +526,12 @@ def test_page_saves_current_settings_with_bathymetry(monkeypatch, with_upload):
     original = st.file_uploader
     captured = {}
     provide_bathymetry = [True]
+    provide_observations = [True]
     selected_json = [None]
 
     def uploader(label, *args, **kwargs):
         if with_upload and label == 'Upload user data':
-            return Upload(observations)
+            return Upload(observations) if provide_observations[0] else None
         if with_upload and label == 'Upload bathymetry CSV/Excel':
             return Bathymetry(bottom) if provide_bathymetry[0] else None
         if label == 'Saved vertical section settings' and selected_json[0] is not None:
@@ -614,6 +615,31 @@ def test_page_saves_current_settings_with_bathymetry(monkeypatch, with_upload):
         for role, source in saved['upload']['mapping'].items():
             target = saved['display']['target'] if role == 'target' else role
             assert app.session_state[f'vertical_section_uploaded_column_{target}'] == source
+        # Clearing observations must not discard figure widgets or the bathymetry.
+        # 観測データの解除・再追加で図や海底地形を初期化しない。
+        next(widget for widget in app.number_input if widget.label == 'Figure height (px)').set_value(800)
+        app.run(timeout=180)
+        app.session_state['vertical_section_bathy_upload'] = Bathymetry(bottom)
+        provide_observations[0] = False
+        next(widget for widget in app.button if widget.label == 'Clear shared uploaded data').click()
+        app.run(timeout=180)
+        assert not app.exception, app.exception
+        assert next(widget for widget in app.number_input if widget.label == 'Figure height (px)').value == 800
+        assert app.session_state['vertical_section_saved_bathy_file'].getvalue() == bottom
+        assert any('Settings were not applied' in item.value for item in app.warning)
+        provide_observations[0] = True
+        app.run(timeout=180)
+        assert not app.exception, app.exception
+        assert next(widget for widget in app.number_input if widget.label == 'Figure height (px)').value == 800
+        assert app.session_state['vertical_section_saved_bathy_file'].getvalue() == bottom
+        assert any('select it again' in item.value for item in app.info)
+        assert not any('Load the original bathymetry' in item.value for item in app.warning)
+        selected_json[0] = None
+        app.run(timeout=180)
+        selected_json[0] = json.dumps(saved).encode()
+        app.run(timeout=180)
+        assert not app.exception, app.exception
+        assert next(widget for widget in app.number_input if widget.label == 'Figure height (px)').value == 720
         # Changing bathymetry requires reselecting JSON and never reapplies it implicitly.
         # 地形の解除・再追加ではJSONを自動再適用せず、選び直しを案内する。
         next(widget for widget in app.number_input if widget.label == 'Figure height (px)').set_value(800)

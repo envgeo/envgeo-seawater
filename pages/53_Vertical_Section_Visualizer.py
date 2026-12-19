@@ -2065,6 +2065,7 @@ def main():
             "vertical_section",
             "The vertical-section overlay requires longitude, latitude, depth, "
             f"and the selected target parameter ({target_col}).",
+            clear_with_callback=True,
         )
     uploaded_original = uploaded_df.copy()
     if not embedded_in_integrated:
