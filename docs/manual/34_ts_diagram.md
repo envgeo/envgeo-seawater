@@ -8,13 +8,11 @@ contours and a sampling-location map when coordinates are available.
 
 ## Basic Workflow
 
-1. Select reference data and set the sidebar filters.
+1. Select reference data. To change the sidebar filters, select **Apply settings** after adjusting them.
 2. Optionally upload a CSV, XLSX, or XLS file, then assign its temperature and
    salinity columns. Longitude and latitude are also needed for the location map.
-3. Select **Show background data**, a colour parameter, and other display options.
-4. Select **Apply settings** to update the figure.
-5. Adjust axes, the colour bar, and the σ0 reference-contour interval as needed.
-6. Inspect the plotted data and download a PNG figure when needed.
+3. Open **Figure controls (click to open)** to adjust the axes, colors, background data, and σ0 reference-contour interval as needed.
+4. Use **Download image** to save the figure. For CSV, open **Filtered Datasets (CSV Download)** → **Filtered reference dataset (CSV)** and select **Download filtered reference data (CSV)**.
 
 ## Main Controls
 
@@ -22,11 +20,11 @@ contours and a sampling-location map when coordinates are available.
 - **Show legend**
 - **Color parameter**
 - **Colorbar range**
-- **Salinity scale**
-- **Temperature scale**
+- **Salinity minimum / maximum**
+- **Temperature minimum / maximum**
 - **Density contour interval (approx. σ0)** — spacing between approximate σ0 reference
   contour lines (0.2, 0.5, 1.0, or 2.0 kg m⁻³; default 1.0 kg m⁻³); **None** hides them
-- **Figure width / height**
+- **Fig width (x) / Fig height (y)**
 - **Tick font size / Label font size**
 - **X tick count / Y tick count**
 - **Map controls / Map style**
@@ -39,7 +37,7 @@ contours and a sampling-location map when coordinates are available.
 - Density contours
 - Sampling location map, when valid longitude and latitude are available
 - Downloadable PNG figure
-- Filtered dataset table
+- Filtered dataset table and CSV; all filtered rows are included, with `Plotted` indicating whether each row appears in the T–S figure.
 
 ## Notes And Limitations
 

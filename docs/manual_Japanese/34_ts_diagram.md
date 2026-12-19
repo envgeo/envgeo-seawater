@@ -7,13 +7,11 @@
 
 ## 基本操作
 
-1. 参照データを選択し、サイドバーで条件を設定する。
+1. 参照データを選択する。サイドバーのフィルターを変更した場合は **Apply settings** を押す。
 2. 必要に応じて CSV、XLSX、または XLS をアップロードし、水温・塩分列を割り当てる。
    採水地点図には経度・緯度列も必要です。
-3. **Show background data**、色分け項目、その他の表示設定を選ぶ。
-4. **Apply settings** を選択して図を更新する。
-5. 軸、カラーバー、σ0 参照等値線の間隔を必要に応じて調整する。
-6. 描画データを確認し、必要に応じて PNG 図をダウンロードする。
+3. **Figure controls (click to open)** を開き、軸、配色、背景データ、σ0 参照等値線の間隔などを必要に応じて調整する。
+4. **Download image** で図を保存できる。CSVは **Filtered Datasets (CSV Download)** → **Filtered reference dataset (CSV)** を開き、**Download filtered reference data (CSV)** を押す。
 
 ## 主な設定
 
@@ -21,11 +19,11 @@
 - **Show legend**
 - **Color parameter**
 - **Colorbar range**
-- **Salinity scale**
-- **Temperature scale**
+- **Salinity minimum / maximum**
+- **Temperature minimum / maximum**
 - **Density contour interval (approx. σ0)** — 近似 σ0 参照等値線の間隔
   （0.2、0.5、1.0、2.0 kg m⁻³ から選択；既定値 1.0 kg m⁻³）。**None**を選ぶと非表示
-- **Figure width / height**
+- **Fig width (x) / Fig height (y)**
 - **Tick font size / Label font size**
 - **X tick count / Y tick count**
 - **Map controls / Map style**
@@ -38,7 +36,7 @@
 - 密度等値線
 - 有効な経度・緯度がある場合の採水地点図
 - ダウンロード可能な PNG 図
-- フィルタ後データ表
+- フィルタ後データ表とCSV。描画されなかった行も含まれ、`Plotted` 列でT–S図への描画状態を確認できます。
 
 ## 注意点
 

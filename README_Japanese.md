@@ -36,7 +36,7 @@ EnvGeo Datasetは、京都大学石村研究室の石村豊穂が統一した分
 
 1. サイドバーから **T-S diagram**（水温–塩分図）を開きます。同梱のEnvGeo Datasetを使った図が表示されます。
 2. 他の参照データを含める場合は、図の上にある **Data source** で選びます。必要に応じてサイドバーの **Data filtering** で条件を変え、**Apply settings** を押します。
-3. **Download image** で図を、**Filtered Datasets (CSV Download)** から絞り込み後のデータを保存できます。データセット名や引用情報は、絞り込み後のデータで確認できます。
+3. **Download image** で図を保存できます。CSVは **Filtered Datasets (CSV Download)** → **Filtered reference dataset (CSV)** を開き、**Download filtered reference data (CSV)** を押します。CSVには描画されなかった行も含まれ、`Plotted` 列で確認できます。データセット名や引用情報も含まれます。
 
 自分のデータを重ねるには、T–Sページのサイドバーにある **Uploaded data overlay** からCSVまたはExcelファイルを読み込みます。塩分・水温の列が自動認識されない場合は **Uploaded data columns** で指定します。**Select sub-dataset** に **Uploaded data** が含まれていることを確認して、フィルターを適用します。塩分または水温が有効でない行は図に表示されません。アップロード欄からCSVテンプレートも取得できます。
 
@@ -221,12 +221,41 @@ NASA GISSとPAGES CoralHydro2kを含む統合データセットでは、同じ�
 
 ### 公開パッケージの導入
 
-公開パッケージは、ソースリポジトリをcloneせずに次のように導入・起動できます。
+公開アプリは、pipでインストールして起動できます。
 
 ```bash
 python -m pip install envgeo-seawater
 envgeo-seawater
 ```
+
+導入前に専用の仮想環境を作成し、有効化することをおすすめします。
+例えば、任意の作業フォルダーで次を実行します。
+
+```bash
+# macOS / Linux
+python3 -m venv envgeo-venv
+source envgeo-venv/bin/activate
+```
+
+```powershell
+# Windows PowerShell
+py -m venv envgeo-venv
+.\envgeo-venv\Scripts\Activate.ps1
+```
+
+有効化後、上記のインストールと起動のコマンドを実行します。
+ここで `envgeo-venv` は仮想環境のフォルダー名の例です。別の名前も使えますが、
+作成と有効化の両方で同じ名前を指定してください。
+
+ブラウザが開かない場合は、ターミナルに表示されたローカルURLを開いてください。
+次回は同じ環境を有効化してから `envgeo-seawater` を実行します。作業後は
+`deactivate` で環境を抜けられます。インストールされるのはPyPIの公開版であり、
+この開発版とは異なる場合があります。
+
+**Anaconda Navigatorの場合：** Python 3.12の専用環境を作成し、**Environments**
+で選んで、環境の矢印メニューから **Open Terminal** を開きます。そのターミナルで
+上記のインストールと起動の２コマンドを実行します。別途 `venv` の環境を作る必要はありません。
+ターミナルでconda環境を有効化して実行することもできます。
 
 既存の導入環境を最新版へ更新する場合は、次を実行します。
 

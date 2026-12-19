@@ -39,7 +39,7 @@ No data preparation or installation is needed to try the
 
 1. Open **T-S diagram** from the sidebar. A figure using the bundled EnvGeo Dataset appears.
 2. To include other reference data, choose a **Data source** above the figure. Optionally adjust **Data filtering** in the sidebar and select **Apply settings**.
-3. Use **Download image** to save the figure, or **Filtered Datasets (CSV Download)** to save the filtered data. Dataset and citation information can be checked in the filtered data.
+3. Use **Download image** to save the figure. For CSV, open **Filtered Datasets (CSV Download)** → **Filtered reference dataset (CSV)** and select **Download filtered reference data (CSV)**. The CSV includes all filtered rows, even those not plotted; check `Plotted` for their status. Dataset and citation information are also included.
 
 To add your own data, open **Uploaded data overlay** in the T–S sidebar and upload a CSV or Excel file. Under **Uploaded data columns**, assign salinity and temperature if they are not recognized. Check that **Uploaded data** is included under **Select sub-dataset**, then apply the filters. Rows without valid salinity or temperature cannot be plotted. A CSV template is available in the upload panel.
 
@@ -263,13 +263,41 @@ because some dependencies may require a local native build. See
 
 ### Install the published package
 
-Install and launch the published application without cloning the source
-repository:
+Install the published app with pip, then launch it:
 
 ```bash
 python -m pip install envgeo-seawater
 envgeo-seawater
 ```
+
+We recommend first creating and activating a separate Python environment. For
+example, in a folder of your choice:
+
+```bash
+# macOS / Linux
+python3 -m venv envgeo-venv
+source envgeo-venv/bin/activate
+```
+
+```powershell
+# Windows PowerShell
+py -m venv envgeo-venv
+.\envgeo-venv\Scripts\Activate.ps1
+```
+
+After activating it, run the installation and launch commands above.
+Here `envgeo-venv` is an example environment folder name. You can choose another
+name; use the same name in both the creation and activation commands.
+
+Open the local URL shown in the terminal if the browser does not open. For later
+sessions, activate the same environment before running `envgeo-seawater`; use
+`deactivate` when finished. The install command obtains the published PyPI
+release, which may differ from this development version.
+
+**Anaconda Navigator:** Create a separate environment with Python 3.12, select
+it under **Environments**, and use its arrow menu to open **Open Terminal**.
+Run the installation and launch commands above in that terminal; a separate
+`venv` environment is not needed. You can also activate a conda environment in a terminal.
 
 To update an existing installation to the newest release, run:
 

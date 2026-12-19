@@ -308,7 +308,6 @@ def plot_xy_with_regression(
 @envgeo_utils.synchronized_matplotlib_page
 def main():
     envgeo_utils.page_heading('Correlation Overview', version)
-    isotope_style = st.sidebar.selectbox("Isotope label style", envgeo_utils.ISOTOPE_LABEL_STYLES, key="correlation_isotope_label_style")
     # Preserve this page as a research-prototype view of the original exploratory workflow.
     st.caption(
         "This page preserves an exploratory workflow based on work carried out entirely by hand "
@@ -341,9 +340,6 @@ def main():
     
     
 ######  scalebarで制御してsubmitする場合 ################
-
-    st.sidebar.header("Correlation controls")
-    st.sidebar.caption(f"Correlation Overview ({version})")
 
     with st.sidebar.form("parameter", clear_on_submit=False):
 
@@ -499,6 +495,8 @@ def main():
             **envgeo_utils.stretch_width_kwargs(st.form_submit_button),
         )
         submitted = submit_top or submit_bottom
+
+    isotope_style = st.sidebar.selectbox("Isotope label style", envgeo_utils.ISOTOPE_LABEL_STYLES, key="correlation_isotope_label_style")
 
 ##############################################################################
 # サイドバーここまで
