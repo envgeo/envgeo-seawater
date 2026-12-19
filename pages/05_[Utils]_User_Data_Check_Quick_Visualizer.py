@@ -614,7 +614,7 @@ def download_figure(figure, filename, key, help_text=None):
     """
     if help_text is not None:
         envgeo_utils.download_map_html_with_help(
-            "Download interactive HTML", envgeo_utils.figure_to_self_contained_html(figure),
+            "Download map as HTML", envgeo_utils.figure_to_self_contained_html(figure),
             envgeo_utils.build_figure_filename(filename, extension="html"), key=key, help_text=help_text,
         )
         return
