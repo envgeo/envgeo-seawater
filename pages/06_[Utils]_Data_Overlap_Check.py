@@ -25,7 +25,9 @@ import envgeo_utils
 
 # Keep the app-wide page width consistent with the other public pages.  The
 # audit tables themselves retain their own scrollable, width-aware rendering.
-st.set_page_config(page_title="Data overlap check | EnvGeo-Seawater", layout="centered")
+# Leave the tab title to multipage navigation so it does not persist on other pages.
+# タブ名が他ページに残らないよう、ページごとのタイトルは指定しない。
+st.set_page_config(layout="centered")
 
 # Bundled-source catalogue / 同梱データセットの監査用カタログ
 SOURCE_FILES = {
