@@ -3618,6 +3618,11 @@ def sidebar_filter_and_display(
         # ---------------------------------------------------------------
         with st.expander("Duplicate-candidate display", expanded=False):
             st.caption(
+                "This display filter applies only to bundled data. Uploaded data "
+                "are not automatically checked for overlap; use Data Overlap Check "
+                "to compare them with a selected bundled EnvGeo dataset."
+            )
+            st.caption(
                 "Fixed screening criteria — Strong: latitude/longitude ≤0.1°, "
                 "depth ≤5 m, salinity difference ≤0.1, δ18O difference ≤0.1‰. "
                 "Review: latitude/longitude ≤0.2°, depth ≤10 m, salinity "
