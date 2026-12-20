@@ -127,7 +127,7 @@ Archive display of the original hand-written exploratory workflow used during de
 
 ### Public pages in the stable release
 
-Stable v1.3.5 includes Pages 03, 04, 05, 31, 32, 34, 35, 37,
+Stable v1.3.5 includes Pages 03, 04, 05, 06, 31, 32, 34, 35, 37,
 53, and 80.
 Pages 90, 91, and 99 are for development or local diagnostics and are excluded
 from the stable distribution package and public Streamlit sidebar.
