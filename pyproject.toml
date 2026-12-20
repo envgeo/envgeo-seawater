@@ -46,7 +46,13 @@ envgeo_seawater = [
   # Current cited scholarly-use dataset collection; provenance and
   # transformation records are maintained in docs/.
   # 現在の引用付き学術利用データセット。来歴と変換記録はdocs/で管理する。
-  "dataset/*.xlsx",
+  # List bundled workbooks explicitly so untracked local files are never packaged.
+  # 未追跡のローカルファイルを含めないよう、同梱workbookを明示的に列挙する。
+  "dataset/01_ECS_JAPAN_SEA_Kodam_et_al_2024.xlsx",
+  "dataset/11_AROUND_JAPAN_PUB_20260305.xlsx",
+  "dataset/71_GLOBAL_Atwood_et_al_2026_v02.xlsx",
+  "dataset/71_GLOBA_NASA_20260226.xlsx",
+  "dataset/72_GLOBAL_RECENT_REPORTS_20260302.xlsx",
   "docs/*.md",
   "docs/manual/*.md",
   "docs/manual_Japanese/*.md",
