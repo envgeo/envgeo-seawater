@@ -53,6 +53,47 @@ def _visible_text(app):
     return values
 
 
+@pytest.mark.parametrize('plot_type', [
+    'd18O-Salinity relationship',
+    'dD-δ18O relationship',
+    'Temperature–Salinity (T–S) diagram',
+    'Custom 2D/2.5D plot',
+    'Extract sampling data from map',
+])
+def test_2d_selection_and_download_html_start_in_zoom(monkeypatch, plot_type):
+    """The display and export both start in zoom mode / 画面とHTMLの初期操作を確認する。"""
+    import streamlit as st
+    displayed, exported = [], []
+    original_plot = st.plotly_chart
+
+    def capture_plot(fig, **kwargs):
+        if kwargs.get('on_select') == 'rerun':
+            displayed.append(fig)
+        return original_plot(fig, **kwargs)
+
+    def capture_html(fig):
+        exported.append(fig)
+        return b'<html></html>'
+
+    monkeypatch.setattr(st, 'plotly_chart', capture_plot)
+    monkeypatch.setattr(envgeo_utils, 'figure_to_self_contained_html', capture_html)
+    app = _run_page('03_[Interactive]_2Dplus_Visualizer.py', {
+        'Longitude_degE': [135., 136.], 'Latitude_degN': [35., 36.],
+        'Depth_m': [10., 20.], 'Salinity': [34., 33.],
+        'Temperature_degC': [15., 12.], 'd18O': [-0.3, -0.5], 'dD': [-2., -4.],
+    })
+    displayed.clear()
+    exported.clear()
+    next(item for item in app.radio if item.label == 'Plot type').set_value(plot_type)
+    app.run(timeout=90)
+    assert not app.exception
+    assert displayed and exported
+    assert displayed[0].layout.clickmode is None
+    assert displayed[0].layout.dragmode == 'zoom'
+    assert exported[0].layout.clickmode is None
+    assert exported[0].layout.dragmode == 'zoom'
+
+
 @pytest.mark.parametrize(('figure', 'default_color'), [
     ('Salinity-δ18O-depth-temperature (Fig.1)', 'Temperature_degC'),
     ('Salinity-temperature-depth-δ18O (Fig.2)', 'd18O'),

@@ -11,6 +11,7 @@ Detailed development log for recent EnvGeo-Seawater updates.
 
 ### Recent changes and representative checks
 
+- Interactive 2D+ figures start in Zoom mode. Select Box or Lasso in the toolbar to select points; editing a Box updates the selection, linked map and CSV. Downloaded plot HTML also starts in Zoom mode.
 - Added settings JSON for Vertical Section, including filters, the applied section line or axis, figure settings, uploaded-data assignments and markers, and seafloor options. Inputs are checked before one-time restoration; original observation and bathymetry files are not included.
 - Clarified how to select an uploaded bathymetry file for Vertical Section settings, and corrected guidance after removing and re-adding it. Unreadable files now show a message instead of stopping the page.
 - Fixed Interactive 3D/4D settings JSON validation after the Interactive 2D+ settings format changed; existing 3D/4D files remain readable.
@@ -64,7 +65,7 @@ Detailed development log for recent EnvGeo-Seawater updates.
 - Consolidated Quick Visualizer controls, clarified candidate counts and quality information, and added color-scale reversal. Updated Data Overlap Check criteria, eligible/excluded counts, candidate descriptions and session-only provisional decisions; recorded decisions do not change source data or the current display.
 - Made interactive HTML exports responsive to browser size and added local timestamps to filenames. Two-dimensional exports preserve the saved figure's aspect ratio; 3D exports use the available browser area.
 - Checked representative plots, maps, CSV and HTML exports using synthetic and bundled data. The user also confirmed selected layouts and resized and color-reversed HTML exports. These checks do not cover all datasets, settings or devices.
-- Remaining work includes interactive selection display and box-update behavior with uploads, large-data performance, resumable overlap decisions, page-wide settings JSON, and review of colormap reversal on other pages.
+- Remaining work includes interactive selection display and cross-browser checks with uploads, large-data performance, resumable overlap decisions, page-wide settings JSON, and review of colormap reversal on other pages.
 
 - Enabled uploaded numeric columns as Custom 2D/2.5D X/Y axes, retaining original values in selected-data exports.
 

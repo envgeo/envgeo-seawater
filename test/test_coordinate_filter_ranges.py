@@ -144,7 +144,7 @@ def test_location_extraction_worldwide_colorbar_is_outside_plot():
     colorbar = fig['layout']['coloraxis']['colorbar']
     assert colorbar['orientation'] == 'h' and colorbar['y'] < 0
     assert fig['layout']['margin']['b'] >= 130
-    assert fig['layout']['dragmode'] == 'select'
+    assert fig['layout']['dragmode'] == 'zoom'
     assert fig['layout']['xaxis']['range'][1] - fig['layout']['xaxis']['range'][0] > 100
     assert fig['layout']['width'] - fig['layout']['margin']['l'] - fig['layout']['margin']['r'] == fig['layout']['height'] - fig['layout']['margin']['t'] - fig['layout']['margin']['b']
     assert fig['layout']['xaxis']['constrain'] == 'range'

@@ -14,6 +14,23 @@ import envgeo_user_data
 import plotly.express as px
 
 
+@pytest.mark.parametrize('original_dragmode', [None, 'select'])
+def test_selection_figure_starts_in_zoom_mode(original_dragmode):
+    """Start in zoom mode without changing the plotted data / 初期操作をズームにする。"""
+    path = Path(__file__).resolve().parents[1] / 'pages' / '03_[Interactive]_2Dplus_Visualizer.py'
+    spec = importlib.util.spec_from_file_location('interactive_2d_selection_display', path)
+    page = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(page)
+    original = go.Figure(go.Scatter(x=[1, 2], y=[3, 4]))
+    if original_dragmode:
+        original.update_layout(dragmode=original_dragmode)
+    display = page.start_in_zoom_mode(original)
+    assert display is original
+    assert display.layout.dragmode == 'zoom'
+    assert list(display.data[0].x) == [1, 2]
+    assert original.layout.clickmode is None
+
+
 @pytest.mark.parametrize('axes', [['x', 'y'], ['x', 'y', 'z']])
 def test_fixed_upload_color_requires_axes_but_not_color(axes):
     frame = pd.DataFrame({'Dataset': ['Reference', envgeo_utils.UPLOADED_DATA_LABEL,

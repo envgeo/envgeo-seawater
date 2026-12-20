@@ -263,6 +263,15 @@ def selected_point_indices(selected_points, max_len, scatter_curve_number=0,
             indices.append(point_index)
     return list(dict.fromkeys(indices))
 
+def start_in_zoom_mode(fig):
+    """Start in zoom mode; the toolbar activates Box/Lasso selection events.
+
+    初期操作をズームとし、ツールバーでBox/Lassoの選択を有効にする。
+    """
+    fig.update_layout(dragmode="zoom")
+    return fig
+
+
 def show_selection_tip(has_uploaded_data=False, locations=False):
     """Show a compact guide above Plotly selection figures.
 
@@ -272,7 +281,7 @@ def show_selection_tip(has_uploaded_data=False, locations=False):
         "If reference points disappear after selection, click the zoom-in or zoom-out button once to refresh the display."
         if has_uploaded_data else ""
     )
-    box_tip = "If changing an existing box does not update the selection, draw a new box."
+    box_tip = "If the selection does not update, select Box Select or Lasso Select again."
     selection_tip = (
         "to select sampling locations and export their data as CSV."
         if locations else "to highlight matching sampling locations on the map."
@@ -281,7 +290,7 @@ def show_selection_tip(has_uploaded_data=False, locations=False):
         '<div style="margin: 0.25rem 0 0.8rem 0; padding: 0.55rem 0.75rem; '
         'border-left: 4px solid #3b82f6; background: #eef6ff; color: #1f2937; '
         'font-size: 0.92rem; line-height: 1.45;">'
-        '<strong>Tip:</strong> Use <strong>Box Select</strong> or <strong>Lasso Select</strong> '
+        '<strong>Tip:</strong> Select <strong>Box Select</strong> or <strong>Lasso Select</strong> in the toolbar '
         f'{selection_tip} {refresh_tip} {box_tip}</div>',
         unsafe_allow_html=True,
     )
@@ -579,7 +588,7 @@ def render_coordinate_selection(df, color_col, colorscale, uploaded_style, isoto
     show_selection_tip(has_uploaded_data, locations=True)
     with envgeo_utils.bounded_container(850):
         selection = st.plotly_chart(
-            fig, key="coordinate_map_event", on_select="rerun",
+            start_in_zoom_mode(fig), key="coordinate_map_event", on_select="rerun",
             selection_mode=("box", "lasso"), config={"scrollZoom": False, "displayModeBar": True},
             **({'width': 'content'} if 'width' in envgeo_utils.stretch_width_kwargs(st.plotly_chart)
                else {'use_container_width': False}),
@@ -1184,7 +1193,7 @@ def main():
         show_selection_tip(not uploaded_df.empty)
         with envgeo_utils.bounded_container(850):
             selection = st.plotly_chart(
-                fig_xy,
+                start_in_zoom_mode(fig_xy),
                 key=f"{key_prefix}_native_selection",
                 on_select="rerun",
                 selection_mode=("box", "lasso"),
@@ -1481,7 +1490,7 @@ def main():
         show_selection_tip(not uploaded_df.empty)
         with envgeo_utils.bounded_container(850):
             selection = st.plotly_chart(
-                fig_fixed_TS,
+                start_in_zoom_mode(fig_fixed_TS),
                 key="ts_native_selection",
                 on_select="rerun",
                 selection_mode=("box", "lasso"),
@@ -1737,7 +1746,7 @@ def main():
         show_selection_tip(not uploaded_df.empty)
         with envgeo_utils.bounded_container(850):
             selection_d18o = st.plotly_chart(
-                fig_d18O,
+                start_in_zoom_mode(fig_d18O),
                 key="d18o_native_selection",
                 on_select="rerun",
                 selection_mode=("box", "lasso"),

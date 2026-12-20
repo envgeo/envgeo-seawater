@@ -12,7 +12,7 @@ maps for selected reference and uploaded datasets.
    Salinity–δ18O, or **Extract sampling data from map** (longitude–latitude).
 3. Select a color parameter and colormap where those controls are available.
 4. Select **Apply settings** after changing the filters.
-5. Use Box Select or Lasso Select on an interactive scatter plot.
+5. Choose Box Select or Lasso Select in the plot toolbar, then select points on the interactive plot.
 6. Inspect the corresponding sampling locations and selected-data table. In **Extract sampling data from map**, select points directly on the coastline map and download the selected rows as CSV.
 
 ## Main Controls
@@ -56,7 +56,8 @@ The active color range is saved. Changing the color parameter resets the range t
 
 - The regression line is intended for quick visual reference.
 - Box/Lasso selection depends on Plotly interaction behavior.
-- When uploaded data are present, reference points may temporarily disappear after selection. Click the zoom-in or zoom-out button once to refresh the display. After adjusting an existing box, draw a new box to update the selected points, map and CSV.
+- The initial tool is Zoom. Adjusting a Box updates the selected points, linked map and CSV; if selection does not update, choose Box Select or Lasso Select again in the toolbar.
+- When uploaded data are present, reference points may temporarily disappear after selection. Click the zoom-in or zoom-out button once to refresh the display.
 - Very dense selections may be slower on older computers.
 - Uploaded data are kept only for the current Streamlit session. Plotting requires valid axis values; color-missing reference and uploaded points can be shown or hidden separately. Fixed-color uploaded points do not need a color value unless it is also an axis. The map also requires valid coordinates.
 - If reference rows remain but no uploaded rows match the current selection and filters, a notice suggests checking the dataset selection and filter conditions. Adjust them and select **Apply settings** to include uploaded rows again. If no rows remain at all, the page displays **no data found**.
@@ -69,4 +70,4 @@ The active color range is saved. Changing the color parameter resets the range t
 - The contour grid is bounded by the displayed axis range and clipped to the
   quality-checked input domain (Salinity 0–50; Temperature −5–45 °C).
 
-The location-extraction plot uses the bundled coastline and an approximate aspect ratio based on latitude. Box/Lasso selection is available. For the five main plots, use the toolbar to zoom; mouse-wheel zoom is disabled. Valid coordinates are required; missing-color points follow the display settings described above. Selected rows can be saved as CSV and reused on other pages; check for duplication if comparing them with the same bundled records.
+The location-extraction plot uses the bundled coastline and an approximate aspect ratio based on latitude. Box/Lasso selection is available. For the five main plots, zoom by dragging or using the toolbar; mouse-wheel zoom is disabled. Valid coordinates are required; missing-color points follow the display settings described above. Selected rows can be saved as CSV and reused on other pages; check for duplication if comparing them with the same bundled records.
