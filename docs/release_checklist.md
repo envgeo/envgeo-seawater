@@ -11,6 +11,18 @@ copy.
 
 ## 1. Local Environment
 
+### Version 1.3.6 release preparation
+
+Planned date: 2026-12-21. Actual date, final commit SHA, tag, Release URL,
+final CI results, distribution filenames/checksums and version DOI: pending.
+
+- [ ] Confirm the planned publication date and the final reviewed commit SHA.
+- [ ] Record the final Python 3.10 / 3.12 CI results and reviewed wheel / sdist.
+- [ ] Record the actual publication date, Git tag and GitHub Release URL after publication.
+- [ ] Record the Zenodo version DOI after it is issued; it is currently pending.
+- [ ] Add the v1.3.6 record here or in a metadata draft; preserve the v1.3.5
+  record below and its existing metadata draft as history.
+
 ### Version 1.3.5 (2026-10-17)
 
 - [x] Public-page scope, v1.3.5 metadata, bilingual README/manual wording,
@@ -65,7 +77,7 @@ streamlit run home.py
 ```
 
 - [ ] Confirm `home.py` opens successfully.
-- [ ] Confirm the app version is shown as `1.3.4 (2026-09-28)`.
+- [ ] Confirm the app version and date match the release state being checked.
 - [ ] Confirm the Home tabs load: Main, About, Data Sources, Manual, Update History, and Japanese information where applicable.
 
 ## 3. Sidebar And Filtering

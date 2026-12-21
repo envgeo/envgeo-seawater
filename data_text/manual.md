@@ -10,16 +10,19 @@ The EnvGeo Dataset is centered on seawater stable-isotope measurements made by T
 
 ## A first workflow
 
-1. Start with **User Data Check Quick Visualizer** to inspect a CSV/XLSX file,
-   review missing values and quality flags, and make a simple 2D–4D plot.
-2. On that page, and on the supported specialist pages, use **Data filtering**
-   to choose a reference dataset and, when appropriate, select **Uploaded
-   data**. Change filters, then select **Apply settings** to update the figure.
+1. In **User Data Check Quick Visualizer**, upload a CSV, XLSX, or XLS file
+   using **Uploaded data overlay**. Check the column assignments and use
+   **Data filtering** to select the uploaded data and apply filters. Review
+   missing values and quality flags, then make a simple 2D–4D plot.
+2. On supported specialist pages, use **Data filtering** to choose bundled
+   reference data and, when appropriate, **Uploaded data**. Change filters,
+   then select **Apply settings** to update the figure.
 3. Use the specialist pages for the bundled reference data or the optional
    local **User Excel data**: **2Dplus Visualizer** for a spatial overview;
    **3D 4D Visualizer** for longitude, latitude, depth, and variable
    relationships; or the salinity–d18O, mapping, T–S, and depth-profile
-   pages for focused hydrographic and isotope exploration.
+   pages for focused hydrographic and isotope exploration. Use **Data Overlap
+   Check** to compare uploaded data with a bundled dataset for possible overlaps.
 
 ## User data
 
@@ -30,7 +33,8 @@ starting the app. Uploaded files are used only for the current browser session
 and are not written into the bundled reference datasets. Browser uploads are
 available in **User Data Check Quick Visualizer**, Interactive 2Dplus and 3D/4D,
 and as overlays on the salinity–d18O, mapping, T–S, custom-parameter,
-depth-profile, and vertical-section pages.
+depth-profile, and vertical-section pages. **Data Overlap Check** also accepts
+an uploaded dataset for comparison with a bundled dataset.
 
 ## Page status and interpretation
 

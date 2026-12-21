@@ -239,7 +239,7 @@ def render_update_history() -> None:
 
 - Consolidated data upload and filtering in the shared sidebar and moved page-specific figure, map and section settings into the main page to make the workflow easier to follow.
 - Improved uploaded-data coloring and missing-value handling, and clarified figure, map and CSV counts.
-- Added an interactive sampling-location extraction view, improved geographic and vertical-section views, and added Depth Profile settings export and restore.
+- Added an interactive sampling-location extraction view, improved geographic and vertical-section views, and added settings save and restore on major pages.
 - Improved Quick Visualizer and Data Overlap Check guidance, output and controls; added responsive, timestamped HTML exports and updated the English and Japanese manuals.
 - Checked representative workflows and exports using synthetic data; these checks do not cover every dataset or setting. Some interactive selection display and large-data checks remain open.
 """
@@ -250,7 +250,7 @@ def render_update_history() -> None:
 
 - データのアップロードとフィルタリングを各ページ共通のサイドバーにまとめ、図・地図・測線などの設定をメイン画面に配置して、操作の流れを分かりやすくしました。
 - アップロードデータの色分け・欠損値の扱いと、図・地図・CSVの件数案内を改善しました。
-- 対話的な地点抽出図を追加し、地理表示と断面図を改善しました。Depth Profileでは設定の保存・復元にも対応しました。
+- 対話的な地点抽出図を追加し、地理表示と断面図を改善しました。主要ページでは設定の保存・復元にも対応しました。
 - Quick VisualizerとData Overlap Checkの操作・案内・出力を改善し、画面サイズに追従するHTML出力と日時付きファイル名に対応しました。日英マニュアルも更新しました。
 - 架空データなどを使って代表的な操作と出力を確認しました。全データ・全設定の網羅確認ではなく、対話的な選択表示や大量データでの確認には残課題があります。
 """)

@@ -53,8 +53,8 @@ tracked internal records from the publication checkout before committing.
 
 ## Data and researcher-owned files
 
-The current scholarly-use package includes the listed `dataset/*.xlsx`
-workbooks with their documented citations, provenance, and
+The current scholarly-use package includes the five `dataset/` workbooks
+explicitly listed in `pyproject.toml`, with their documented citations, provenance, and
 source-to-workbook transformations. Inclusion does not transfer ownership or
 automatically decide the treatment of future datasets. See
 [dataset redistribution audit](dataset_redistribution_audit.md) and

@@ -4,7 +4,7 @@
 
 `seawater_map`は、EnvGeo-Seawaterの正式な安定版repositoryです。GitHub Release、Zenodo archiveの
 正規sourceとして扱います。この文書は公開範囲を短く確認するための
-メモです。詳細な確認には[Release checklist](release_checklist.md)を使います。
+メモです。詳細な確認には[Release checklist](release_checklist_Japanese.md)を使います。
 
 [English version](stable_release_publication_notes.md)
 
@@ -46,7 +46,7 @@ ignore設定は既に追跡されているファイルを解除しないため�
 
 ## データと研究者個人のファイル
 
-現行の学術利用packageには、`dataset/*.xlsx`の各workbookを、出典引用、来歴、出典からworkbookへの
+現行の学術利用packageには、`pyproject.toml`に明示した`dataset/`内の5つのworkbookを、出典引用、来歴、出典からworkbookへの
 変換記録とともに収録します。同梱は所有権を移転せず、将来のdatasetの扱いを自動的に決めるものでも
 ありません。[データセット再配布根拠の監査](dataset_redistribution_audit_Japanese.md)と
 [同梱資産・データ来歴一覧](provenance_inventory_Japanese.md)を参照してください。

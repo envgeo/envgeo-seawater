@@ -296,7 +296,7 @@ python -m pip install envgeo-seawater
 envgeo-seawater
 ```
 
-Python 3.14は、v1.3.5で固定している依存関係では未対応です。
+Python 3.14は、公開済みv1.3.5と未公開のv1.3.6リリース候補のどちらも、固定している依存関係では未対応です。Python 3.12を使用してください。
 
 ---
 
@@ -378,6 +378,8 @@ GitHub Actions の CI は push、pull request、手動起動時に Linux 上の 
 ## 追加ドキュメント
 
 公開前チェックリストや開発メモなど、READMEより詳しい補助ドキュメントは `docs/` にまとめます。
+
+- [ロードマップ](https://github.com/envgeo/seawater_map/blob/main/ROADMAP_Japanese.md)：今後の方向性をまとめています。
 
 - [図付きオンライン利用ガイド](https://envgeo.github.io/seawater_map/): 安定版向けの英日ページ別操作手順を公開しています。
 

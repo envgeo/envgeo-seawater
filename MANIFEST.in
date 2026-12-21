@@ -1,5 +1,7 @@
 # Keep working-folder planning and maintenance notes out of source archives.
 include test/conftest.py
+include ROADMAP.md
+include ROADMAP_Japanese.md
 exclude TODO.md
 exclude TODO_Japanese.md
 exclude docs/post_release_maintenance_log.md

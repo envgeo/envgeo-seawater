@@ -9,6 +9,16 @@
 
 ## 1. ローカル環境
 
+### v1.3.6の公開準備
+
+公開予定日：2026-12-21。実際の公開日、最終commit SHA、tag、Release URL、最終CI結果、配布物名・checksum、固定版DOIは未確定。
+
+- [ ] 公開予定日と、最終確認したcommit SHAを確定する。
+- [ ] 最終のPython 3.10／3.12のCI結果と確認済みwheel・sdistを記録する。
+- [ ] 公開後に実際の公開日、Git tag、GitHub Release URLを記録する。
+- [ ] Zenodo固定版DOIは発行後に記録する。現在は未確定とする。
+- [ ] v1.3.6の記録をこのchecklistまたはmetadata draftに追加し、以下のv1.3.5の記録と既存のmetadata draftは履歴として保持する。
+
 ### v1.3.5（2026-10-17）
 
 - [x] 公開ページ範囲、v1.3.5のメタデータ、英日README・manualの表現、来歴記録、release draftを確認した。
@@ -55,7 +65,7 @@ streamlit run home.py
 ```
 
 - [ ] `home.py`が正常に開くことを確認する。
-- [ ] アプリ版が`1.3.4 (2026-09-28)`と表示されることを確認する。
+- [ ] アプリの版番号と日付が、確認中の公開状態と一致することを確認する。
 - [ ] HomeのMain、About、Data Sources、Manual、Update History、および該当する日本語情報が開くことを確認する。
 
 ## 3. サイドバーとフィルター

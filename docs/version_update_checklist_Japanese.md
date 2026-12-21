@@ -10,7 +10,7 @@ review済みstable commit、GitHub Release、意図したarchive状態が揃う�
 ## 1. 公開状態を決める
 
 - [ ] 対象版、候補日、対象repository、公開ページ範囲を記録する。
-- [ ] 開発候補か公開済みreleaseかを区別する。GitHub Release公開前は「リリース候補」と表現する。
+- [ ] 開発候補と公開済みreleaseを区別する。準備中は候補版と表記し、tag付け前に公開前の時点で公開済みと断定しないrelease用の表現を用意する。固定版DOIは未確定とする。
 - [ ] 同期前に各repositoryの公開範囲と文書化された固有差分を確認する。
 - [ ] 変更の正本を明確にし、過去のリリース記録を保持する。
 
@@ -36,14 +36,15 @@ review済みstable commit、GitHub Release、意図したarchive状態が揃う�
 - [ ] `CITATION.cff`と`data_text/citation*.md`を更新する。Zenodo archive前はconcept DOIを使い、固定版DOIは保留と明記する。
 - [ ] Homeの**Update History**と`data_text/update_log*.md`を更新する。
 - [ ] 埋め込みmanual（`data_text/manual*.md`）、ページ別manual、GitHub Pages入口`docs/index*.md`を更新する。
-- [ ] `release_metadata_draft*.md`、`release_checklist*.md`、現行状態を示す開発ノートを更新する。過去releaseの証跡は保持する。
+- [ ] tag付け前に、日英README、`CITATION.cff`、`data_text/citation*.md`、Home、`envgeo_utils.APP_VERSION_LABEL`、`docs/index*.md`、日英manualのREADMEと概要、日英ロードマップの公開状態を見直す。tag対象commitでは公開済みと断定せずに版を示し、Zenodo発行までは固定版DOIを未確定とする。
+- [ ] `release_metadata_draft*.md`または`release_checklist*.md`に新しいreleaseの記録を追加し、現行状態を示すノートを更新する。過去releaseの記録と証跡は履歴として保持する。
 
 ## 5. repositoryを意図的に同期する
 
 - [ ] 確認済みの変更を正本から対象repositoryへ同期し、それぞれの公開範囲を守る。さらに展開する前に変更を検証する。
 - [ ] 各cloneで`git status`を確認する。コピーしたファイルが追跡対象か確認し、GitHub Pagesを公開しないrepositoryへ入口ファイルを誤って追加しない。
 - [ ] テスト専用asset、安定版で除外する開発ページなど、文書化したclone固有差分を保持する。
-- [ ] 安定版では、簡潔な英日`ROADMAP.md` / `ROADMAP_Japanese.md`を同期し、
+- [ ] 簡潔な英日`ROADMAP.md` / `ROADMAP_Japanese.md`を各repositoryで同期し、
   詳細な計画記録が安定版releaseにstageされていないことを確認する。
 
 ## 6. 候補を検証する
@@ -56,10 +57,12 @@ review済みstable commit、GitHub Release、意図したarchive状態が揃う�
 ## 7. 公開し、archiveメタデータを確定する
 
 - [ ] review済みの安定版`seawater_map`をcommit・pushし、正確なcommit SHAを記録する。
+- [ ] tag付け前に、最終commitのrelease表記、未確定DOI、テスト、配布内容、公開範囲を確認し、最終CI結果を記録する。
 - [ ] そのcommitからGitHub Releaseとtag（例：`v1.3.5`）を作成する。
 - [ ] PyPI公開は、その配布を今回のrelease計画に含める場合だけ行う。
 - [ ] Zenodoがtag付きreleaseをarchiveするのを待ち、全版共通concept DOIとは別に、新しい固定版DOIを記録する。
 - [ ] 引用文、README、更新履歴、release metadataへDOIだけの最終更新を行い、CI・デプロイ済みアプリ・GitHub Pagesを再確認する。
+- [ ] 実際の公開日、Release URL、tag、CIの根拠、配布物情報、発行された固定版DOIを、確定後に記録する。未確定の項目は保留とし、過去の公開記録は保持する。
 
 ## 完了記録
 

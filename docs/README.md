@@ -12,9 +12,9 @@ the source directory for the published [GitHub Pages website](https://envgeo.git
 
 ## Current Documents
 
-- `ROADMAP.md` / `ROADMAP_Japanese.md` (stable repository only)
-  Concise bilingual public roadmap for `seawater_map`. Detailed planning
-  records are intentionally excluded from the stable release.
+- `ROADMAP.md` / `ROADMAP_Japanese.md`
+  Concise bilingual roadmap maintained across the project repositories. Detailed
+  planning records are intentionally excluded from the stable release.
 
 - `version_update_checklist.md` / `version_update_checklist_Japanese.md`
   Reusable checklist for version metadata, data provenance, documentation,

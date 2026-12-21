@@ -13,8 +13,9 @@ Zenodo version DOI from an older release.
 
 - [ ] Record the target version, candidate date, repository, and intended
   public-page scope.
-- [ ] Decide whether the repository is a development candidate or a published
-  release. Use *release candidate* wording until GitHub Release publication.
+- [ ] Distinguish the development candidate from a published release. Keep
+  candidate wording while preparing; before tagging, prepare release wording
+  without claiming publication before it occurs. Mark the version DOI pending.
 - [ ] Review each repository’s publication scope and documented differences before synchronizing files.
 - [ ] Identify the authoritative source and preserve historical release records.
 
@@ -48,8 +49,14 @@ Zenodo version DOI from an older release.
 - [ ] Update Home's **Update History** and `data_text/update_log*.md`.
 - [ ] Update the embedded manual (`data_text/manual*.md`), the page-by-page
   manuals, and the GitHub Pages entries `docs/index*.md`.
-- [ ] Update `release_metadata_draft*.md`, `release_checklist*.md`, and any
-  current-status development note. Leave historical release evidence intact.
+- [ ] Before tagging, review release-state wording in both READMEs,
+  `CITATION.cff`, `data_text/citation*.md`, Home, `envgeo_utils.APP_VERSION_LABEL`,
+  `docs/index*.md`, both manual READMEs and overview pages, and both roadmaps.
+  The tagged commit can state the version without asserting publication; retain
+  the pending version DOI until Zenodo issues it.
+- [ ] Add the new release record to `release_metadata_draft*.md` or
+  `release_checklist*.md`, and update current-status notes. Preserve the
+  previous release records and their evidence as history.
 
 ## 5. Synchronize repositories deliberately
 
@@ -59,9 +66,9 @@ Zenodo version DOI from an older release.
   not publish them.
 - [ ] Preserve documented clone-specific differences, especially test-only
   assets and the stable repository's exclusion of development pages.
-- [ ] For a stable release, synchronize the concise bilingual `ROADMAP.md` /
-  `ROADMAP_Japanese.md` and confirm detailed planning records are not staged
-  for the stable release.
+- [ ] Synchronize the concise bilingual `ROADMAP.md` / `ROADMAP_Japanese.md`
+  across the project repositories, and confirm detailed planning records are
+  not staged for the stable release.
 
 ## 6. Verify the candidate
 
@@ -76,6 +83,8 @@ Zenodo version DOI from an older release.
 
 - [ ] Commit and push the reviewed stable `seawater_map` state; record the
   exact commit SHA.
+- [ ] Before tagging, verify the final commit's release wording, pending DOI,
+  tests, distribution contents and publication scope. Record final CI results.
 - [ ] Create the GitHub Release and tag from that exact commit (for example,
   `v1.3.5`).
 - [ ] Publish to PyPI only when that distribution is part of the release plan.
@@ -84,6 +93,9 @@ Zenodo version DOI from an older release.
 - [ ] Make a final DOI-only documentation update to citations, README, update
   history, and release metadata; rerun CI and confirm the
   deployed app and GitHub Pages.
+- [ ] Record the actual publication date, Release URL, tag, CI evidence,
+  distribution details and issued version DOI as they become available; leave
+  unknown values pending and preserve earlier release records.
 
 ## Completion record
 

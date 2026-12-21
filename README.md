@@ -347,7 +347,8 @@ python -m pip install envgeo-seawater
 envgeo-seawater
 ```
 
-Python 3.14 is not supported by the fixed dependencies in v1.3.5.
+Python 3.14 is not supported by the fixed dependencies in either the published
+v1.3.5 or the unpublished v1.3.6 release candidate. Use Python 3.12.
 
 ---
 
@@ -451,6 +452,8 @@ Streamlit Community Cloud and local environments.
 ## Additional Documentation
 
 Project checklists and longer development notes are kept under `docs/`.
+
+- [Roadmap](https://github.com/envgeo/seawater_map/blob/main/ROADMAP.md): planned directions for the project.
 
 - [Figure-supported online user guide](https://envgeo.github.io/seawater_map/): public English and Japanese, page-by-page operating guidance for the stable release.
 
