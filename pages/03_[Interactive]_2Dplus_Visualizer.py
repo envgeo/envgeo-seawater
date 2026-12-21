@@ -1297,8 +1297,8 @@ def main():
                     "Choose the background map style for the sampling-location map.",
                 ),
             )
-        st.caption(f"Map style: {map_mode}")
-        fig_map = envgeo_utils.apply_map_style(fig_map, map_mode)
+        effective_map_mode = envgeo_utils.display_effective_map_style(map_mode)
+        fig_map = envgeo_utils.apply_map_style(fig_map, effective_map_mode)
         fig_map = envgeo_utils.standardize_map_colorbars(fig_map)
         envgeo_utils.apply_plotly_isotope_labels(fig_map, isotope_style)
 
@@ -1593,11 +1593,11 @@ def main():
                     "Choose the background map style for the sampling-location map.",
                 ),
             )
-        st.caption(f"Map style: {map_mode_ts}")
+        effective_map_mode_ts = envgeo_utils.display_effective_map_style(map_mode_ts)
     
         
         # Apply the selected background style / 選択した背景スタイルを適用する。
-        fig_ts_map = envgeo_utils.apply_map_style(fig_ts_map, map_mode_ts)
+        fig_ts_map = envgeo_utils.apply_map_style(fig_ts_map, effective_map_mode_ts)
         fig_ts_map = envgeo_utils.standardize_map_colorbars(fig_ts_map)
         envgeo_utils.apply_plotly_isotope_labels(fig_ts_map, isotope_style)
         
@@ -1830,11 +1830,11 @@ def main():
                     "Choose the background map style for the sampling-location map.",
                 ),
             )
-        st.caption(f"Map style: {map_mode_d18o}")
+        effective_map_mode_d18o = envgeo_utils.display_effective_map_style(map_mode_d18o)
     
         
         # Apply the selected background style / 選択した背景スタイルを適用する。
-        fig_map_d18o = envgeo_utils.apply_map_style(fig_map_d18o, map_mode_d18o)
+        fig_map_d18o = envgeo_utils.apply_map_style(fig_map_d18o, effective_map_mode_d18o)
         fig_map_d18o = envgeo_utils.standardize_map_colorbars(fig_map_d18o)
         envgeo_utils.apply_plotly_isotope_labels(fig_map_d18o, isotope_style)
         

@@ -1683,7 +1683,7 @@ def main():
         map_color_slot = st.empty()
     with st.expander('Map details', expanded=False):
         st.caption("The map shows 3D-eligible points with valid coordinates, including points outside the 3D view. The map and 3D color ranges are set separately.")
-    st.caption(f"Map style: {map_mode}")
+    effective_map_mode = envgeo_utils.display_effective_map_style(map_mode)
 
     # If no location map is available, use the active figure's color range.
     # 地点地図がない場合は3D図の有効な色範囲を既定値として保存する。
@@ -1822,7 +1822,7 @@ def main():
 
 
         # Apply the selected background style / 選択した背景スタイルを適用する。
-        fig_map = envgeo_utils.apply_map_style(fig_map, map_mode)
+        fig_map = envgeo_utils.apply_map_style(fig_map, effective_map_mode)
 
 
 

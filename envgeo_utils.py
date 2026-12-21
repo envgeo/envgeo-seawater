@@ -2743,6 +2743,15 @@ OFFLINE_FALLBACK_WARNING = (
 )
 
 
+def display_effective_map_style(map_mode):
+    """Show the actual map style and warn when an online style is unavailable."""
+    effective_mode, fell_back = resolve_map_mode(map_mode)
+    if fell_back:
+        st.warning(OFFLINE_FALLBACK_WARNING)
+    st.caption(f"Map style: {effective_mode}")
+    return effective_mode
+
+
 def add_coastline_overlay(fig) -> bool:
     """Overlay the bundled 50 m coastline CSV as a Scattermapbox trace.
 

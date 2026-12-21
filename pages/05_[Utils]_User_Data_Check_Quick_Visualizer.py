@@ -901,16 +901,12 @@ def main():
                 key="quick_visualizer_map_style",
                 help=getattr(envgeo_utils, "MAP_STYLE_HELP_TEXT", "Choose the background map style."),
             )
-        _eff_05, _fell_05 = envgeo_utils.resolve_map_mode(map_mode)
-        if _fell_05:
-            st.warning(envgeo_utils.OFFLINE_FALLBACK_WARNING)
-        else:
-            st.caption(f"Map style: {_eff_05}")
+        _eff_05 = envgeo_utils.display_effective_map_style(map_mode)
         map_columns = ["Longitude_degE", "Latitude_degN"]
         if not set(map_columns).issubset(displayed_df.columns):
             st.info("Plotted: 0 / " + f"{len(displayed_df):,} candidate rows. Assign longitude and latitude columns to enable the 2D map.")
         else:
-            map_figure, map_count = create_2d_map(displayed_df, color_column, palette_label, geographic_region, map_mode, style)
+            map_figure, map_count = create_2d_map(displayed_df, color_column, palette_label, geographic_region, _eff_05, style)
             st.caption(quick_caption(displayed_df, map_columns, color_column, style, geographic=True))
             st.caption("Plotted counts eligible locations, including those outside the current map view.")
             if map_figure is None:

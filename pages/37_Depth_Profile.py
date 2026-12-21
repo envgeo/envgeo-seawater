@@ -2105,9 +2105,7 @@ def main():
             key="map_style_depth_profile",
             help=getattr(envgeo_utils, "MAP_STYLE_HELP_TEXT", "Choose the background map style for the sampling-location map."),
         )
-    _eff_37, _fell_37 = envgeo_utils.resolve_map_mode(map_mode)
-    if _fell_37:
-        st.warning(envgeo_utils.OFFLINE_FALLBACK_WARNING)
+    _eff_37 = envgeo_utils.display_effective_map_style(map_mode)
 
     # Select map representatives using the same line grouping as the plot.
     # 図と同じ線の区切りを使い、地図の代表点を選ぶ。
@@ -2250,7 +2248,7 @@ def main():
                 marker=dict(color=[mean_color_scale.vmin], cmin=mean_color_scale.vmin, cmax=mean_color_scale.vmax,
                             colorscale=scale, showscale=True, colorbar=dict(title=bar_title, x=0.98, xanchor="right",
                             y=0.5, len=0.7, bgcolor="rgba(255,255,255,0.75)", **ticks))))
-        fig_map = envgeo_utils.apply_map_style(fig_map, map_mode)
+        fig_map = envgeo_utils.apply_map_style(fig_map, _eff_37)
         envgeo_utils.add_coastline_overlay(fig_map)
         if _eff_37 == "Coastline (offline)":
             envgeo_utils.add_graticule_overlay(fig_map)

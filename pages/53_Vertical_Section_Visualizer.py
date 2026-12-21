@@ -2405,9 +2405,7 @@ def main():
                 "Choose the background map style.",
             ),
         )
-    _eff_53, _fell_53 = envgeo_utils.resolve_map_mode(map_mode)
-    if _fell_53:
-        st.warning(envgeo_utils.OFFLINE_FALLBACK_WARNING)
+    _eff_53 = envgeo_utils.display_effective_map_style(map_mode)
 
     # Keep manual coordinates visible next to the preview map, outside the popover.
     # 手入力の座標欄をポップオーバー外へ出し、地図と同時に確認できるようにする。
@@ -2462,7 +2460,7 @@ def main():
                 section_vertices,
                 sample_name="Filtered stations (preview)",
                 line_name="A-B line",
-                map_mode=map_mode,
+                map_mode=_eff_53,
             )
             if endpoint_mode == "Saved line":
                 st.caption("Section preview — the applied line is retained, including intermediate vertices.")
@@ -3239,7 +3237,7 @@ def main():
             background_name="Filtered stations",
             max_background_points=None,
             max_foreground_points=None,
-            map_mode=map_mode,
+            map_mode=_eff_53,
             show_corridor=show_section_corridor,
             corridor_km=corridor_km,
         )
@@ -3261,7 +3259,7 @@ def main():
             background_name="Filtered stations",
             max_background_points=None,
             max_foreground_points=None,
-            map_mode=map_mode,
+            map_mode=_eff_53,
         )
 
     else:
@@ -3275,7 +3273,7 @@ def main():
                 name="Filtered stations",
             ))
         map_fig = envgeo_utils.apply_standard_map_layout(map_fig, height=480)
-        map_fig = envgeo_utils.apply_map_style(map_fig, map_mode)
+        map_fig = envgeo_utils.apply_map_style(map_fig, _eff_53)
         envgeo_utils.add_coastline_overlay(map_fig)
 
     map_color_range = None

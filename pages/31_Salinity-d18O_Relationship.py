@@ -1176,7 +1176,7 @@ def main():
             key="map_style_31_auto",
             help=getattr(envgeo_utils, "MAP_STYLE_HELP_TEXT", "Choose the background map style for the sampling-location map."),
         )
-    st.caption(f"Map style: {map_mode}")
+    effective_map_mode = envgeo_utils.display_effective_map_style(map_mode)
     st.caption("The map shows filtered locations with valid coordinates. Use its legend to show or hide points separately from the figure.")
 
     uploaded_map_df = pd.DataFrame(columns=["Longitude_degE", "Latitude_degN"])
@@ -1375,7 +1375,7 @@ def main():
                 )
 
         # Apply the selected background style. / 選択した背景スタイルを適用する。
-        fig_map = envgeo_utils.apply_map_style(fig_map, map_mode)
+        fig_map = envgeo_utils.apply_map_style(fig_map, effective_map_mode)
 
         # Keep the colorbar and legend inside the map, preserving map width.
         # カラーバーと凡例を地図内に置き、外側余白による圧縮を避ける。

@@ -1163,7 +1163,7 @@ def main():
                 "Choose the background map style for the sampling-location map.",
             ),
         )
-    st.caption(f"Map style: {map_mode}")
+    effective_map_mode = envgeo_utils.display_effective_map_style(map_mode)
 
     # -------------------------------------------------------------------------
     # Coordinate preparation / 座標の準備
@@ -1319,7 +1319,7 @@ def main():
                 name=f"Reference data (no {map_color_column})", showlegend=True,
             ))
         # Apply the selected background style. / 選択した背景スタイルを適用する。
-        fig_map = envgeo_utils.apply_map_style(fig_map, map_mode)
+        fig_map = envgeo_utils.apply_map_style(fig_map, effective_map_mode)
 
         # Uploaded overlay / アップロードデータの重ね表示
         fig_map, uploaded_map_count = envgeo_user_data.add_uploaded_map_overlay(

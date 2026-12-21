@@ -1494,7 +1494,7 @@ def main():
             key="map_style_32_auto",
             help=getattr(envgeo_utils, "MAP_STYLE_HELP_TEXT", "Choose the background map style for the sampling-location map."),
         )
-    st.caption(f"Map style: {map_mode}")
+    effective_map_mode = envgeo_utils.display_effective_map_style(map_mode)
     st.caption("The location map shows filtered points with valid coordinates; use its legend to hide points independently. CSV Plotted describes the static map above.")
 
     # -----------------------------------------------------------------------------
@@ -1570,7 +1570,7 @@ def main():
         fig_map.update_traces(marker_color="#8C8C8C", name="Reference data", showlegend=True)
 
     # Apply the selected background style. / 選択した背景スタイルを適用する。
-    fig_map = envgeo_utils.apply_map_style(fig_map, map_mode)
+    fig_map = envgeo_utils.apply_map_style(fig_map, effective_map_mode)
 
     # Uploaded overlay / アップロードデータの重ね表示
     _plotly_color_range = (
