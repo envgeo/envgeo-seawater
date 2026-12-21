@@ -12,7 +12,7 @@ Last updated: 2026-09-22
 
 
 # --- バージョン管理の設定 ---
-version = "1.3.6.dev0"
+version = "1.3.6"
 fig_title = "envgeo-seawater-database"  # 2026/02/12
     
 

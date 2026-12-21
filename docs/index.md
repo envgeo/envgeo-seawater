@@ -7,7 +7,7 @@ title: EnvGeo-Seawater User Guide
 
 **Next release in preparation** · Interactive seawater isotope and hydrographic data exploration
 
-> Working-copy note: this guide includes unreleased changes after v1.3.5. The current development version is 1.3.6.dev0; the next stable release is not yet published. The published site continues to describe the released version until updated.
+> Working-copy note: this guide includes unreleased changes after v1.3.5. The current release candidate is 1.3.6, planned for 2026-12-21; it is not yet published. The published site continues to describe the released version until updated.
 
 [日本語で読む](index_Japanese.html) · [Source repository](https://github.com/envgeo/seawater_map)
 

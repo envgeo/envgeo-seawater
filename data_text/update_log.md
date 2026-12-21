@@ -2,7 +2,7 @@
 
 Detailed development log for recent EnvGeo-Seawater updates.
 
-## 1.3.6.dev0 (unreleased; post-v1.3.5)
+## 1.3.6 (release candidate; planned 2026-12-21)
 
 - Added Excel sheet selection; the first sheet is read initially, and an empty or unreadable selection clears the previous upload.
 - Quick Visualizer now focuses on uploaded data; comparisons with bundled datasets are available on the individual visualization pages. When the plot-candidate limit is exceeded, uploaded rows are sampled for figures while the filtered CSV retains all rows.

@@ -485,7 +485,7 @@ def test_page_saves_current_settings(snapshot, monkeypatch, direct_settings_down
     app.run(timeout=120)
     assert not app.exception
     saved = json.loads(captured['json'])
-    assert saved['app_version'] == '1.3.6.dev0'
+    assert saved['app_version'] == '1.3.6'
     assert saved['code_sha256'] == settings.code_fingerprints()
     assert saved['display']['marker_size'] == 120
     assert saved['display']['x'] == 'Salinity'
@@ -543,7 +543,7 @@ def test_version_and_code_notices_keep_old_json_compatible(snapshot, monkeypatch
     snapshot['filters'] = {key: list(value) if isinstance(value, tuple) else value for key, value in filters.items()}
     snapshot['display'].update(x='d18O', y='dD')
     snapshot['fingerprint'] = settings.fingerprint(envgeo_utils.load_isotope_data(snapshot['source']))
-    snapshot['app_version'] = '1.3.6.dev0'
+    snapshot['app_version'] = envgeo_utils.APP_VERSION
     snapshot['code_sha256'] = settings.code_fingerprints()
     selected['data'] = json.dumps(snapshot).encode()
     app.run(timeout=120)
@@ -557,7 +557,7 @@ def test_version_and_code_notices_keep_old_json_compatible(snapshot, monkeypatch
     assert not app.exception
     assert any('app version or code differs' in item.value for item in app.warning)
     assert any('Settings were applied once' in item.value for item in app.success)
-    snapshot['app_version'] = '1.3.6.dev0'
+    snapshot['app_version'] = envgeo_utils.APP_VERSION
     snapshot['code_sha256'] = {'page.py': '0' * 64}
     selected['data'] = json.dumps(snapshot).encode()
     app.run(timeout=120)

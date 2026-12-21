@@ -32,7 +32,7 @@ from envgeo_ts_settings import fingerprint, select_default, widget_default
 # =============================================================================
 # Page constants and internal metadata / ページ定数と内部メタデータ
 # =============================================================================
-version = "1.3.6.dev0"
+version = "1.3.6"
 NO_COLOR = "No color"
 PLOTLY_MARKERS = {"D": "diamond", "o": "circle", "s": "square", "^": "triangle-up", "*": "star", "X": "x"}
 MAX_HOVER_COLUMNS = 30

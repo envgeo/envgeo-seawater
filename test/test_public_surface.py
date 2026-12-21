@@ -18,7 +18,7 @@ def test_home_keeps_the_public_landing_identity_and_version_display():
 
     assert "st.title('EnvGeo Seawater')" in home_text
     assert "An Interactive Platform for Exploring Seawater Isotope and Hydrographic Data" in home_text
-    assert "Interactive 3D/4D Seawater Isotope and Hydrographic Database" in home_text
+    assert "2D, 3D, and 4D visualization of data from the marginal seas around Japan and the global ocean" in home_text
     assert "Seawater d18O, dD, temperature, salinity, d-excess" in home_text
     assert "Version {envgeo_utils.APP_VERSION_LABEL}" in home_text
 

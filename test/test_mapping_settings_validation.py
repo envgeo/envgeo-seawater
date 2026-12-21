@@ -340,7 +340,7 @@ def test_page_prepares_mapping_settings(monkeypatch, direct_settings_download_fo
     assert saved['display']['reverse_colormap'] is True
     assert saved['filters']['selected_dataset']
     assert saved['fingerprint'] == mapping.fingerprint(envgeo_utils.load_isotope_data(saved['source']))
-    assert saved['app_version'] == '1.3.6.dev0' and saved['code_sha256'] == mapping.code_fingerprints()
+    assert saved['app_version'] == '1.3.6' and saved['code_sha256'] == mapping.code_fingerprints()
     assert captured['filename'].startswith('mapping_settings_') and captured['filename'].endswith('Z.json')
     assert (saved['upload'] is not None) == with_upload
     if with_upload:

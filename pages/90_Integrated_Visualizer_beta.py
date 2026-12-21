@@ -31,7 +31,7 @@ import envgeo_utils
 # =============================================================================
 # Page configuration and embedded-workflow registry / ページ設定と埋込みワークフロー一覧
 # =============================================================================
-version = "1.3.6.dev0"
+version = "1.3.6"
 # Development-clone capability marker used by the focused regression test.
 # 開発Gitクローンで地図操作を有効化したことを示す、限定回帰テスト用の印。
 INTEGRATED_BETA_MAP_CONTROLS_ENABLED = True

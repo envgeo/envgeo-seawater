@@ -7,7 +7,7 @@ EnvGeo-Seawater は、海水の安定同位体・水文データを探索する�
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/envgeo/seawater_map/blob/main/LICENSE)
 [![DOI](https://zenodo.org/badge/626690773.svg)](https://doi.org/10.5281/zenodo.23117783)
 
-**開発版:** 1.3.6.dev0（未リリース）
+**リリース候補:** 1.3.6（公開予定：2026-12-21、未公開）
 
 **最新安定版:** 1.3.5（2026-10-17）— GitHub ReleaseおよびZenodo archive:
 <https://doi.org/10.5281/zenodo.23428743>
@@ -551,7 +551,7 @@ Ishimura, T. (2026).
 *EnvGeo-Seawater: An Interactive Platform for Exploring Seawater Isotope and Hydrographic Data* (Version 1.3.5). Zenodo.
 https://doi.org/10.5281/zenodo.23428743
 
-上部の DOI バッジは全版共通の concept DOI（`10.5281/zenodo.23117783`）を示します。固定版v1.3.5 DOI（`10.5281/zenodo.23428743`）はアーカイブ済みの安定版v1.3.5を指し、現在の開発版1.3.6.dev0を指すものではありません。実際に使用した版に固定版DOIがあれば、そのDOIを引用してください。論文などには、適切であればアーカイブ済みの安定版を推奨します。開発版を使う場合はconcept DOIに加えてリポジトリURLと正確なコミットを記録し、未コミットの変更も別途保存してください。concept DOIだけでは特定の開発時点の状態を識別・保存できません。解析で利用した各元データ提供者も併せて引用してください。
+上部の DOI バッジは全版共通の concept DOI（`10.5281/zenodo.23117783`）を示します。固定版v1.3.5 DOI（`10.5281/zenodo.23428743`）はアーカイブ済みの安定版v1.3.5を指し、現在の1.3.6リリース候補を指すものではありません。1.3.6の固定版DOIは未確定です。実際に使用した版に固定版DOIがあれば、そのDOIを引用してください。論文などには、適切であればアーカイブ済みの安定版を推奨します。リリース候補や開発版を使う場合はconcept DOIに加えてリポジトリURLと正確なコミットを記録し、未コミットの変更も別途保存してください。concept DOIだけでは特定の開発時点の状態を識別・保存できません。解析で利用した各元データ提供者も併せて引用してください。
 
 ---
 

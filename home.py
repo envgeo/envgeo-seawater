@@ -235,7 +235,7 @@ def render_update_history() -> None:
     """Render the concise public update history. / 簡潔な公開更新履歴を表示する。"""
     st.markdown(
         """
-### 1.3.6.dev0 (unreleased; post-v1.3.5)
+### 1.3.6 (release candidate; planned 2026-12-21)
 
 - Consolidated data upload and filtering in the shared sidebar and moved page-specific figure, map and section settings into the main page to make the workflow easier to follow.
 - Improved uploaded-data coloring and missing-value handling, and clarified figure, map and CSV counts.
@@ -246,7 +246,7 @@ def render_update_history() -> None:
     )
     with st.expander("簡易更新履歴（日本語）"):
         st.markdown("""
-### 1.3.6.dev0（未リリース、v1.3.5後）
+### 1.3.6（リリース候補、公開予定：2026-12-21）
 
 - データのアップロードとフィルタリングを各ページ共通のサイドバーにまとめ、図・地図・測線などの設定をメイン画面に配置して、操作の流れを分かりやすくしました。
 - アップロードデータの色分け・欠損値の扱いと、図・地図・CSVの件数案内を改善しました。
@@ -328,10 +328,10 @@ def main() -> None:
     """Render the EnvGeo-Seawater Home page. / EnvGeo-SeawaterのHome画面を表示する。"""
     st.title('EnvGeo Seawater')
     st.subheader("An Interactive Platform for Exploring Seawater Isotope and Hydrographic Data")
-    st.write("Interactive 3D/4D Seawater Isotope and Hydrographic Database – Japan Marginal Seas and Global Ocean")
+    st.markdown("**2D, 3D, and 4D visualization of data from the marginal seas around Japan and the global ocean**")
     st.write(":blue[Seawater d18O, dD, temperature, salinity, d-excess, and seasonal to interannual variations]")
     st.markdown(
-        f"Version {envgeo_utils.APP_VERSION_LABEL} · "
+        f"**Version {envgeo_utils.APP_VERSION_LABEL}** · "
         "[Stable v1.3.5 DOI: 10.5281/zenodo.23428743](https://doi.org/10.5281/zenodo.23428743)"
         " · "
         "[All versions: 10.5281/zenodo.23117783](https://doi.org/10.5281/zenodo.23117783)"
