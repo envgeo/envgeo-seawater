@@ -11,7 +11,7 @@
 
 ### v1.3.6の公開準備
 
-公開予定日：2026-12-21。実際の公開日、最終commit SHA、tag、Release URL、最終CI結果、配布物名・checksum、固定版DOIは未確定。
+公開予定日：2026-12-22。実際の公開日、最終commit SHA、tag、Release URL、最終CI結果、配布物名・checksum、固定版DOIは未確定。
 
 - [ ] 公開予定日と、最終確認したcommit SHAを確定する。
 - [ ] 最終のPython 3.10／3.12のCI結果と確認済みwheel・sdistを記録する。

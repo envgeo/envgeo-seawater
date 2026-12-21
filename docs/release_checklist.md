@@ -12,7 +12,7 @@ GitHub Release and Zenodo archive from a reviewed commit of the stable
 
 ### Version 1.3.6 release preparation
 
-Planned date: 2026-12-21. Actual date, final commit SHA, tag, Release URL,
+Planned date: 2026-12-22. Actual date, final commit SHA, tag, Release URL,
 final CI results, distribution filenames/checksums and version DOI: pending.
 
 - [ ] Confirm the planned publication date and the final reviewed commit SHA.

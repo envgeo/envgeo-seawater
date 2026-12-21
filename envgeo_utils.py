@@ -18,7 +18,7 @@ Maintainer: Toyoho Ishimura, Kyoto University
 # Version metadata / バージョン情報
 # =============================================================================
 APP_VERSION = "1.3.6"
-APP_VERSION_DATE = "2026-12-21"
+APP_VERSION_DATE = "2026-12-22"
 APP_VERSION_LABEL = APP_VERSION
 
 # Backward-compatible alias used by older pages.
