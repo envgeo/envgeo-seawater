@@ -9,9 +9,9 @@ EnvGeo-Seawater is an interactive platform for exploring seawater isotope and hy
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/envgeo/seawater_map/blob/main/LICENSE)
 [![DOI](https://zenodo.org/badge/626690773.svg)](https://doi.org/10.5281/zenodo.23117783)
 
-**Release candidate:** 1.3.6 (planned release: 2026-12-21; not yet published).
+**Version:** 1.3.6. The version-specific DOI is pending.
 
-**Latest stable release:** 1.3.5 (2026-10-17) — GitHub Release and archived
+**Archived release:** 1.3.5 (2026-10-17) — GitHub Release and archived
 Zenodo record: <https://doi.org/10.5281/zenodo.23428743>.
 
 **An interactive platform for exploring seawater isotope and hydrographic data.**
@@ -127,7 +127,7 @@ Archive display of the original hand-written exploratory workflow used during de
 
 ### Public pages in the stable release
 
-Stable v1.3.5 includes Pages 03, 04, 05, 06, 31, 32, 34, 35, 37,
+Version 1.3.6 includes Pages 03, 04, 05, 06, 31, 32, 34, 35, 37,
 53, and 80.
 Pages 90, 91, and 99 are for development or local diagnostics and are excluded
 from the stable distribution package and public Streamlit sidebar.
@@ -306,7 +306,7 @@ python -m pip install --upgrade envgeo-seawater
 ```
 
 For reproducible research, pin the release used for an analysis (for example,
-the current release):
+the archived v1.3.5 release):
 
 ```bash
 python -m pip install envgeo-seawater==1.3.5
@@ -347,8 +347,7 @@ python -m pip install envgeo-seawater
 envgeo-seawater
 ```
 
-Python 3.14 is not supported by the fixed dependencies in either the published
-v1.3.5 or the unpublished v1.3.6 release candidate. Use Python 3.12.
+Python 3.14 is not supported by the fixed dependencies in v1.3.5 or v1.3.6. Use Python 3.12.
 
 ---
 
@@ -656,7 +655,7 @@ The data model can accommodate additional datasets after their sources,
 provenance, and redistribution status have been recorded. Reusable
 visualization, asset-resolution, and distribution components may support future
 related EnvGeo applications. These are future directions, not functions or
-datasets included in the stable v1.3.5 release.
+datasets included in version 1.3.6.
 
 ---
 
@@ -670,7 +669,7 @@ https://doi.org/10.5281/zenodo.23428743
 The DOI badge above resolves to the all-versions concept DOI
 (`10.5281/zenodo.23117783`). The fixed v1.3.5 DOI
 (`10.5281/zenodo.23428743`) identifies the archived stable v1.3.5, not the
-current 1.3.6 release candidate, whose version-specific DOI is pending. Cite the version-specific DOI for the
+version 1.3.6, whose version-specific DOI is pending. Cite the version-specific DOI for the
 version actually used when available. For published analyses, prefer an
 archived stable version when suitable. If using a release candidate or development version, cite the
 concept DOI and record the repository URL and exact commit; preserve any

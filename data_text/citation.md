@@ -12,8 +12,7 @@ The DOI above is the fixed v1.3.5 Zenodo DOI. The all-versions concept DOI is
 <https://doi.org/10.5281/zenodo.23117783>. Cite a version-specific DOI when
 the version actually used has one.
 
-The 1.3.6 release candidate (planned for 2026-12-21) is not archived under
-the v1.3.5 DOI; its version-specific DOI is pending. For published analyses, prefer an archived stable version when suitable.
+Version 1.3.6 is not archived under the v1.3.5 DOI; its version-specific DOI is pending. For published analyses, prefer an archived stable version when suitable.
 If using a release candidate or development version, cite the all-versions concept DOI and record the
 repository URL and exact commit; make any uncommitted changes available or
 archive them separately so that the version used can be identified. The concept

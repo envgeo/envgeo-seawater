@@ -1,9 +1,8 @@
 # EnvGeo-Seawater User Manual
 
-This manual provides page-by-page guidance for EnvGeo-Seawater. The working
-copy describes the unpublished 1.3.6 release candidate; consult the published guide
-for the released version. These Markdown files are the source for repository
-documentation and the bilingual GitHub Pages website.
+This manual provides page-by-page guidance for EnvGeo-Seawater version 1.3.6.
+These Markdown files are the source for repository documentation and the
+bilingual GitHub Pages website.
 
 ## Stable-release contents
 

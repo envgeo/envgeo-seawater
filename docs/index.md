@@ -5,13 +5,11 @@ title: EnvGeo-Seawater User Guide
 
 # EnvGeo-Seawater User Guide
 
-**Next release in preparation** · Interactive seawater isotope and hydrographic data exploration
-
-> Working-copy note: this guide includes unreleased changes after v1.3.5. The current release candidate is 1.3.6, planned for 2026-12-21; it is not yet published. The published site continues to describe the released version until updated.
+**Version 1.3.6** · Interactive seawater isotope and hydrographic data exploration
 
 [日本語で読む](index_Japanese.html) · [Source repository](https://github.com/envgeo/seawater_map)
 
-EnvGeo-Seawater helps users explore curated seawater isotope and hydrographic data, including regional and global reference datasets, alongside their own uploaded observations. This working guide describes the next release under preparation. The released v1.3.5 archive is available at <https://doi.org/10.5281/zenodo.23428743>.
+EnvGeo-Seawater helps users explore curated seawater isotope and hydrographic data, including regional and global reference datasets, alongside their own uploaded observations. This guide describes version 1.3.6. The released v1.3.5 archive is available at <https://doi.org/10.5281/zenodo.23428743>.
 
 > The application is intended for interactive exploration and quality checking. For analysis, figures, publications, or presentations, cite both EnvGeo-Seawater and the original data providers used.
 

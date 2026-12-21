@@ -2,10 +2,9 @@
 
 [日本語版](ROADMAP_Japanese.md)
 
-This roadmap describes possible directions after the planned v1.3.6 release.
-Version 1.3.6 is an unpublished release candidate; v1.3.5 remains the latest
-public stable release. This is not a schedule or a commitment to implement every
-item. The public stable release remains the reference for supported functionality.
+This roadmap describes possible directions beyond version 1.3.6. It is not a
+schedule or a commitment to implement every item. Consult the documentation for
+the version in use for supported functionality.
 
 ## Data stewardship and comparison collections
 

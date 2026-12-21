@@ -69,4 +69,4 @@ The concurrency tests exercise shared helpers and a controlled synthetic session
 
 ## Further work
 
-Maintain representative tests when controls or algorithms change, reduce repeated page launches without losing coverage, and review source-based tests for opportunities to verify behavior directly. Keep the version expectations aligned with an intentional version change; the current version tests expect the 1.3.6 release candidate.
+Maintain representative tests when controls or algorithms change, reduce repeated page launches without losing coverage, and review source-based tests for opportunities to verify behavior directly. Keep the version expectations aligned with an intentional version change; the current version tests expect version 1.3.6.

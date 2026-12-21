@@ -15,7 +15,7 @@ def test_envgeo_utils_imports():
     assert envgeo_utils is not None
 
 def test_release_version_metadata_is_current():
-    """Keep the public module version aligned with the release candidate.
+    """Keep the public module version aligned with the version metadata.
 
     公開moduleの版情報が開発版と一致することを確認する。
     """

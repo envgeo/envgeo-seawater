@@ -235,7 +235,7 @@ def render_update_history() -> None:
     """Render the concise public update history. / 簡潔な公開更新履歴を表示する。"""
     st.markdown(
         """
-### 1.3.6 (release candidate; planned 2026-12-21)
+### 1.3.6
 
 - Consolidated data upload and filtering in the shared sidebar and moved page-specific figure, map and section settings into the main page to make the workflow easier to follow.
 - Improved uploaded-data coloring and missing-value handling, and clarified figure, map and CSV counts.
@@ -246,7 +246,7 @@ def render_update_history() -> None:
     )
     with st.expander("簡易更新履歴（日本語）"):
         st.markdown("""
-### 1.3.6（リリース候補、公開予定：2026-12-21）
+### 1.3.6
 
 - データのアップロードとフィルタリングを各ページ共通のサイドバーにまとめ、図・地図・測線などの設定をメイン画面に配置して、操作の流れを分かりやすくしました。
 - アップロードデータの色分け・欠損値の扱いと、図・地図・CSVの件数案内を改善しました。

@@ -65,7 +65,7 @@ def test_app_version_metadata_is_available():
     assert envgeo_utils.APP_VERSION == "1.3.6"
     assert envgeo_utils.APP_VERSION_DATE == "2026-12-21"
     assert envgeo_utils.APP_VERSION in envgeo_utils.APP_VERSION_LABEL
-    assert "release candidate" in envgeo_utils.APP_VERSION_LABEL
+    assert envgeo_utils.APP_VERSION_LABEL == envgeo_utils.APP_VERSION
     assert envgeo_utils.version == envgeo_utils.APP_VERSION
 
 
