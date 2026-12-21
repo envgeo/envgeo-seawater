@@ -5,7 +5,7 @@ EnvGeo-Seawater は、海水の安定同位体・水文データを探索する�
 [![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://envgeo-seawater-map.streamlit.app/)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.12%20CI-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/envgeo/seawater_map/blob/main/LICENSE)
-[![DOI](https://zenodo.org/badge/626690773.svg)](https://doi.org/10.5281/zenodo.23117783)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23117783.svg)](https://doi.org/10.5281/zenodo.23117783)
 
 **バージョン:** 1.3.6（固定版DOIは未確定）
 
@@ -206,7 +206,7 @@ EnvGeo Dataset の主な特徴は次の通りです。
 
 NASA GISSとPAGES CoralHydro2kを含む統合データセットでは、同じ原観測に由来する記録が含まれる可能性があります。**Data Overlap Check** では、同梱参照データセット間、またはセッション内のアップロードデータと選択した同梱参照データセットとの重複候補を確認・フィルタリングできます。候補は **Strong** と **Review** に分けて表示されますが、重複を確定するものではなく、元のworkbookは変更されません。
 
-判定基準、候補区分、監査表、フィルタリングの詳しい使い方は、[Data Overlap Check マニュアル](docs/manual_Japanese/06_data_overlap_check.md)を参照してください。
+判定基準、候補区分、監査表、フィルタリングの詳しい使い方は、[Data Overlap Check マニュアル](https://github.com/envgeo/seawater_map/blob/main/docs/manual_Japanese/06_data_overlap_check.md)を参照してください。
 
 ---
 

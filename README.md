@@ -7,7 +7,7 @@ EnvGeo-Seawater is an interactive platform for exploring seawater isotope and hy
 [![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://envgeo-seawater-map.streamlit.app/)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.12%20CI-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/envgeo/seawater_map/blob/main/LICENSE)
-[![DOI](https://zenodo.org/badge/626690773.svg)](https://doi.org/10.5281/zenodo.23117783)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23117783.svg)](https://doi.org/10.5281/zenodo.23117783)
 
 **Version:** 1.3.6. The version-specific DOI is pending.
 
@@ -241,7 +241,7 @@ between one session-only uploaded table and a selected bundled reference
 dataset. Candidates are reported as **Strong** or **Review**; they do not
 confirm a duplicate, and source workbooks are never modified.
 
-See the [Data Overlap Check manual](docs/manual/06_data_overlap_check.md) for
+See the [Data Overlap Check manual](https://github.com/envgeo/seawater_map/blob/main/docs/manual/06_data_overlap_check.md) for
 the matching criteria, candidate classes, audit table, and filtering workflow.
 
 ---
@@ -435,7 +435,7 @@ python -m pytest -q test/test_envgeo_utils.py test/test_repository_health.py
 The suite covers data loading, numeric conversion and quality information,
 shared filtering, user-data handling, gap rows for depth profiles, map and
 plotting helpers, public page structure, and documentation links. See
-[`docs/testing.md`](docs/testing.md) for the complete test inventory and known
+[`docs/testing.md`](https://github.com/envgeo/seawater_map/blob/main/docs/testing.md) for the complete test inventory and known
 limitations.
 
 GitHub Actions CI runs the full suite on Linux with Python 3.10 and 3.12 for
