@@ -4,8 +4,8 @@
 
 テストサイトの公開、GitHub更新、Release作成、Zenodoでのversion archiveの前に、この確認項目を使います。
 
-この正規作業コピーのchecklistは、開発・公開前確認に用います。正式なGitHub ReleaseとZenodo archiveは、
-この作業コピーにtagを付けるのではなく、安定版`seawater_map` repositoryから作成します。
+このチェックリストは開発・公開前確認に用います。正式なGitHub ReleaseとZenodo archiveは、
+安定版`seawater_map` repositoryの確認済みcommitから作成します。
 
 ## 1. ローカル環境
 

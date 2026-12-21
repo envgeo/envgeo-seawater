@@ -250,7 +250,7 @@ py -m venv envgeo-venv
 ブラウザが開かない場合は、ターミナルに表示されたローカルURLを開いてください。
 次回は同じ環境を有効化してから `envgeo-seawater` を実行します。作業後は
 `deactivate` で環境を抜けられます。インストールされるのはPyPIの公開版であり、
-この開発版とは異なる場合があります。
+ここで説明している版とは異なる場合があります。
 
 **Anaconda Navigatorの場合：** Python 3.12の専用環境を作成し、**Environments**
 で選んで、環境の矢印メニューから **Open Terminal** を開きます。そのターミナルで

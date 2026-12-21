@@ -4,10 +4,9 @@ Use this checklist before uploading a test site, updating GitHub, creating a rel
 
 [日本語版](release_checklist_Japanese.md)
 
-This canonical working-copy checklist supports development and pre-release
-checks. The formal GitHub Release and Zenodo archive must
-be made from the stable `seawater_map` repository, not by tagging this working
-copy.
+This checklist supports development and pre-release checks. Create the formal
+GitHub Release and Zenodo archive from a reviewed commit of the stable
+`seawater_map` repository.
 
 ## 1. Local Environment
 

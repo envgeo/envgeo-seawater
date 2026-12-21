@@ -1,5 +1,13 @@
 # Keep working-folder planning and maintenance notes out of source archives.
 include test/conftest.py
+include requirements-dev.txt
+include runtime.txt
+include .gitignore
+include CONTRIBUTING.md
+include CONTRIBUTING_Japanese.md
+include test/README.md
+include test/README_Japanese.md
+recursive-include docs/assets/images *.png
 include ROADMAP.md
 include ROADMAP_Japanese.md
 exclude TODO.md

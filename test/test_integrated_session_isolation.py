@@ -5,11 +5,16 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 import envgeo_utils
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.skipif(
+    not (ROOT / 'pages' / '90_Integrated_Visualizer_beta.py').is_file(),
+    reason='The source distribution excludes development Page 90.',
+)
 def test_correlation_upload_does_not_leak_to_concurrent_session(monkeypatch):
     path = ROOT / 'pages' / '90_Integrated_Visualizer_beta.py'
     spec = importlib.util.spec_from_file_location('integrated_isolation_test', path)

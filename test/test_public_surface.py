@@ -70,6 +70,10 @@ def test_pages_directory_contains_only_stable_or_explicit_beta_pages():
         "91_EnvGeo_Earthquake.py",
     }
     local_only_pages = {"99_Environment_Check.py"}
+    if (ROOT / "PKG-INFO").is_file():
+        # Distributions omit development pages; check the stable inventory.
+        public_pages -= {"90_Integrated_Visualizer_beta.py", "91_EnvGeo_Earthquake.py"}
+        local_only_pages = set()
 
     assert public_pages <= page_names
     assert page_names <= public_pages | local_only_pages

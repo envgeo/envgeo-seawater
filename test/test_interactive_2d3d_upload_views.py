@@ -430,6 +430,10 @@ def _run_page_uploaded_only(page_name, data, timeout=60):
     ('Interactive 2D/2.5D Visualizer', 'interactive_2d_salinity_d18o_filtered_uploaded_csv'),
     ('Interactive 3D/4D Visualizer', 'interactive_3d_filtered_uploaded_csv'),
 ])
+@pytest.mark.skipif(
+    not (ROOT / 'pages' / '90_Integrated_Visualizer_beta.py').is_file(),
+    reason='The source distribution excludes development Page 90.',
+)
 def test_integrated_handoff_uses_native_upload_for_interactive_views(workflow, csv_key, monkeypatch):
     """Integrated mode passes uploaded rows once to each page, figure, map and CSV."""
     import io

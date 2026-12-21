@@ -292,7 +292,7 @@ name; use the same name in both the creation and activation commands.
 Open the local URL shown in the terminal if the browser does not open. For later
 sessions, activate the same environment before running `envgeo-seawater`; use
 `deactivate` when finished. The install command obtains the published PyPI
-release, which may differ from this development version.
+release, which may differ from the version described here.
 
 **Anaconda Navigator:** Create a separate environment with Python 3.12, select
 it under **Environments**, and use its arrow menu to open **Open Terminal**.
