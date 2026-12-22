@@ -9,9 +9,9 @@ EnvGeo-Seawater is an interactive platform for exploring seawater isotope and hy
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/envgeo/seawater_map/blob/main/LICENSE)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23117783.svg)](https://doi.org/10.5281/zenodo.23117783)
 
-**Version:** 1.3.6. The version-specific DOI is pending.
+**Version:** 1.3.6. Version-specific DOI: <https://doi.org/10.5281/zenodo.25512099>.
 
-**Archived release:** 1.3.5 (2026-10-17) — GitHub Release and archived
+**Previous archived release:** 1.3.5 (2026-10-17) — GitHub Release and archived
 Zenodo record: <https://doi.org/10.5281/zenodo.23428743>.
 
 **An interactive platform for exploring seawater isotope and hydrographic data.**
@@ -663,14 +663,12 @@ datasets included in version 1.3.6.
 
 Ishimura, T. (2026).
 
-*EnvGeo-Seawater: An Interactive Platform for Exploring Seawater Isotope and Hydrographic Data* (Version 1.3.5). Zenodo.
-https://doi.org/10.5281/zenodo.23428743
+*EnvGeo-Seawater: An Interactive Platform for Exploring Seawater Isotope and Hydrographic Data* (Version 1.3.6). Zenodo.
+https://doi.org/10.5281/zenodo.25512099
 
 The DOI badge above resolves to the all-versions concept DOI
-(`10.5281/zenodo.23117783`). The fixed v1.3.5 DOI
-(`10.5281/zenodo.23428743`) identifies the archived stable v1.3.5, not the
-version 1.3.6, whose version-specific DOI is pending. Cite the version-specific DOI for the
-version actually used when available. For published analyses, prefer an
+(`10.5281/zenodo.23117783`). The DOI in the citation above identifies version
+1.3.6. Cite the version-specific DOI for the version actually used when available. For published analyses, prefer an
 archived stable version when suitable. If using a release candidate or development version, cite the
 concept DOI and record the repository URL and exact commit; preserve any
 uncommitted changes separately. The concept DOI alone does not identify or

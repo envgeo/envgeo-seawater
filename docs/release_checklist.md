@@ -10,17 +10,23 @@ GitHub Release and Zenodo archive from a reviewed commit of the stable
 
 ## 1. Local Environment
 
-### Version 1.3.6 release preparation
+### Version 1.3.6 release record
 
-Planned date: 2026-12-22. Actual date, final commit SHA, tag, Release URL,
-final CI results, distribution filenames/checksums and version DOI: pending.
-
-- [ ] Confirm the planned publication date and the final reviewed commit SHA.
-- [ ] Record the final Python 3.10 / 3.12 CI results and reviewed wheel / sdist.
-- [ ] Record the actual publication date, Git tag and GitHub Release URL after publication.
-- [ ] Record the Zenodo version DOI after it is issued; it is currently pending.
-- [ ] Add the v1.3.6 record here or in a metadata draft; preserve the v1.3.5
-  record below and its existing metadata draft as history.
+- [x] Released the reviewed stable commit
+  `43607fbe28cb51c32d26c9744b8a59fa38c46511` as
+  [GitHub Release v1.3.6](https://github.com/envgeo/seawater_map/releases/tag/v1.3.6).
+- [x] Python 3.10 and 3.12 test-and-wheel jobs passed on that commit in
+  [GitHub Actions #99](https://github.com/envgeo/seawater_map/actions/runs/50795955446),
+  including isolated wheel verification.
+- [x] The user uploaded the reviewed wheel and sdist to
+  [PyPI 1.3.6](https://pypi.org/project/envgeo-seawater/1.3.6/). The following
+  SHA-256 hashes match the local release files, files downloaded from PyPI,
+  and the hashes in PyPI metadata (verified 2026-12-22):
+  - `envgeo_seawater-1.3.6-py3-none-any.whl`: `b9b0a6333925e88b4fdc54df618d51d2fcd2d0ff4d77b6a4d0b03ca26905d220`
+  - `envgeo_seawater-1.3.6.tar.gz`: `629bb101c7467a142da550a550368aad7296540a871c31a1ab0a70463476fb38`
+- [x] Zenodo published the v1.3.6 record on 2026-12-22. Its version DOI is
+  <https://doi.org/10.5281/zenodo.25512099>.
+- [x] Preserved the v1.3.5 record and its existing metadata draft as history.
 
 ### Version 1.3.5 (2026-10-17)
 

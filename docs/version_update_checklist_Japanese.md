@@ -33,7 +33,7 @@ review済みstable commit、GitHub Release、意図したarchive状態が揃う�
 ## 4. 利用者向け文書を更新する
 
 - [ ] 英日`README`の対応Python版、公開ページ範囲、公開状態を更新する。
-- [ ] `CITATION.cff`と`data_text/citation*.md`を更新する。Zenodo archive前はconcept DOIを使い、固定版DOIは保留と明記する。
+- [ ] `CITATION.cff`と`data_text/citation*.md`を更新する。Zenodo archive前は全バージョン共通のDOIを使い、固定版DOIは保留と明記する。
 - [ ] Homeの**Update History**と`data_text/update_log*.md`を更新する。
 - [ ] 埋め込みmanual（`data_text/manual*.md`）、ページ別manual、GitHub Pages入口`docs/index*.md`を更新する。
 - [ ] tag付け前に、日英README、`CITATION.cff`、`data_text/citation*.md`、Home、`envgeo_utils.APP_VERSION_LABEL`、`docs/index*.md`、日英manualのREADMEと概要、日英ロードマップの公開状態を見直す。tag対象commitでは公開済みと断定せずに版を示し、Zenodo発行までは固定版DOIを未確定とする。
@@ -60,7 +60,7 @@ review済みstable commit、GitHub Release、意図したarchive状態が揃う�
 - [ ] tag付け前に、最終commitのrelease表記、未確定DOI、テスト、配布内容、公開範囲を確認し、最終CI結果を記録する。
 - [ ] そのcommitからGitHub Releaseとtag（例：`v1.3.5`）を作成する。
 - [ ] PyPI公開は、その配布を今回のrelease計画に含める場合だけ行う。
-- [ ] Zenodoがtag付きreleaseをarchiveするのを待ち、全版共通concept DOIとは別に、新しい固定版DOIを記録する。
+- [ ] Zenodoがtag付きreleaseをarchiveするのを待ち、全バージョン共通のDOIとは別に、新しい固定版DOIを記録する。
 - [ ] 引用文、README、更新履歴、release metadataへDOIだけの最終更新を行い、CI・デプロイ済みアプリ・GitHub Pagesを再確認する。
 - [ ] 実際の公開日、Release URL、tag、CIの根拠、配布物情報、発行された固定版DOIを、確定後に記録する。未確定の項目は保留とし、過去の公開記録は保持する。
 
@@ -71,6 +71,6 @@ release notesまたはmetadata draftへ、次を記録します。
 - 対象版と公開日
 - stable commit SHAとGit tag
 - GitHub Release URL
-- Zenodo固定版DOIとconcept DOI
+- Zenodo固定版DOIと全バージョン共通のDOI
 - 必要に応じたCI結果・URL、wheel名・checksum
 - repository固有の除外項目・保留項目

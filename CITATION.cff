@@ -1,8 +1,10 @@
 cff-version: 1.2.0
-message: "Version 1.3.6; the version-specific DOI is pending. Please cite the software and original data providers used in your analysis."
+message: "Please cite EnvGeo-Seawater and the original data providers used in your analysis."
 type: software
 title: "EnvGeo-Seawater: An Interactive Platform for Exploring Seawater Isotope and Hydrographic Data"
 version: 1.3.6
+doi: "10.5281/zenodo.25512099"
+date-released: "2026-12-22"
 authors:
   - family-names: Ishimura
     given-names: Toyoho

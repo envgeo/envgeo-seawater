@@ -9,7 +9,7 @@ title: EnvGeo-Seawater User Guide
 
 [日本語で読む](index_Japanese.html) · [Source repository](https://github.com/envgeo/seawater_map)
 
-EnvGeo-Seawater helps users explore curated seawater isotope and hydrographic data, including regional and global reference datasets, alongside their own uploaded observations. This guide describes version 1.3.6. The released v1.3.5 archive is available at <https://doi.org/10.5281/zenodo.23428743>.
+EnvGeo-Seawater helps users explore curated seawater isotope and hydrographic data, including regional and global reference datasets, alongside their own uploaded observations. This guide describes version 1.3.6. The v1.3.6 archive is available at <https://doi.org/10.5281/zenodo.25512099>.
 
 > The application is intended for interactive exploration and quality checking. For analysis, figures, publications, or presentations, cite both EnvGeo-Seawater and the original data providers used.
 

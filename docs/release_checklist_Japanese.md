@@ -9,15 +9,16 @@
 
 ## 1. ローカル環境
 
-### v1.3.6の公開準備
+### v1.3.6の公開記録
 
-公開予定日：2026-12-22。実際の公開日、最終commit SHA、tag、Release URL、最終CI結果、配布物名・checksum、固定版DOIは未確定。
-
-- [ ] 公開予定日と、最終確認したcommit SHAを確定する。
-- [ ] 最終のPython 3.10／3.12のCI結果と確認済みwheel・sdistを記録する。
-- [ ] 公開後に実際の公開日、Git tag、GitHub Release URLを記録する。
-- [ ] Zenodo固定版DOIは発行後に記録する。現在は未確定とする。
-- [ ] v1.3.6の記録をこのchecklistまたはmetadata draftに追加し、以下のv1.3.5の記録と既存のmetadata draftは履歴として保持する。
+- [x] 確認済みの正式版commit `43607fbe28cb51c32d26c9744b8a59fa38c46511`を、
+  [GitHub Release v1.3.6](https://github.com/envgeo/seawater_map/releases/tag/v1.3.6)として公開した。
+- [x] 同commitの[GitHub Actions #99](https://github.com/envgeo/seawater_map/actions/runs/50795955446)で、Python 3.10・3.12のテストとwheel確認の両ジョブが成功した。独立環境でのwheel確認を含む。
+- [x] 利用者が確認済みのwheelとsdistを[PyPI 1.3.6](https://pypi.org/project/envgeo-seawater/1.3.6/)にアップロードした。以下のSHA-256は、ローカルの公開用ファイル、PyPIからダウンロードしたファイル、PyPIのメタデータで一致した（2026-12-22確認）。
+  - `envgeo_seawater-1.3.6-py3-none-any.whl`：`b9b0a6333925e88b4fdc54df618d51d2fcd2d0ff4d77b6a4d0b03ca26905d220`
+  - `envgeo_seawater-1.3.6.tar.gz`：`629bb101c7467a142da550a550368aad7296540a871c31a1ab0a70463476fb38`
+- [x] Zenodoのv1.3.6記録は2026-12-22に公開された。固定版DOI：<https://doi.org/10.5281/zenodo.25512099>。
+- [x] 以下のv1.3.5の記録と既存のmetadata draftを履歴として保持した。
 
 ### v1.3.5（2026-10-17）
 
@@ -224,7 +225,7 @@ pytest
 - [ ] archive版がRelease tagと一致する。
 - [ ] wheel SHA-256を記録する場合は、clean tagged checkoutから再作成したwheelの値だけを使う。
       CI wheel artifactは確認根拠であり、ReleaseまたはZenodoの配布fileではない。
-- [ ] archive作成後に、version DOIとconcept DOIをREADMEとcitation filesへ記録する。
+- [ ] archive作成後に、固定版DOIと全バージョン共通のDOIをREADMEとcitation filesへ記録する。
       DOIを事前予約しない限り、このfollow-up document commitはimmutableなtag付きarchiveには含まれない。
 
 ## 14. 公開後の次作業
