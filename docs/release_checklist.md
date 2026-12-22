@@ -26,6 +26,16 @@ GitHub Release and Zenodo archive from a reviewed commit of the stable
   - `envgeo_seawater-1.3.6.tar.gz`: `629bb101c7467a142da550a550368aad7296540a871c31a1ab0a70463476fb38`
 - [x] Zenodo published the v1.3.6 record on 2026-12-22. Its version DOI is
   <https://doi.org/10.5281/zenodo.25512099>.
+- [x] On 2026-12-22, checked the published GitHub Release via a cache-bypassing
+  API request: its English and Japanese citation text gives the v1.3.6 version
+  DOI and the all-versions DOI, without describing the version DOI as pending.
+- [x] On 2026-12-22, checked the published Zenodo record via a cache-bypassing
+  API request: its English and Japanese descriptions include the correct v1.3.6
+  DOI, omit the v1.3.5 DOI sentence, and use 「全バージョン共通のDOI」 in Japanese.
+- [x] On 2026-12-22, the user confirmed that the v1.3.6 version DOI appeared
+  on the Home and Cite screens of both the public stable and public development
+  apps. This is a user-reported browser check; the automated browser in this
+  environment could not load the public apps.
 - [x] Preserved the v1.3.5 record and its existing metadata draft as history.
 
 ### Version 1.3.5 (2026-10-17)

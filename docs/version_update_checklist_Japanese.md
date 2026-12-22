@@ -32,6 +32,7 @@ review済みstable commit、GitHub Release、意図したarchive状態が揃う�
 
 ## 4. 利用者向け文書を更新する
 
+- [ ] 次回のPyPI向けwheel・sdistの構築元に、1.3.6公開後のDOI・引用案内の修正を引き継ぎ、アップロード前に両配布物の内容を確認する。`10.5281/zenodo.25512099`は1.3.6の固定版DOIとしてのみ扱い、新しい版の固定版DOIとして表示しない。新しい版の固定版DOIが未発行の場合は未確定と記載し、全バージョン共通のDOIを残す。公開済みPyPI 1.3.6の配布物は変更しない。
 - [ ] 英日`README`の対応Python版、公開ページ範囲、公開状態を更新する。
 - [ ] `CITATION.cff`と`data_text/citation*.md`を更新する。Zenodo archive前は全バージョン共通のDOIを使い、固定版DOIは保留と明記する。
 - [ ] Homeの**Update History**と`data_text/update_log*.md`を更新する。

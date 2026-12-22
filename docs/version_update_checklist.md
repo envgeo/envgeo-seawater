@@ -42,6 +42,12 @@ Zenodo version DOI from an older release.
 
 ## 4. Update user-facing documentation
 
+- [ ] Carry the post-release v1.3.6 DOI and citation corrections into the
+  source used to build the next PyPI wheel and sdist, and inspect both
+  distributions before upload. Keep `10.5281/zenodo.25512099` labeled as the
+  DOI for v1.3.6 only; do not present it as the new version's DOI. If the new
+  version DOI has not yet been issued, state that it is pending and retain
+  the all-versions DOI. The already published PyPI 1.3.6 files are unchanged.
 - [ ] Update English and Japanese `README` files, including supported Python
   versions, public-page scope, and release state.
 - [ ] Update `CITATION.cff` and `data_text/citation*.md`. Before Zenodo archives
