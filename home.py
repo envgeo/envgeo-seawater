@@ -36,7 +36,7 @@ st.set_page_config(
     initial_sidebar_state="auto",
     menu_items={
          'Get Help': 'https://envgeo.h.kyoto-u.ac.jp/sw_jpn/',
-         'Report a bug': "https://www.h.kyoto-u.ac.jp/en_f/faculty_f/ishimura_toyoho_4dea/#mailform",
+         'Report a bug': 'https://github.com/envgeo/seawater_map/issues',
          'About': """
          Interactive 3D/4D Seawater Isotope and Hydrographic Database
          – Japan Marginal Seas and Global Ocean
