@@ -59,6 +59,15 @@ SAFARI_PNG_NOTICE = (
 )
 
 
+def hide_direct_table_csv_downloads():
+    """Keep the table tools available while requiring Prepare for CSV exports."""
+    st.markdown(
+        '<style>[data-testid="stElementToolbar"] button[aria-label="Download as CSV"] '
+        '{ display: none !important; }</style>',
+        unsafe_allow_html=True,
+    )
+
+
 def render_prepared_export(label, data, file_name, mime, *, key, help=None):
     """Prepare an export after current widget changes have reached the server.
 
@@ -68,7 +77,7 @@ def render_prepared_export(label, data, file_name, mime, *, key, help=None):
         @st.dialog("Download prepared file")
         def show_prepared_export():
             st.caption("The file reflects the current settings. Close this dialog before changing settings.")
-            st.download_button(label, data, file_name, mime, key=f"{key}_prepared")
+            st.download_button(label, data, file_name, mime, key=f"{key}_prepared", on_click="ignore")
         show_prepared_export()
 
 
@@ -322,8 +331,8 @@ def configure_pandas_compatibility():
 def stretch_width_kwargs(widget):
     """Return full-width arguments compatible with old and new Streamlit APIs.
 
-    Streamlit 1.42 uses ``use_container_width=True``. Newer releases use
-    ``width="stretch"``. Inspection also handles widgets such as ``dataframe``
+    Use ``width="stretch"`` when the widget exposes that API. Otherwise, pass
+    ``use_container_width=True``. Inspection handles widgets such as ``dataframe``
     whose older API already had a numeric ``width`` argument.
     """
     width_parameter = inspect.signature(widget).parameters.get("width")
@@ -360,7 +369,7 @@ def render_card_tab_style():
 
     Streamlit 1.63 changed tabs from BaseWeb controls to React Aria controls.
     Keep both selector families here so public pages retain the same appearance
-    in every supported Streamlit release (1.42--1.63).
+    across the supported Streamlit range.
     """
     tab_css = """
         <style>
@@ -3753,9 +3762,6 @@ def sidebar_filter_and_display(
             type="primary",
             **stretch_width_kwargs(st.form_submit_button),
         )
-
-        # Streamlit 1.42 does not support keys on form submit buttons; labels differ.
-        # Streamlit 1.42ではform submit buttonにkeyを使えないため、ラベルを区別する。
 
         # -------------------------------------------------------------------
         # Dataset filtering / データセットの絞り込み

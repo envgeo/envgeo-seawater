@@ -56,7 +56,7 @@ def test_export_guard_matches_html_to_view_and_custom_axes(monkeypatch):
     page.render_plot_export_visibility_guard('Salinity', 'dD')
 
     rules = styles[0].removeprefix('<style>').removesuffix('</style>').splitlines()
-    assert len(rules) == 7
+    assert len(rules) == 6
     assert all(selector.endswith(':not([role="dialog"] *)')
                for selector in rules[0].split(" {")[0].split(", "))
     expected_keys = [
@@ -68,13 +68,30 @@ def test_export_guard_matches_html_to_view_and_custom_axes(monkeypatch):
         ('coordinate_map_html',),
     ]
     for index, keys in enumerate(expected_keys):
-        assert f'input[value="{index}"]:checked' in rules[index + 2]
+        assert f'input[value="{index}"]:checked' in rules[index + 1]
         for key in keys:
-            matching_views = [i for i, rule in enumerate(rules[2:])
+            matching_views = [i for i, rule in enumerate(rules[1:])
                               if f'.st-key-{key}' in rule]
             assert matching_views == [index]
 
     stale_key = page.custom_export_key('d18O', 'dD')
-    assert stale_key not in rules[5]
-    assert page.css_attribute_value('Salinity') in rules[5]
-    assert page.css_attribute_value('dD') in rules[5]
+    assert stale_key not in rules[4]
+    assert page.css_attribute_value('Salinity') in rules[4]
+    assert page.css_attribute_value('dD') in rules[4]
+
+
+def test_2d_and_3d_route_csv_through_prepare(monkeypatch):
+    import ast
+
+    page = load_page()
+    root = Path(page.__file__).parent
+    for pattern in ("03_*.py", "04_*.py"):
+        tree = ast.parse(next(root.glob(pattern)).read_text())
+        assert not any(isinstance(node, ast.Attribute) and node.attr == "download_button"
+                       and isinstance(node.value, ast.Name) and node.value.id == "st"
+                       for node in ast.walk(tree))
+    styles = []
+    monkeypatch.setattr(page.st, 'markdown', lambda text, **kwargs: styles.append(text))
+    page.envgeo_utils.hide_direct_table_csv_downloads()
+    assert styles == ['<style>[data-testid="stElementToolbar"] button[aria-label="Download as CSV"] '
+                      '{ display: none !important; }</style>']

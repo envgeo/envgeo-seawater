@@ -235,6 +235,13 @@ def render_update_history() -> None:
     """Render the concise public update history. / 簡潔な公開更新履歴を表示する。"""
     st.markdown(
         """
+### Changes after the 1.3.6 release
+
+- Use **Prepare** to export CSV, HTML, and PNG with the current settings on supported pages. Vertical Section PNGs retain the figure’s aspect ratio, and image filenames include a timestamp.
+- The interactive 2D and 3D pages include a note about points or lines that may be missing from PNGs saved in macOS Safari. Try Chrome if this occurs.
+- **Report a bug** opens GitHub Issues. The citation information includes the version-specific DOI for 1.3.6.
+- The next version requires Streamlit 1.55.0 through 1.63.0.
+
 ### 1.3.6
 
 - Consolidated data upload and filtering in the shared sidebar and moved page-specific figure, map and section settings into the main page to make the workflow easier to follow.
@@ -246,6 +253,13 @@ def render_update_history() -> None:
     )
     with st.expander("簡易更新履歴（日本語）"):
         st.markdown("""
+### 1.3.6公開後の変更
+
+- 対応ページでは、現在の設定でCSV・HTML・PNGを保存するために **Prepare** を使います。Vertical SectionのPNGは元の図の縦横比を保ち、画像のファイル名には日時が入ります。
+- インタラクティブ2D・3Dページに、macOSのSafariで保存したPNGの点や線が抜ける場合があることを記載しました。この現象が起きたらChromeでの保存をお試しください。
+- **Report a bug** のリンク先をGitHub Issuesに変更しました。引用情報に1.3.6の固定版DOIを掲載しています。
+- 次版の対応範囲はStreamlit 1.55.0以上・1.63.0以下です。
+
 ### 1.3.6
 
 - データのアップロードとフィルタリングを各ページ共通のサイドバーにまとめ、図・地図・測線などの設定をメイン画面に配置して、操作の流れを分かりやすくしました。

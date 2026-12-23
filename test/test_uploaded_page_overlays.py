@@ -1093,6 +1093,7 @@ def test_2d_custom_selection_csv_retains_uploaded_columns(monkeypatch):
     def capture_download(label, data, *args, **kwargs):
         if kwargs.get('key', '').endswith('_selected_csv_prepared'):
             exports['selected'] = pd.read_csv(io.BytesIO(data))
+            exports['filename'] = args[0]
         return original_download(label, data, *args, **kwargs)
 
     monkeypatch.setattr(st, 'download_button', capture_download)
@@ -1107,8 +1108,13 @@ def test_2d_custom_selection_csv_retains_uploaded_columns(monkeypatch):
     next(item for item in app.radio if item.label == 'Plot type').set_value('Custom 2D/2.5D plot')
     app.run(timeout=60)
     assert not app.exception
+    next(x for x in app.selectbox if x.label == 'X axis').set_value('Salinity')
+    app.run(timeout=60)
+    assert not app.exception
+    assert not exports
     next(b for b in app.button if (b.key or '').endswith('_selected_csv')).click().run(timeout=60)
     assert not app.exception
+    assert exports['filename'] == 'p03_fig_custom_xy_Salinity_dD_selected.csv'
     selected = exports['selected']
     assert len(selected) == 1
     assert selected['original_note'].tolist() == ['second']

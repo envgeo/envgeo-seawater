@@ -147,11 +147,7 @@ def map_depth_camera_for_aspect(camera, aspect):
 def main():
     settings_3d.apply_pending()
     # Render this before filters, including cases where they stop the page early.
-    st.markdown(
-        '<style>[data-testid="stElementToolbar"] button[aria-label="Download as CSV"] '
-        '{ display: none !important; }</style>',
-        unsafe_allow_html=True,
-    )
+    envgeo_utils.hide_direct_table_csv_downloads()
     restore_slot = st.sidebar.empty()
     # -------------------------------------------------------------------------
     # Page introduction / ページの概要

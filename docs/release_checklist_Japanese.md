@@ -50,8 +50,8 @@
       別途、公開fileとwheelの静的監査を行った。
 
 - [ ] 想定したPython環境が有効であることを確認する。
-- [ ] 検証済み基準のいずれかが有効であることを確認する：Python 3.10.15／Streamlit 1.42、またはPython 3.12.14／Streamlit 1.63（いずれもPlotly 5.24）。
-- [ ] `requirements.txt`が検証環境と一致することを確認する。
+- [ ] Python 3.10／Streamlit 1.55.0とPython 3.12／Streamlit 1.63.0の両方を検証する。いずれもPlotly 5.24を使用する。
+- [ ] `requirements.txt`とビルドしたwheelで、Streamlitの依存指定が1.55.0以上・1.63.0以下になっていることを確認する。
 - [ ] 必要に応じてローカル環境チェッカーを実行する。
 
 ```bash

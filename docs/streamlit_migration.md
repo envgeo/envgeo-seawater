@@ -7,7 +7,7 @@ repository's `stable_release_publication_notes.md` for the current release
 boundary.
 
 For v1.3.4, the package declares Python >=3.10 and CI validates the final wheel
-on Python 3.10 and 3.12. The verified application baselines remain Python 3.10 /
+on Python 3.10 and 3.12. The application baselines verified at the time were Python 3.10 /
 Streamlit 1.42 / Plotly 5.24 and Python 3.12 / Streamlit 1.63 / Plotly 5.24.
 Plotly 7, Pandas 3, and NumPy 2 results below are forward-looking experiments,
 not supported release configurations.

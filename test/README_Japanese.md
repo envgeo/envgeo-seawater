@@ -25,7 +25,7 @@
 python -m pytest -q
 ```
 
-GitHub ActionsではPython 3.10と3.12で同じテストを実行し、wheelを作成して隔離環境へinstallしたwheelも確認します。CIと手動QAの詳しい範囲は`docs/testing.md`と`docs/testing_Japanese.md`を参照してください。
+GitHub ActionsではPython 3.10／Streamlit 1.55.0とPython 3.12／Streamlit 1.63.0で同じテストを実行します。各ジョブでwheelを作成し、同じStreamlitの版を使った隔離環境への導入も確認します。CIと手動QAの詳しい範囲は`docs/testing.md`と`docs/testing_Japanese.md`を参照してください。
 
 `pytest`は`.pytest_cache/`を、Pythonは`__pycache__/`を作成する場合があります。これらはローカル生成物であり、`.gitignore`で除外されています。
 

@@ -16,7 +16,7 @@ def test_export_requires_preparation(monkeypatch):
     clicked[0] = True
     envgeo_utils.render_prepared_export("Download CSV", b"current", "x.csv", "text/csv", key="export")
     assert exports[0][0][1] == b"current"
-    assert exports[0][1]["key"] == "export_prepared"
+    assert exports[0][1] == {"key": "export_prepared", "on_click": "ignore"}
 
 
 def test_prepared_png_uses_native_download_and_fresh_key(monkeypatch):

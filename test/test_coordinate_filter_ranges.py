@@ -202,8 +202,12 @@ def test_invalid_month_warning_and_csv_filter(monkeypatch):
     app.run(timeout=120)
     assert not app.exception
     assert any('Excluded by month filter: 1 rows with invalid month values' in str(x.value) for x in app.warning)
+    app.button(key='quick_visualizer_download_filtered').click().run(timeout=120)
+    assert not app.exception
     assert exports['csv']['Case'].tolist() == ['valid', 'missing']
     assert 'Day' in exports['csv'].loc[1, 'Quality_Flags']
+    app.button(key='invalid_month_excluded_rows_csv').click().run(timeout=120)
+    assert not app.exception
     assert exports['excluded']['Case'].tolist() == ['invalid']
     assert exports['excluded'].loc[0, 'Month'] == 13
     assert exports['excluded'].loc[0, 'Data source'] == 'Uploaded data'
@@ -248,6 +252,8 @@ def test_invalid_month_details_available_when_all_rows_are_excluded(monkeypatch)
     app.session_state[envgeo_utils.UPLOAD_SESSION_DATA_KEY] = envgeo_utils.prepare_uploaded_data(source)
     app.session_state[envgeo_utils.UPLOAD_SESSION_FILENAME_KEY] = 'synthetic.csv'
     app.run(timeout=120)
+    assert not app.exception
+    app.button(key='invalid_month_excluded_rows_csv').click().run(timeout=120)
     assert not app.exception
     assert exports['excluded']['Month'].tolist() == [13]
     assert any('Rows excluded for invalid month' == x.label for x in app.sidebar.expander)

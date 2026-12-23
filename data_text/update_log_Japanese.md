@@ -1,5 +1,16 @@
 # 更新履歴
 
+## 1.3.6公開後の変更
+
+1.3.6公開後にソースへ加えた変更です。以下のStreamlitの対応範囲は次版に適用します。
+
+- Interactive 2D+とInteractive 3D/4Dでは、現在の図と設定を使ってCSV、図のHTML、地図のHTMLを準備します。図の種類、軸、色、フィルターを変更したら、**Prepare**を押し、開いた画面からダウンロードしてください。Custom 2D/2.5Dで軸を切り替えた後も、その画面にダウンロードボタンが表示されます。
+- Quick VisualizerとVertical Sectionでも、対応するCSV・HTML・PNGを準備してから保存します。Vertical SectionのPNGは元の図の縦横比を保ちます。
+- インタラクティブ2D・3Dページの表をCSVに出力するには、ページ内の**Prepare**を使います。表の検索、列の表示切り替え、全画面表示は引き続き使えます。準備済みのCSVやHTMLを保存してもダウンロード画面は開いたままです。
+- 画像のファイル名に日時を付けました。インタラクティブ2D・3Dの図の下に、macOSのSafariでWebGLの図をPNGに保存すると点や線が抜ける場合がある旨を記載しました。1,000点を超える2D散布図や3D図でこの現象が起きたら、Chromeでの保存をお試しください。
+- **Report a bug**から[GitHub Issues](https://github.com/envgeo/seawater_map/issues)を開けます。引用情報には[1.3.6の固定版DOI](https://doi.org/10.5281/zenodo.25512099)を掲載しています。
+- 次版の対応範囲はStreamlit 1.55.0以上・1.63.0以下です。ソースはPython 3.10／Streamlit 1.55.0とPython 3.12／Streamlit 1.63.0で確認しました。
+
 ## 1.3.6
 
 - Excelのシート選択を追加。最初は１枚目を読み込み、空または読み込み失敗の場合は以前のアップロードを解除します。

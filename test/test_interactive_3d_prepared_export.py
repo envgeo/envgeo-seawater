@@ -1,4 +1,6 @@
 """The 3D HTML becomes downloadable only after preparation."""
+import json
+import re
 from pathlib import Path
 
 import streamlit as st
@@ -13,8 +15,8 @@ def test_3d_figure_export_requires_prepare(monkeypatch):
     original = st.download_button
 
     def capture(label, data, *args, **kwargs):
-        if kwargs.get("key") == "p1_html_dl_prepared":
-            downloads.append(data)
+        if kwargs.get("key") in {"p1_html_dl_prepared", "p3_html_dl_prepared"}:
+            downloads.append((kwargs["key"], data))
         return original(label, data, *args, **kwargs)
 
     monkeypatch.setattr(st, "download_button", capture)
@@ -28,4 +30,21 @@ def test_3d_figure_export_requires_prepare(monkeypatch):
     prepare.click().run(timeout=120)
     assert not app.exception
     assert len(downloads) == 1
-    assert "Plotly.newPlot" in str(downloads[0])
+    initial_key, initial_html = downloads[0]
+    assert initial_key == "p1_html_dl_prepared"
+
+    next(radio for radio in app.radio if radio.label == "Plot type").set_value("Map-depth-δ18O (Fig.3)").run(timeout=120)
+    assert not app.exception
+    assert len(downloads) == 1
+    expected = json.loads(app.get("plotly_chart")[0].proto.spec)["data"]
+    app.button(key="p3_html_dl").click().run(timeout=120)
+    assert not app.exception
+    updated_key, updated_html = downloads[1]
+    assert updated_key == "p3_html_dl_prepared"
+
+    def traces(html):
+        payload = re.search(r'Plotly\.newPlot\(\s*"[^"]+",\s*(\[)', html.decode())
+        return json.JSONDecoder().raw_decode(html.decode()[payload.start(1):])[0]
+
+    assert traces(updated_html) == expected
+    assert traces(initial_html) != expected

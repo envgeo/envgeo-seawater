@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+import plotly.express as px
 import plotly.graph_objects as go
 
 import envgeo_utils
@@ -22,7 +23,6 @@ def capture_prepared_exports_for_data_tests(monkeypatch):
             label, data, file_name=file_name, mime=mime, key=key
         ),
     )
-import plotly.express as px
 
 
 @pytest.mark.parametrize('original_dragmode', [None, 'select'])

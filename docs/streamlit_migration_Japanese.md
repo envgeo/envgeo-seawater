@@ -4,8 +4,8 @@
 現在の安定版の対応範囲を示すものではありません。現行のRelease境界は`release_checklist_Japanese.md`、
 `testing_Japanese.md`、および安定版repositoryの`stable_release_publication_notes_Japanese.md`を参照してください。
 
-v1.3.4はPython >=3.10を宣言し、CIでは最終wheelをPython 3.10と3.12で検証しています。検証済みの
-アプリ基準は、Python 3.10／Streamlit 1.42／Plotly 5.24、およびPython 3.12／Streamlit 1.63／Plotly 5.24です。
+v1.3.4はPython >=3.10を宣言し、CIでは最終wheelをPython 3.10と3.12で検証しています。当時検証した
+アプリ環境は、Python 3.10／Streamlit 1.42／Plotly 5.24、およびPython 3.12／Streamlit 1.63／Plotly 5.24です。
 以下のPlotly 7、Pandas 3、NumPy 2に関する結果は将来向けの実験であり、対応を表明するRelease構成ではありません。
 
 ## Release後のpackage導入確認（2026-10-04）

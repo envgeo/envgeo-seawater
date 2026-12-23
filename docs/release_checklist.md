@@ -73,8 +73,8 @@ check against the committed stable release and its deployment.
       values.
 
 - [ ] Confirm the intended Python environment is active.
-- [ ] Confirm one of the tested baselines is active: Python 3.10.15 / Streamlit 1.42 or Python 3.12.14 / Streamlit 1.63, both with Plotly 5.24.
-- [ ] Confirm `requirements.txt` matches the tested environment.
+- [ ] Verify Python 3.10 with Streamlit 1.55.0 and Python 3.12 with Streamlit 1.63.0, both with Plotly 5.24.
+- [ ] Confirm `requirements.txt` and the built wheel declare Streamlit >=1.55.0 and <=1.63.0.
 - [ ] Run the local environment checker if needed:
 
 ```bash

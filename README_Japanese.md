@@ -4,10 +4,11 @@ EnvGeo-Seawater は、海水の安定同位体・水文データを探索する�
 
 [![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://envgeo-seawater-map.streamlit.app/)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.12%20CI-blue.svg)](https://www.python.org/)
+![次版ソースのStreamlit対応範囲 1.55.0〜1.63.0](https://img.shields.io/badge/Streamlit%20%28next%20release%29-1.55.0%20to%201.63.0-blue.svg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/envgeo/seawater_map/blob/main/LICENSE)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23117783.svg)](https://doi.org/10.5281/zenodo.23117783)
 
-**バージョン:** 1.3.6（固定版DOI：<https://doi.org/10.5281/zenodo.25512099>）
+**公開済みバージョン:** 1.3.6（固定版DOI：<https://doi.org/10.5281/zenodo.25512099>）
 
 **以前のアーカイブ:** 1.3.5（2026-10-17）— GitHub ReleaseおよびZenodo archive:
 <https://doi.org/10.5281/zenodo.23428743>
@@ -217,7 +218,7 @@ NASA GISSとPAGES CoralHydro2kを含む統合データセットでは、同じ�
 対応する日本語フォントがローカルにあれば代わりに使えます。どちらもなくてもアプリは動作しますが、
 静的な図の日本語が正しく表示されない場合があります。
 
-最終wheelは、継続的インテグレーションで **Python 3.10 と 3.12** により検証しています。リリース基準は **Python 3.10.15 / Streamlit 1.42** と **Python 3.12.14 / Streamlit 1.63**、Plotly 5.24です。ローカル導入には **Python 3.12を推奨**します。Python 3.13 は、どのプラットフォームでも依存関係のネイティブビルドが必要になることがあるため、条件付きサポートです。試験記録と環境構成は `docs/streamlit_migration_Japanese.md` を参照してください。
+最終wheelは、継続的インテグレーションで **Python 3.10 と 3.12** により検証しています。開発中のソースは **Streamlit 1.55.0以上・1.63.0以下** とPlotly 5.24を使用します。開発版のCIはPython 3.10で下限のStreamlit 1.55.0、Python 3.12でStreamlit 1.63.0を使用します。ローカル導入には **Python 3.12を推奨**します。Python 3.13 は、どのプラットフォームでも依存関係のネイティブビルドが必要になることがあるため、条件付きサポートです。開発版CIの環境構成は[試験ガイド](docs/testing_Japanese.md)、過去の試験記録は[Streamlit移行記録](docs/streamlit_migration_Japanese.md)を参照してください。
 
 ### 公開パッケージの導入
 

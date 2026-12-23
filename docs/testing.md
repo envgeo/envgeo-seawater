@@ -14,7 +14,7 @@ python -m pytest -q test
 
 For a focused check, specify the relevant file, for example `python -m pytest -q test/test_depth_profile_grouping.py`. `test/conftest.py` makes the app root available to tests. An individual test can produce multiple cases through parameterization; the number of cases therefore differs from the number of functions.
 
-CI runs the suite on Python 3.10 and 3.12, builds a wheel and checks an isolated installation. The development source tree has 13 tracked pages, including the development Integrated Visualizer and the earthquake information page. The wheel includes 11 supported pages and the separate diagnostic tool; pages 90, 91 and the local diagnostic page 99 are excluded. Local generated caches are not release files.
+The development CI matrix pairs Python 3.10 with Streamlit 1.55.0 and Python 3.12 with Streamlit 1.63.0. Each job runs the suite, builds a wheel and checks an isolated installation with the same Streamlit version. The development source tree has 13 tracked pages, including the development Integrated Visualizer and the earthquake information page. The wheel includes 11 supported pages and the separate diagnostic tool; pages 90, 91 and the local diagnostic page 99 are excluded. Local generated caches are not release files.
 
 The current workflow runs this full check for every push and pull request, and can also be started manually. It builds a wheel but does not build a source distribution. The action versions and exact steps are defined in `.github/workflows/ci.yml`; changing how often the full suite runs or adding source-distribution checks remains a separate decision.
 

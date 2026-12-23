@@ -6,10 +6,11 @@ EnvGeo-Seawater is an interactive platform for exploring seawater isotope and hy
 
 [![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://envgeo-seawater-map.streamlit.app/)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.12%20CI-blue.svg)](https://www.python.org/)
+![Next release source requires Streamlit 1.55.0–1.63.0](https://img.shields.io/badge/Streamlit%20%28next%20release%29-1.55.0%20to%201.63.0-blue.svg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/envgeo/seawater_map/blob/main/LICENSE)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23117783.svg)](https://doi.org/10.5281/zenodo.23117783)
 
-**Version:** 1.3.6. Version-specific DOI: <https://doi.org/10.5281/zenodo.25512099>.
+**Published version:** 1.3.6. Version-specific DOI: <https://doi.org/10.5281/zenodo.25512099>.
 
 **Previous archived release:** 1.3.5 (2026-10-17) — GitHub Release and archived
 Zenodo record: <https://doi.org/10.5281/zenodo.23428743>.
@@ -255,11 +256,14 @@ already installed locally if this package is absent. The app can run without
 either, but Japanese text in static figures may not display correctly.
 
 Continuous integration validates the final wheel on **Python 3.10 and 3.12**.
-The release baselines are **Python 3.10.15 / Streamlit 1.42** and **Python
-3.12.14 / Streamlit 1.63**, with Plotly 5.24. **Python 3.12 is recommended for
-local installation.** Python 3.13 is conditionally supported on every platform
+The development source requires **Streamlit 1.55.0 through 1.63.0** with Plotly 5.24.
+Development CI pairs Python 3.10 with the minimum Streamlit version and Python
+3.12 with Streamlit 1.63.0.
+**Python 3.12 is recommended** for local installation.
+Python 3.13 is conditionally supported on every platform
 because some dependencies may require a local native build. See
-`docs/streamlit_migration.md` for the test record and environment matrix.
+the [testing guide](docs/testing.md) for the development CI matrix and the
+[Streamlit migration log](docs/streamlit_migration.md) for earlier test records.
 
 ### Install the published package
 
@@ -666,12 +670,12 @@ Ishimura, T. (2026).
 *EnvGeo-Seawater: An Interactive Platform for Exploring Seawater Isotope and Hydrographic Data* (Version 1.3.6). Zenodo.
 https://doi.org/10.5281/zenodo.25512099
 
-The DOI badge above resolves to the all-versions concept DOI
+The DOI badge above links to the DOI for all versions
 (`10.5281/zenodo.23117783`). The DOI in the citation above identifies version
 1.3.6. Cite the version-specific DOI for the version actually used when available. For published analyses, prefer an
 archived stable version when suitable. If using a release candidate or development version, cite the
-concept DOI and record the repository URL and exact commit; preserve any
-uncommitted changes separately. The concept DOI alone does not identify or
+DOI for all versions and record the repository URL and exact commit; preserve any
+uncommitted changes separately. The DOI for all versions alone does not identify or
 archive a specific development snapshot.
 Please also cite the original providers of every dataset used in an analysis.
 

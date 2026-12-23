@@ -677,9 +677,6 @@ def render_plot_export_visibility_guard(custom_x=None, custom_y=None):
     # Partial key matches must not hide its final Download button.
     page_selectors = [selector + ':not([role="dialog"] *)' for selector in all_selectors]
     rules = [", ".join(page_selectors) + " { display: none !important; }"]
-    table_selectors = [selector for selector in all_selectors if "table" in selector]
-    rules.append(", ".join(selector + ' [data-testid="stElementToolbar"]' for selector in table_selectors)
-                 + " { display: none !important; }")
     for index, selectors in enumerate(selectors_by_view):
         selected_radio = (
             'body:has(.st-key-interactive_2d_plot_type_selection '
@@ -691,10 +688,10 @@ def render_plot_export_visibility_guard(custom_x=None, custom_y=None):
             prefix = custom_export_key(custom_x, custom_y)
             selectors = (selected(prefix) + filtered(f'interactive_2d_{prefix}')
                          + html(f'{prefix}_xy_html_dl', f'{prefix}_map_html_dl'))
-            selected_radio += (
-                f':has(.st-key-3d_custom_xy_x [value={css_attribute_value(custom_x)}])'
-                f':has(.st-key-3d_custom_xy_y [value={css_attribute_value(custom_y)}])'
-            )
+            for axis, value in (("x", custom_x), ("y", custom_y)):
+                selected_radio += (
+                    f':has(.st-key-3d_custom_xy_{axis} [value={css_attribute_value(value)}])'
+                )
         selected_radio += ' '
         rules.append(
             ", ".join(selected_radio + selector for selector in selectors)
@@ -705,6 +702,7 @@ def render_plot_export_visibility_guard(custom_x=None, custom_y=None):
 
 def main():
     settings_2d.apply_pending()
+    envgeo_utils.hide_direct_table_csv_downloads()
     restore_slot = st.sidebar.empty()
     # -------------------------------------------------------------------------
     # Page introduction / ページの概要

@@ -17,15 +17,17 @@ permissions:
 
 jobs:
   test-and-wheel:
-    name: Python ${{ matrix.python-version }} test and wheel check
+    name: Python ${{ matrix.python-version }} / Streamlit ${{ matrix.streamlit-version }} test and wheel check
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
           - python-version: "3.10"
+            streamlit-version: "1.55.0"
             artifact-suffix: py310
           - python-version: "3.12"
+            streamlit-version: "1.63.0"
             artifact-suffix: py312
     env:
       PYTHONNOUSERSITE: "1"
@@ -59,7 +61,7 @@ jobs:
       - name: Install test environment
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements-dev.txt
+          python -m pip install -r requirements-dev.txt "streamlit==${{ matrix.streamlit-version }}"
 
       - name: Run tests without runtime network dependency
         env:
@@ -78,7 +80,7 @@ jobs:
         run: |
           test -f dist/envgeo_seawater-*.whl
           python -m venv "$RUNNER_TEMP/envgeo-wheel-venv"
-          "$RUNNER_TEMP/envgeo-wheel-venv/bin/python" -m pip install dist/envgeo_seawater-*.whl
+          "$RUNNER_TEMP/envgeo-wheel-venv/bin/python" -m pip install dist/envgeo_seawater-*.whl "streamlit==${{ matrix.streamlit-version }}"
           cd "$RUNNER_TEMP"
           PYTHONNOUSERSITE=1 "$RUNNER_TEMP/envgeo-wheel-venv/bin/python" -c "import importlib.resources as resources; import pathlib; import envgeo_seawater; root = resources.files('envgeo_seawater'); pages = {path.name for path in root.joinpath('pages').iterdir() if path.suffix == '.py'}; expected = {'03_[Interactive]_2Dplus_Visualizer.py', '04_[Interactive]_3D_4D_Visualizer.py', '05_[Utils]_User_Data_Check_Quick_Visualizer.py', '06_[Utils]_Data_Overlap_Check.py', '31_Salinity-d18O_Relationship.py', '32_Isotope_Hydrographic_Mapping.py', '34_T-S_diagram.py', '35_Custom_Parameter_Plot.py', '37_Depth_Profile.py', '53_Vertical_Section_Visualizer.py', '80_Correlation_Overview.py'}; assert pages == expected; assert not any(root.joinpath(f'pages/{name}').is_file() for name in {'90_Integrated_Visualizer_beta.py', '91_EnvGeo_Earthquake.py', '99_Environment_Check.py'}); assert root.joinpath('tools/env_check_streamlit.py').is_file(); assert not root.joinpath('data_beta/make_lightweight_gebco.py').is_file(); assert 'site-packages' in str(pathlib.Path(envgeo_seawater.__file__).resolve())"
 

@@ -2,6 +2,17 @@
 
 Detailed development log for recent EnvGeo-Seawater updates.
 
+## Changes after the 1.3.6 release
+
+These updates were made in the source after the 1.3.6 release. The Streamlit requirement below applies to the next version.
+
+- Interactive 2D+ and Interactive 3D/4D prepare CSVs and plot or map HTML using the current view and settings. After changing the plot type, axes, colors, or filters, select **Prepare** and then download from the dialog. Custom 2D/2.5D downloads remain visible in that dialog after an axis change.
+- Quick Visualizer and Vertical Section also prepare their supported CSV, HTML, and PNG exports before download. Vertical Section PNG exports preserve the figure's aspect ratio.
+- To export CSV from tables on the interactive 2D and 3D pages, use the page's **Prepare** button. Table search, column visibility, and fullscreen remain available. Saving a prepared CSV or HTML leaves the download dialog open.
+- Image filenames include a timestamp. A note below the interactive 2D and 3D plots explains that macOS Safari may omit points or lines from PNG exports of WebGL figures. If that happens with a 2D scatter plot of more than 1,000 points or with a 3D figure, try Chrome.
+- **Report a bug** opens [GitHub Issues](https://github.com/envgeo/seawater_map/issues). The citation information includes the [version-specific DOI for 1.3.6](https://doi.org/10.5281/zenodo.25512099).
+- The next version requires Streamlit 1.55.0 through 1.63.0. This source was verified with Python 3.10 and Streamlit 1.55.0, and with Python 3.12 and Streamlit 1.63.0.
+
 ## 1.3.6
 
 - Added Excel sheet selection; the first sheet is read initially, and an empty or unreadable selection clears the previous upload.

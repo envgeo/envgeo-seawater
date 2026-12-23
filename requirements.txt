@@ -1,9 +1,9 @@
 # ==============================================================================
 # EnvGeo-Seawater runtime dependencies / 実行時依存関係
 # ------------------------------------------------------------------------------
-# - Verified environments: Python 3.10 / Streamlit 1.42 and
+# - Verified environments: Python 3.10 / Streamlit 1.55 and
 #   Python 3.12 / Streamlit 1.63, both with Plotly 5.24.
-# - 検証済み環境はPython 3.10 / Streamlit 1.42およびPython 3.12 /
+# - 検証済み環境はPython 3.10 / Streamlit 1.55およびPython 3.12 /
 #   Streamlit 1.63で、どちらもPlotly 5.24を使用する。
 # - A fresh test-site installation resolves to Streamlit 1.63.
 # - 新規のテストサイト導入ではStreamlit 1.63が解決される。
@@ -14,7 +14,7 @@
 # ==============================================================================
 
 # --- Core framework / 基盤フレームワーク ---
-streamlit>=1.42.0,<=1.63.0
+streamlit>=1.55.0,<=1.63.0
 
 # --- Data science and analytics / データ解析 ---
 numpy==1.26.4

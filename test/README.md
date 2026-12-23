@@ -26,8 +26,9 @@ Run tests from the repository root directory:
 python -m pytest -q
 ```
 
-GitHub Actions repeats the suite on Python 3.10 and 3.12, builds a wheel, and
-checks the isolated installed wheel. See `docs/testing.md` and its Japanese
+GitHub Actions runs the suite on Python 3.10 with Streamlit 1.55.0 and Python
+3.12 with Streamlit 1.63.0. Each job builds a wheel and checks an isolated
+installation with the same Streamlit version. See `docs/testing.md` and its Japanese
 counterpart for the full CI and manual-QA boundary.
 
 `pytest` may create `.pytest_cache/`, and Python may create `__pycache__/`.
