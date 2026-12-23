@@ -15,10 +15,13 @@ maps for selected reference and uploaded datasets.
 5. Choose Box Select or Lasso Select in the plot toolbar, then select points on the interactive plot.
 6. Inspect the corresponding sampling locations and selected-data table. In **Extract sampling data from map**, select points directly on the coastline map and download the selected rows as CSV.
 
+To save a CSV or plot/map HTML, choose its **Prepare** button, then use **Download** in the dialog. Close the dialog before changing settings.
+
 ## Main Controls
 
 - **Plot type** — Temperature–Salinity, δD–δ18O, custom 2D/2.5D,
   Salinity–δ18O, or Extract sampling data from map
+- **X axis / Y axis** — choose the displayed variables directly below the plot type in the custom 2D/2.5D view.
 - **Figure controls** — color, figure height, font and marker sizes, and plot-specific options
 - **Color parameter**
 - **Colormap**

@@ -13,9 +13,12 @@
 5. 図のツールバーでBox SelectまたはLasso Selectを選び、点を選択します。
 6. 対応する採水地点と選択データ表を確認します。**Extract sampling data from map**では海岸線付きの地点図上で点を選び、選択行をCSVに保存できます。
 
+CSVや図・地図のHTMLを保存するときは、目的の **Prepare** ボタンを押し、表示された画面の **Download** を選びます。設定を変更するときは、先にその画面を閉じてください。
+
 ## 主な設定
 
 - **Plot type** — 水温–塩分、δD–δ¹⁸O、カスタム2D/2.5D、塩分–δ¹⁸O、Extract sampling data from map
+- **X axis / Y axis** — カスタム2D/2.5Dでは、図の種類の下で表示する軸を選びます。
 - **Figure controls** — 色、図の高さ、文字・マーカーサイズ、図ごとの設定
 - **Color parameter**
 - **Colormap**

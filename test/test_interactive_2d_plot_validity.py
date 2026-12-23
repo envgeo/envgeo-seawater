@@ -11,6 +11,17 @@ import plotly.graph_objects as go
 
 import envgeo_utils
 import envgeo_user_data
+
+
+@pytest.fixture(autouse=True)
+def capture_prepared_exports_for_data_tests(monkeypatch):
+    """Exercise CSV contents independently of the export dialog UI."""
+    monkeypatch.setattr(
+        envgeo_utils, "render_prepared_export",
+        lambda label, data, file_name, mime, *, key, help=None: envgeo_utils.st.download_button(
+            label, data, file_name=file_name, mime=mime, key=key
+        ),
+    )
 import plotly.express as px
 
 

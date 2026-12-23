@@ -18,6 +18,8 @@ fourth variable shown by color. It includes hydrographic and map-depth views.
 6. Inspect the 3D/4D figure and linked sampling-location map.
 7. Download interactive HTML or current-view CSV data where provided.
 
+To save a CSV or figure/map HTML, choose its **Prepare** button, then use **Download** in the dialog. Close the dialog before changing settings.
+
 ## 3D Camera Controls
 
 - Drag within a 3D figure to rotate the view.

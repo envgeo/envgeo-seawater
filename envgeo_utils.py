@@ -52,13 +52,32 @@ MAP_HTML_HELP = (
     "Any coastline overlay included in the figure can be displayed offline."
 )
 COASTLINE_HTML_HELP = "Any coastline shown is included in the saved HTML; no online background map tiles are used."
+SAFARI_PNG_NOTICE = (
+    "On macOS Safari, PNG exports of WebGL figures may omit points or lines. "
+    "This can affect 2D scatter plots with more than 1,000 points and 3D figures. "
+    "If this happens, use Google Chrome or another browser to save the PNG."
+)
 
 
-def download_map_html_with_help(label, data, file_name, key, help_text=MAP_HTML_HELP):
+def render_prepared_export(label, data, file_name, mime, *, key, help=None):
+    """Prepare an export after current widget changes have reached the server.
+
+    The modal prevents changing settings between preparing and downloading.
+    """
+    if st.button(label.replace("Download", "Prepare", 1), key=key, help=help):
+        @st.dialog("Download prepared file")
+        def show_prepared_export():
+            st.caption("The file reflects the current settings. Close this dialog before changing settings.")
+            st.download_button(label, data, file_name, mime, key=f"{key}_prepared")
+        show_prepared_export()
+
+
+def download_map_html_with_help(label, data, file_name, key, help_text=MAP_HTML_HELP, prepared=False):
     """Place a visible help control beside a map HTML download button. / 地図HTMLの保存ボタンの横にヘルプを表示する。"""
     download_col, help_col, _ = st.columns([3.3, 0.5, 8.2], gap="small", vertical_alignment="center")
     with download_col:
-        st.download_button(label, data, file_name, "text/html", key=key)
+        download = render_prepared_export if prepared else st.download_button
+        download(label, data, file_name, "text/html", key=key)
     with help_col:
         st.caption("\u200b", help=help_text)
 CUSTOM_PLOT_SETTINGS_LABEL = "Custom plot settings"
@@ -3243,6 +3262,7 @@ def render_filtered_report_download(
     filter_conditions=None,
     selected_counts=None,
     key_prefix="filtered_data",
+    prepared=False,
 ):
     """
     Render a CSV download button for sidebar-filtered data.
@@ -3250,7 +3270,8 @@ def render_filtered_report_download(
     各ページで再利用できる、フィルタ済みデータ概要CSVのダウンロードボタンです。
     """
     timestamp = datetime.now().strftime("%Y-%m-%dT%H-%M")
-    st.download_button(
+    download = render_prepared_export if prepared else st.download_button
+    download(
         "Download filtered-data summary CSV",
         data=build_filtered_report_csv(df, filter_conditions, selected_counts),
         file_name=f"envgeo_filtered_data_summary_{timestamp}.csv",
@@ -3277,12 +3298,15 @@ def display_separate_filtered_tables(reference_df, uploaded_df, required_columns
                                      uploaded_condition=None, condition_reason='Not displayed by plot settings',
                                      uploaded_required_columns=None, require_finite=False,
                                      uploaded_condition_reason=None, plot_description=None,
-                                     dataframe_keys=False):
+                                     dataframe_keys=False, widget_key_prefix=None,
+                                     prepared_downloads=False):
     """Display filtered rows separately, marking invalid plot inputs.
 
     必要に応じて無限大も無効な入力として記録する。
+    ``widget_key_prefix`` can distinguish UI generations without changing filenames.
     """
     render_csv_download_guidance()
+    widget_key_prefix = widget_key_prefix or plot_name
     for label, frame, suffix, extra in (
         ('Filtered reference dataset (CSV)', reference_df, 'reference', ()),
         ('Filtered uploaded dataset (CSV)', uploaded_df, 'uploaded', uploaded_extra_required),
@@ -3333,13 +3357,14 @@ def display_separate_filtered_tables(reference_df, uploaded_df, required_columns
             st.caption(f'Plotted refers to {plot_label}; all filtered rows are included.')
             table_display = table.astype(str).replace(['<NA>', 'nan', 'NaT', 'None'], '')
             if dataframe_keys:
-                with st.container(key=f'{plot_name}_filtered_{suffix}_table'):
+                with st.container(key=f'{widget_key_prefix}_filtered_{suffix}_table'):
                     st.dataframe(table_display, **stretch_width_kwargs(st.dataframe))
             else:
                 st.dataframe(table_display, **stretch_width_kwargs(st.dataframe))
-            st.download_button(f'Download filtered {suffix} data (CSV)', table.to_csv(index=False).encode('utf-8-sig'),
+            download = render_prepared_export if prepared_downloads else st.download_button
+            download(f'Download filtered {suffix} data (CSV)', table.to_csv(index=False).encode('utf-8-sig'),
                                file_name=f'{plot_name}_{suffix}.csv', mime='text/csv',
-                               key=f'{plot_name}_filtered_{suffix}_csv')
+                               key=f'{widget_key_prefix}_filtered_{suffix}_csv')
 
 
 def display_isotope_table(df, title="Filtered dataset (CSV)"):
@@ -3554,6 +3579,7 @@ def sidebar_filter_and_display(
     restore_prefix=None,
     show_survey_area_map=True,
     record_filter_key=None,
+    prepared_downloads=False,
 ):
     """Render shared sidebar filters and return filtered data plus UI settings.
 
@@ -3857,10 +3883,12 @@ def sidebar_filter_and_display(
                         "before the month and later filters. Quality details may be empty for reference data."
                     )
                     st.dataframe(arrow_display_dataframe(rejected), **stretch_width_kwargs(st.dataframe))
-                    st.download_button(
+                    download = render_prepared_export if prepared_downloads else st.download_button
+                    download(
                         "Download excluded rows (CSV)",
                         rejected.to_csv(index=False).encode("utf-8-sig"),
                         file_name="invalid_month_excluded_rows.csv", mime="text/csv",
+                        **({"key": "invalid_month_excluded_rows_csv"} if prepared_downloads else {}),
                     )
 
         # Apply selected months and retain missing values / 選択月を適用し、欠損値を保持する
@@ -4390,7 +4418,7 @@ def sidebar_filter_and_display(
             df1,
             filter_conditions,
             selected_counts=d_select_add2,
-            key_prefix="sidebar_filtered_data",
+            key_prefix="sidebar_filtered_data", prepared=prepared_downloads,
         )
                 
     # -------------------------------------------------------------------

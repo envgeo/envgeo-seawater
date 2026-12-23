@@ -10,8 +10,9 @@ Author: Toyoho Ishimura, Kyoto University
 Last reviewed: 2026-09-30
 """
 
-import math
+import hashlib
 import json
+import math
 from datetime import datetime, timezone
 
 import gsw  # Gibbs SeaWater / TEOS-10 for approximate σ0 reference contours only. / 近似σ0参照等値線だけに用いる。
@@ -318,7 +319,9 @@ def show_plot_count(frame, valid, locations=False):
     st.caption(f":blue[{label}: {count:,} / {total:,} plotted ({total - count:,} excluded; see filtered datasets for reasons).]")
 
 
-def show_filtered_plot_tables(frame, required, plot_name, locations=False, uploaded_required=None, reference_required=None):
+def show_filtered_plot_tables(frame, required, plot_name, locations=False,
+                              uploaded_required=None, reference_required=None,
+                              widget_key_prefix=None):
     reference, uploaded = envgeo_utils.split_uploaded_rows(frame, envgeo_utils.UPLOADED_DATA_LABEL)
     show_filtered_csv_heading(locations)
     def valid_coordinate_range(data):
@@ -333,7 +336,7 @@ def show_filtered_plot_tables(frame, required, plot_name, locations=False, uploa
         reference_condition=condition, uploaded_condition=condition,
         condition_reason="Latitude outside valid range (-90 to 90 degrees) or longitude outside valid range (-180 to 180 degrees)",
         plot_description="the sampling locations map above" if locations else "the scatter plot above, not the map",
-        dataframe_keys=True,
+        dataframe_keys=True, widget_key_prefix=widget_key_prefix, prepared_downloads=True,
     )
 
 
@@ -447,7 +450,8 @@ def apply_missing_map_style(fig, points, color_col, style):
     return envgeo_user_data.standardize_sampling_map_legend(fig)
 
 
-def render_custom_selected_table(df, uploaded_df, key_prefix, is_selected=True):
+def render_custom_selected_table(df, uploaded_df, key_prefix, is_selected=True,
+                                 widget_key_prefix=None):
     """Keep original uploaded columns in the selected-data table and CSV. / 選択結果とCSVにアップロード元の列を保持する。"""
     priority = [
         'Dataset', 'reference', 'Cruise', 'Station', 'Date', 'Year', 'Month',
@@ -461,16 +465,17 @@ def render_custom_selected_table(df, uploaded_df, key_prefix, is_selected=True):
         if column in df.columns and column not in columns
     )
     selected = df.loc[:, columns].copy()
+    widget_key_prefix = widget_key_prefix or key_prefix
     table_title = 'Box/Lasso-selected dataset (CSV)' if is_selected else 'Plot-eligible dataset (CSV)'
     with st.expander(table_title, expanded=False):
         display = selected.astype(str).replace(['<NA>', 'nan', 'NaT', 'None'], '')
-        with st.container(key=f'{key_prefix}_selected_table'):
+        with st.container(key=f'{widget_key_prefix}_selected_table'):
             st.dataframe(display, **envgeo_utils.stretch_width_kwargs(st.dataframe))
-        st.download_button(
+        envgeo_utils.render_prepared_export(
             'Download selected data (CSV)' if is_selected else 'Download plot-eligible data (CSV)',
             selected.to_csv(index=False).encode('utf-8-sig'),
             file_name=envgeo_utils.build_figure_filename(f'p03_{key_prefix}_selected', extension='csv'),
-            mime='text/csv', key=f'{key_prefix}_selected_csv',
+            mime='text/csv', key=f'{widget_key_prefix}_selected_csv',
         )
         envgeo_utils.render_quality_flag_criteria_note()
 
@@ -595,6 +600,7 @@ def render_coordinate_selection(df, color_col, colorscale, uploaded_style, isoto
             **({'width': 'content'} if 'width' in envgeo_utils.stretch_width_kwargs(st.plotly_chart)
                else {'use_container_width': False}),
         )
+    st.caption(envgeo_utils.SAFARI_PNG_NOTICE)
     events = [
         {"curveNumber": point.get("curve_number", point.get("curveNumber", 0)),
          "pointIndex": point.get("point_index", point.get("pointIndex"))}
@@ -604,23 +610,36 @@ def render_coordinate_selection(df, color_col, colorscale, uploaded_style, isoto
     if indices:
         selected = points.iloc[indices].drop(columns=["_map_longitude"])
     show_selection_count(len(indices))
-    envgeo_utils.download_map_html_with_help("Download map as HTML", envgeo_utils.figure_to_self_contained_html(fig), envgeo_utils.build_figure_filename("p03_locations", extension="html"), key="coordinate_map_html", help_text=envgeo_utils.COASTLINE_HTML_HELP)
+    envgeo_utils.download_map_html_with_help("Download map as HTML", envgeo_utils.figure_to_self_contained_html(fig), envgeo_utils.build_figure_filename("p03_locations", extension="html"), key="coordinate_map_html", help_text=envgeo_utils.COASTLINE_HTML_HELP, prepared=True)
     show_filtered_plot_tables(df, required, "interactive_2d_locations", locations=True, uploaded_required=upload_required, reference_required=ref_required)
     show_selection_csv_heading(bool(indices), locations=True)
     if indices:
         display = selected.astype(str).replace(["<NA>", "nan", "NaT", "None"], "")
         with st.container(key="coordinate_map_selected_table"):
             st.dataframe(display, **envgeo_utils.stretch_width_kwargs(st.dataframe))
-        st.download_button("Download selected locations (CSV)", selected.to_csv(index=False).encode("utf-8-sig"), envgeo_utils.build_figure_filename("p03_selected_locations", extension="csv"), "text/csv", key="coordinate_map_csv")
+        envgeo_utils.render_prepared_export("Download selected locations (CSV)", selected.to_csv(index=False).encode("utf-8-sig"), envgeo_utils.build_figure_filename("p03_selected_locations", extension="csv"), "text/csv", key="coordinate_map_csv")
 
 
-def render_plot_csv_visibility_guard():
-    """Hide stale view-specific tables and CSV buttons as soon as the radio changes.
+def custom_export_key(x_axis, y_axis):
+    """Give each axis pair a stable, CSS-safe identity for its export widgets."""
+    axes = json.dumps([x_axis, y_axis], ensure_ascii=False).encode('utf-8')
+    token = hashlib.sha256(axes).hexdigest()[:24]
+    return f'fig_custom_xy_guard_{token}'
+
+
+def css_attribute_value(value):
+    # Hex CSS escapes keep arbitrary uploaded column names out of the style syntax.
+    return '"' + ''.join(f'\\{ord(char):x} ' for char in str(value)) + '"'
+
+
+def render_plot_export_visibility_guard(custom_x=None, custom_y=None):
+    """Hide stale view-specific tables and export buttons as selections change.
 
     The selector indices must match the Plot type radio options below. Streamlit
     updates the page progressively, so server-side reruns alone cannot prevent
     clicks on an old download while a new view is being rendered. The default
-    is hidden even if the browser does not support :has().
+    is hidden even if the browser does not support :has(). For custom plots,
+    match both axis widgets before revealing the corresponding export widgets.
     """
     def filtered(prefix):
         return [
@@ -631,10 +650,16 @@ def render_plot_csv_visibility_guard():
     def selected(prefix):
         return [f'.st-key-{prefix}_selected_{kind}' for kind in ("csv", "table")]
 
+    def html(*keys):
+        return [f'.st-key-{key}' for key in keys]
+
     selectors_by_view = (
-        selected("fig_d18o_custom_color") + filtered("interactive_2d_salinity_d18o"),
-        selected("fig_dD_d18O") + filtered("interactive_2d_fig_dD_d18O"),
-        selected("fig_ts_custom_color") + filtered("interactive_2d_ts"),
+        selected("fig_d18o_custom_color") + filtered("interactive_2d_salinity_d18o")
+        + html("p03_d18O_html_dl", "p03_d18O_map_html_dl"),
+        selected("fig_dD_d18O") + filtered("interactive_2d_fig_dD_d18O")
+        + html("fig_dD_d18O_xy_html_dl", "fig_dD_d18O_map_html_dl"),
+        selected("fig_ts_custom_color") + filtered("interactive_2d_ts")
+        + html("p03_TS_html_dl", "p03_TS_map_html_dl"),
         [
             f'[class*="st-key-fig_custom_xy_"][class*="_selected_{kind}"]'
             for kind in ("csv", "table")
@@ -642,17 +667,32 @@ def render_plot_csv_visibility_guard():
             f'[class*="st-key-interactive_2d_fig_custom_xy_"]'
             f'[class*="_filtered_"][class*="_{kind}"]'
             for kind in ("csv", "table")
-        ],
-        [".st-key-coordinate_map_csv", ".st-key-coordinate_map_selected_table"]
+        ] + ['[class*="st-key-fig_custom_xy_"][class*="_html_dl"]'],
+        [".st-key-coordinate_map_csv", ".st-key-coordinate_map_selected_table",
+         ".st-key-coordinate_map_html"]
         + filtered("interactive_2d_locations"),
     )
     all_selectors = [selector for group in selectors_by_view for selector in group]
     rules = [", ".join(all_selectors) + " { display: none !important; }"]
+    table_selectors = [selector for selector in all_selectors if "table" in selector]
+    rules.append(", ".join(selector + ' [data-testid="stElementToolbar"]' for selector in table_selectors)
+                 + " { display: none !important; }")
     for index, selectors in enumerate(selectors_by_view):
         selected_radio = (
             'body:has(.st-key-interactive_2d_plot_type_selection '
-            f'input[value="{index}"]:checked) '
+            f'input[value="{index}"]:checked)'
         )
+        if index == 3:
+            if custom_x is None or custom_y is None:
+                continue
+            prefix = custom_export_key(custom_x, custom_y)
+            selectors = (selected(prefix) + filtered(f'interactive_2d_{prefix}')
+                         + html(f'{prefix}_xy_html_dl', f'{prefix}_map_html_dl'))
+            selected_radio += (
+                f':has(.st-key-3d_custom_xy_x [value={css_attribute_value(custom_x)}])'
+                f':has(.st-key-3d_custom_xy_y [value={css_attribute_value(custom_y)}])'
+            )
+        selected_radio += ' '
         rules.append(
             ", ".join(selected_radio + selector for selector in selectors)
             + " { display: block !important; }"
@@ -768,7 +808,7 @@ def main():
          ref_data, data_source_ENVGEO, data_source_AROUND_JAPAN,
          uploaded_df=uploaded_df, uploaded_filter_key='interactive_2d',
          uploaded_dataset_label=envgeo_utils.UPLOADED_DATA_LABEL,
-         allow_upload_geographic_bypass=True,
+         allow_upload_geographic_bypass=True, prepared_downloads=True,
          restored_filters=st.session_state.get('interactive_2d_restored_filters'),
          restore_prefix=(f"interactive_2d_restore::{st.session_state['interactive_2d_restore_generation']}" if 'interactive_2d_restore_generation' in st.session_state else None))
 
@@ -819,7 +859,6 @@ def main():
         }
         </style>""", unsafe_allow_html=True,
     )
-    render_plot_csv_visibility_guard()
     with st.container(key="interactive_2d_plot_type"):
         plot_figure = st.radio(
             "Plot type",
@@ -856,17 +895,32 @@ def main():
         if len(numeric_options) < 2:
             st.warning("At least two numeric parameters are required for a custom 2D plot.")
             return
+    # Keep axis widgets in the page DOM when the figure-controls popover closes;
+    # the export guard needs their live browser values to hide stale downloads.
+    custom_x = custom_y = None
+    if plot_figure == fig_type_custom_xy:
+        st.markdown("**Axes**")
+        custom_cols = st.columns(2)
+        with custom_cols[0]:
+            default_x = numeric_options.index("d18O") if "d18O" in numeric_options else 0
+            custom_x = st.selectbox(
+                "X axis", numeric_options,
+                **select_default('3d_custom_xy_x', default_x, numeric_options),
+                key="3d_custom_xy_x",
+            )
+        with custom_cols[1]:
+            y_default = "dD" if "dD" in numeric_options else numeric_options[min(1, len(numeric_options)-1)]
+            custom_y = st.selectbox(
+                "Y axis", numeric_options,
+                **select_default('3d_custom_xy_y', numeric_options.index(y_default), numeric_options),
+                key="3d_custom_xy_y",
+            )
+
+    render_plot_export_visibility_guard(custom_x, custom_y)
+
     with st.popover(":blue-background[**Figure controls (click to open)**]", **envgeo_utils.stretch_width_kwargs(st.popover)):
         with st.container(height=260, border=False, key="interactive_2d_figure_controls"):
             st.caption(":blue[**Changes in this section are applied automatically. Scroll to see all settings.**]")
-            if plot_figure == fig_type_custom_xy:
-                st.markdown("**Axes**")
-                custom_cols = st.columns(2)
-                with custom_cols[0]:
-                    custom_x = st.selectbox("X axis", numeric_options, **select_default('3d_custom_xy_x', numeric_options.index("d18O") if "d18O" in numeric_options else 0, numeric_options), key="3d_custom_xy_x")
-                with custom_cols[1]:
-                    y_default = "dD" if "dD" in numeric_options else numeric_options[min(1, len(numeric_options)-1)]
-                    custom_y = st.selectbox("Y axis", numeric_options, **select_default('3d_custom_xy_y', numeric_options.index(y_default), numeric_options), key="3d_custom_xy_y")
             st.markdown("**Colors**")
             if plot_figure in (fig_type_custom_xy, fig_type_geo):
                 key_prefix = f"fig_custom_xy_{custom_x}_{custom_y}" if plot_figure == fig_type_custom_xy else "fig_locations"
@@ -1146,6 +1200,8 @@ def main():
             return
 
         regression_stats_text = ""
+        export_key = (custom_export_key(custom_x, custom_y)
+                      if plot_figure == fig_type_custom_xy else key_prefix)
 
         # ---------------------------------------------------------------------
         # Plot-data preparation / 描画データの準備
@@ -1160,7 +1216,11 @@ def main():
         df_plot = df1.loc[valid].reset_index(drop=True)
         if df_plot.empty:
             st.warning("No valid rows remain for the selected plot settings.")
-            show_filtered_plot_tables(df1, required_columns, f'interactive_2d_{key_prefix}', uploaded_required=upload_required, reference_required=ref_required)
+            show_filtered_plot_tables(
+                df1, required_columns, f'interactive_2d_{key_prefix}',
+                uploaded_required=upload_required, reference_required=ref_required,
+                widget_key_prefix=f'interactive_2d_{export_key}',
+            )
             return
 
         # ---------------------------------------------------------------------
@@ -1250,6 +1310,7 @@ def main():
                 config={"scrollZoom": False, "displayModeBar": True},
                 **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
             )
+        st.caption(envgeo_utils.SAFARI_PNG_NOTICE)
         if show_regression:
             render_regression_stats(regression_stats_text)
         selected_points = [
@@ -1257,12 +1318,12 @@ def main():
              "pointIndex": point.get("point_index", point.get("pointIndex"))}
             for point in selection.selection.points
         ]
-        st.download_button(
+        envgeo_utils.render_prepared_export(
             "Download plot as HTML",
             envgeo_utils.figure_to_self_contained_html(fig_xy),
             envgeo_utils.build_figure_filename(f"p03_{key_prefix}_xy", extension="html"),
             "text/html",
-            key=f"{key_prefix}_xy_html_dl",
+            key=f"{export_key}_xy_html_dl",
         )
 
         # ---------------------------------------------------------------------
@@ -1362,12 +1423,16 @@ def main():
             "Download map as HTML",
             envgeo_utils.figure_to_self_contained_html(fig_map),
             envgeo_utils.build_figure_filename("p03_map", extension="html"),
-            key=f"{key_prefix}_map_html_dl",
+            key=f"{export_key}_map_html_dl", prepared=True,
         )
 
-        show_filtered_plot_tables(df1, required_columns, f'interactive_2d_{key_prefix}', uploaded_required=upload_required, reference_required=ref_required)
+        show_filtered_plot_tables(
+            df1, required_columns, f'interactive_2d_{key_prefix}',
+            uploaded_required=upload_required, reference_required=ref_required,
+            widget_key_prefix=f'interactive_2d_{export_key}',
+        )
         show_selection_csv_heading(is_selected)
-        render_custom_selected_table(df_map, uploaded_df, key_prefix, is_selected)
+        render_custom_selected_table(df_map, uploaded_df, key_prefix, is_selected, widget_key_prefix=export_key)
     
     
     # =============================================================================
@@ -1547,6 +1612,7 @@ def main():
                 config={"scrollZoom": False, "displayModeBar": True},
                 **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
             )
+        st.caption(envgeo_utils.SAFARI_PNG_NOTICE)
         selected_points = [
             {"curveNumber": point.get("curve_number", point.get("curveNumber", 0)),
              "pointIndex": point.get("point_index", point.get("pointIndex"))}
@@ -1558,7 +1624,7 @@ def main():
             "in-situ temperature ≈ Conservative Temperature). "
             "Not pointwise sample density. Visual reference only."
         )
-        st.download_button(
+        envgeo_utils.render_prepared_export(
             "Download plot as HTML",
             envgeo_utils.figure_to_self_contained_html(fig_fixed_TS),
             envgeo_utils.build_figure_filename("p03_TS", extension="html"),
@@ -1665,7 +1731,7 @@ def main():
             "Download map as HTML",
             envgeo_utils.figure_to_self_contained_html(fig_ts_map),
             envgeo_utils.build_figure_filename("p03_TS_map", extension="html"),
-            key="p03_TS_map_html_dl",
+            key="p03_TS_map_html_dl", prepared=True,
         )
 
         # Export tables / 表を出力する。
@@ -1803,6 +1869,7 @@ def main():
                 config={"scrollZoom": False, "displayModeBar": True},
                 **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
             )
+        st.caption(envgeo_utils.SAFARI_PNG_NOTICE)
         if show_regression_d18o:
             render_regression_stats(regression_stats_text_d18o)
         selected_points_d18o = [
@@ -1810,7 +1877,7 @@ def main():
              "pointIndex": point.get("point_index", point.get("pointIndex"))}
             for point in selection_d18o.selection.points
         ]
-        st.download_button(
+        envgeo_utils.render_prepared_export(
             "Download plot as HTML",
             envgeo_utils.figure_to_self_contained_html(fig_d18O),
             envgeo_utils.build_figure_filename("p03_d18O", extension="html"),
@@ -1902,7 +1969,7 @@ def main():
             "Download map as HTML",
             envgeo_utils.figure_to_self_contained_html(fig_map_d18o),
             envgeo_utils.build_figure_filename("p03_d18O_map", extension="html"),
-            key="p03_d18O_map_html_dl",
+            key="p03_d18O_map_html_dl", prepared=True,
         )
 
         # Export tables / 表を出力する。

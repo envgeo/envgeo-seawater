@@ -146,6 +146,12 @@ def map_depth_camera_for_aspect(camera, aspect):
 
 def main():
     settings_3d.apply_pending()
+    # Render this before filters, including cases where they stop the page early.
+    st.markdown(
+        '<style>[data-testid="stElementToolbar"] button[aria-label="Download as CSV"] '
+        '{ display: none !important; }</style>',
+        unsafe_allow_html=True,
+    )
     restore_slot = st.sidebar.empty()
     # -------------------------------------------------------------------------
     # Page introduction / ページの概要
@@ -265,7 +271,7 @@ def main():
          ref_data, data_source_ENVGEO, data_source_AROUND_JAPAN,
          uploaded_df=uploaded_df, uploaded_filter_key='interactive_3d',
          uploaded_dataset_label=envgeo_utils.UPLOADED_DATA_LABEL,
-         allow_upload_geographic_bypass=True,
+         allow_upload_geographic_bypass=True, prepared_downloads=True,
          restored_filters=st.session_state.get('interactive_3d_restored_filters'),
          restore_prefix=(f"interactive_3d_restore::{st.session_state['interactive_3d_restore_generation']}" if 'interactive_3d_restore_generation' in st.session_state else None))
 
@@ -792,6 +798,7 @@ def main():
             reference_condition=coordinate_condition, uploaded_condition=coordinate_condition,
             condition_reason='Invalid map coordinates', require_finite=True,
             plot_description='the selected 3D figure',
+            dataframe_keys=True, prepared_downloads=True,
         )
 
     def show_empty_plot():
@@ -1642,7 +1649,8 @@ def main():
         key=plot_key,
         config={'scrollZoom': True}
     )
-    st.download_button(
+    st.caption(envgeo_utils.SAFARI_PNG_NOTICE)
+    envgeo_utils.render_prepared_export(
         "Download 3D figure HTML",
         envgeo_utils.figure_to_self_contained_html(target_fig),
         envgeo_utils.build_figure_filename("p04_3d4d", extension="html"),
@@ -1862,7 +1870,7 @@ def main():
             "Download location map HTML",
             envgeo_utils.figure_to_self_contained_html(fig_map),
             envgeo_utils.build_figure_filename("p04_map", extension="html"),
-            key="p04_map_html_dl",
+            key="p04_map_html_dl", prepared=True,
         )
 
     # -------------------------------------------------------------------------

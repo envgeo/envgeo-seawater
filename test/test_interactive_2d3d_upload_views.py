@@ -9,6 +9,17 @@ sys.path.insert(0, str(ROOT))
 import envgeo_utils
 import envgeo_user_data
 
+
+@pytest.fixture(autouse=True)
+def capture_prepared_exports_for_data_tests(monkeypatch):
+    """Exercise CSV contents independently of the export dialog UI."""
+    monkeypatch.setattr(
+        envgeo_utils, "render_prepared_export",
+        lambda label, data, file_name, mime, *, key, help=None: envgeo_utils.st.download_button(
+            label, data, file_name=file_name, mime=mime, key=key
+        ),
+    )
+
 @pytest.fixture(autouse=True)
 def _force_online_map_mode(monkeypatch):
     """Keep generic overlay tests independent of the host network state.
