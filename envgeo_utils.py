@@ -3276,7 +3276,8 @@ def display_separate_filtered_tables(reference_df, uploaded_df, required_columns
                                      uploaded_extra_required=(), reference_condition=None,
                                      uploaded_condition=None, condition_reason='Not displayed by plot settings',
                                      uploaded_required_columns=None, require_finite=False,
-                                     uploaded_condition_reason=None, plot_description=None):
+                                     uploaded_condition_reason=None, plot_description=None,
+                                     dataframe_keys=False):
     """Display filtered rows separately, marking invalid plot inputs.
 
     必要に応じて無限大も無効な入力として記録する。
@@ -3330,8 +3331,12 @@ def display_separate_filtered_tables(reference_df, uploaded_df, required_columns
                           'depth_profile': 'the depth profile',
                           'isotope_hydrographic_map': 'the static map'}.get(plot_name, plot_name)
             st.caption(f'Plotted refers to {plot_label}; all filtered rows are included.')
-            st.dataframe(table.astype(str).replace(['<NA>', 'nan', 'NaT', 'None'], ''),
-                         **stretch_width_kwargs(st.dataframe))
+            table_display = table.astype(str).replace(['<NA>', 'nan', 'NaT', 'None'], '')
+            if dataframe_keys:
+                with st.container(key=f'{plot_name}_filtered_{suffix}_table'):
+                    st.dataframe(table_display, **stretch_width_kwargs(st.dataframe))
+            else:
+                st.dataframe(table_display, **stretch_width_kwargs(st.dataframe))
             st.download_button(f'Download filtered {suffix} data (CSV)', table.to_csv(index=False).encode('utf-8-sig'),
                                file_name=f'{plot_name}_{suffix}.csv', mime='text/csv',
                                key=f'{plot_name}_filtered_{suffix}_csv')

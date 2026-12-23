@@ -333,6 +333,7 @@ def show_filtered_plot_tables(frame, required, plot_name, locations=False, uploa
         reference_condition=condition, uploaded_condition=condition,
         condition_reason="Latitude outside valid range (-90 to 90 degrees) or longitude outside valid range (-180 to 180 degrees)",
         plot_description="the sampling locations map above" if locations else "the scatter plot above, not the map",
+        dataframe_keys=True,
     )
 
 
@@ -463,7 +464,8 @@ def render_custom_selected_table(df, uploaded_df, key_prefix, is_selected=True):
     table_title = 'Box/Lasso-selected dataset (CSV)' if is_selected else 'Plot-eligible dataset (CSV)'
     with st.expander(table_title, expanded=False):
         display = selected.astype(str).replace(['<NA>', 'nan', 'NaT', 'None'], '')
-        st.dataframe(display, **envgeo_utils.stretch_width_kwargs(st.dataframe))
+        with st.container(key=f'{key_prefix}_selected_table'):
+            st.dataframe(display, **envgeo_utils.stretch_width_kwargs(st.dataframe))
         st.download_button(
             'Download selected data (CSV)' if is_selected else 'Download plot-eligible data (CSV)',
             selected.to_csv(index=False).encode('utf-8-sig'),
@@ -607,8 +609,55 @@ def render_coordinate_selection(df, color_col, colorscale, uploaded_style, isoto
     show_selection_csv_heading(bool(indices), locations=True)
     if indices:
         display = selected.astype(str).replace(["<NA>", "nan", "NaT", "None"], "")
-        st.dataframe(display, **envgeo_utils.stretch_width_kwargs(st.dataframe))
+        with st.container(key="coordinate_map_selected_table"):
+            st.dataframe(display, **envgeo_utils.stretch_width_kwargs(st.dataframe))
         st.download_button("Download selected locations (CSV)", selected.to_csv(index=False).encode("utf-8-sig"), envgeo_utils.build_figure_filename("p03_selected_locations", extension="csv"), "text/csv", key="coordinate_map_csv")
+
+
+def render_plot_csv_visibility_guard():
+    """Hide stale view-specific tables and CSV buttons as soon as the radio changes.
+
+    The selector indices must match the Plot type radio options below. Streamlit
+    updates the page progressively, so server-side reruns alone cannot prevent
+    clicks on an old download while a new view is being rendered. The default
+    is hidden even if the browser does not support :has().
+    """
+    def filtered(prefix):
+        return [
+            f'[class*="st-key-{prefix}_filtered_"][class*="_{kind}"]'
+            for kind in ("csv", "table")
+        ]
+
+    def selected(prefix):
+        return [f'.st-key-{prefix}_selected_{kind}' for kind in ("csv", "table")]
+
+    selectors_by_view = (
+        selected("fig_d18o_custom_color") + filtered("interactive_2d_salinity_d18o"),
+        selected("fig_dD_d18O") + filtered("interactive_2d_fig_dD_d18O"),
+        selected("fig_ts_custom_color") + filtered("interactive_2d_ts"),
+        [
+            f'[class*="st-key-fig_custom_xy_"][class*="_selected_{kind}"]'
+            for kind in ("csv", "table")
+        ] + [
+            f'[class*="st-key-interactive_2d_fig_custom_xy_"]'
+            f'[class*="_filtered_"][class*="_{kind}"]'
+            for kind in ("csv", "table")
+        ],
+        [".st-key-coordinate_map_csv", ".st-key-coordinate_map_selected_table"]
+        + filtered("interactive_2d_locations"),
+    )
+    all_selectors = [selector for group in selectors_by_view for selector in group]
+    rules = [", ".join(all_selectors) + " { display: none !important; }"]
+    for index, selectors in enumerate(selectors_by_view):
+        selected_radio = (
+            'body:has(.st-key-interactive_2d_plot_type_selection '
+            f'input[value="{index}"]:checked) '
+        )
+        rules.append(
+            ", ".join(selected_radio + selector for selector in selectors)
+            + " { display: block !important; }"
+        )
+    st.markdown("<style>" + "\n".join(rules) + "</style>", unsafe_allow_html=True)
 
 
 def main():
@@ -770,6 +819,7 @@ def main():
         }
         </style>""", unsafe_allow_html=True,
     )
+    render_plot_csv_visibility_guard()
     with st.container(key="interactive_2d_plot_type"):
         plot_figure = st.radio(
             "Plot type",
