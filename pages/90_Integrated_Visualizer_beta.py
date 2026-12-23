@@ -692,7 +692,7 @@ def render_map(df, uploaded_df=None, uploaded_style=None):
     st.plotly_chart(
         fig,
         key="integrated_map",
-        config={"scrollZoom": True, "displayModeBar": True},
+        config=envgeo_utils.plotly_image_config("p90_map", fig, {"scrollZoom": True, "displayModeBar": True}),
         **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
     )
 
@@ -792,6 +792,7 @@ def render_ts_diagram(df, uploaded_df=None, uploaded_style=None):
     st.plotly_chart(
         fig,
         key="integrated_ts",
+        config=envgeo_utils.plotly_image_config("p90_ts", fig, {}),
         **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
     )
 
@@ -891,6 +892,7 @@ def render_salinity_d18o(df, uploaded_df=None, uploaded_style=None):
     st.plotly_chart(
         fig,
         key="integrated_salinity_d18o",
+        config=envgeo_utils.plotly_image_config("p90_salinity", fig, {}),
         **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
     )
 
@@ -1000,6 +1002,7 @@ def render_uploaded_plots(uploaded_df, uploaded_style=None, uploaded_quality_df=
         st.plotly_chart(
             fig,
             key="integrated_uploaded_2d",
+            config=envgeo_utils.plotly_image_config("p90_uploaded_2d", fig, {}),
             **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
         )
         return
@@ -1060,6 +1063,7 @@ def render_uploaded_plots(uploaded_df, uploaded_style=None, uploaded_quality_df=
     st.plotly_chart(
         fig,
         key="integrated_uploaded_3d",
+        config=envgeo_utils.plotly_image_config("p90_uploaded_3d", fig, {}),
         **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
     )
 

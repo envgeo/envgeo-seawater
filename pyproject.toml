@@ -36,6 +36,7 @@ envgeo_seawater = [
   "README.md",
   "README_Japanese.md",
   "pages/*.py",
+  "png_export/index.html",
   "coastline/*.csv",
   "coastline/natural_earth_50m_land/*",
   "data/d18O_all.mp4",

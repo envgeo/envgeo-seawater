@@ -2289,7 +2289,7 @@ def main():
         st.plotly_chart(
             fig_map,
             key="depth_profile",
-            config={'scrollZoom': True, 'displayModeBar': True},
+            config=envgeo_utils.plotly_image_config("p37_depth_map", fig_map, {'scrollZoom': True, 'displayModeBar': True}),
             **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
         )
 

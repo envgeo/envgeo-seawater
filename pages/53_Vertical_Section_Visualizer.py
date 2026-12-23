@@ -2014,6 +2014,8 @@ def inspect_section_settings(bundled, uploaded, source):
 def main():
     # Main app body: filters, section settings, interpolation, and map visualization.
     # アプリ本体：フィルター、断面条件、補間、地図表示を順に扱う。
+    st.markdown('<style>[data-testid="stElementToolbar"] button[aria-label="Download as CSV"] '
+                '{ display: none !important; }</style>', unsafe_allow_html=True)
     version = envgeo_utils.APP_VERSION
     apply_pending_section_settings()
     envgeo_utils.page_heading('Vertical Section Visualizer', version)
@@ -2103,6 +2105,7 @@ def main():
         uploaded_df=uploaded_df,
         uploaded_filter_key="vertical_section",
         uploaded_dataset_label=envgeo_utils.UPLOADED_DATA_LABEL,
+        prepared_downloads=True,
         restored_filters=st.session_state.get('vertical_section_restored_filters'),
         restore_prefix=(f"vertical_section_restore::{st.session_state['vertical_section_restore_generation']}"
                         if 'vertical_section_restore_generation' in st.session_state else None),
@@ -2468,9 +2471,10 @@ def main():
                 st.caption("Section preview — adjust A and B coordinates above to position the line.")
             st.plotly_chart(
                 _preview_fig,
-                config={"scrollZoom": True},
+                config={"scrollZoom": True, "modeBarButtonsToRemove": ["toImage"]},
                 **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
             )
+            envgeo_utils.render_prepared_plotly_image(_preview_fig, key="vertical_section_preview")
 
         elif endpoint_mode == "Draw on map":
             # Use the most recently drawn map line as the active A-B section.
@@ -2675,7 +2679,7 @@ def main():
             "can spread their influence beyond the shading. Unshaded areas can also contain "
             "interpolated values rather than observations. Where seafloor depth is unavailable, "
             "values may be shown below the actual seafloor."
-            " To save a PNG, hover over the plot and click the camera icon in its upper-right toolbar."
+            " To save a PNG, choose Prepare image (PNG), then choose Prepare PNG and Download PNG in the dialog."
         ),
     )
     with st.popover(
@@ -3115,8 +3119,7 @@ def main():
             envgeo_utils.render_card_tab_style()
             tab_color, tab_line = st.tabs(["🎨 Color", "📈 Line"])
             with tab_color:
-                st.plotly_chart(
-                    create_section_plot(
+                color_figure = create_section_plot(
                         z_grid,
                         xi,
                         yi,
@@ -3140,12 +3143,15 @@ def main():
                         contour_spacing=contour_spacing,
                         mark_unavailable_bottom=show_seafloor and bottom_profile is None,
                         bottom_label="Observed deepest samples" if bottom_is_observed else "Seafloor",
-                    ),
+                    )
+                st.plotly_chart(
+                    color_figure,
+                    config={"modeBarButtonsToRemove": ["toImage"]},
                     **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
                 )
+                envgeo_utils.render_prepared_plotly_image(color_figure, key="vertical_section_color")
             with tab_line:
-                st.plotly_chart(
-                    create_section_plot(
+                line_figure = create_section_plot(
                         z_grid,
                         xi,
                         yi,
@@ -3169,9 +3175,13 @@ def main():
                         contour_spacing=contour_spacing,
                         mark_unavailable_bottom=show_seafloor and bottom_profile is None,
                         bottom_label="Observed deepest samples" if bottom_is_observed else "Seafloor",
-                    ),
+                    )
+                st.plotly_chart(
+                    line_figure,
+                    config={"modeBarButtonsToRemove": ["toImage"]},
                     **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
                 )
+                envgeo_utils.render_prepared_plotly_image(line_figure, key="vertical_section_line")
             section_rendered = True
             if not uploaded_overlay_section.empty and uploaded_style:
                 classified = add_section_range_columns(
@@ -3293,14 +3303,15 @@ def main():
     map_fig = envgeo_user_data.standardize_sampling_map_legend(map_fig)
     st.plotly_chart(
         map_fig,
-        config={"scrollZoom": True},
+        config={"scrollZoom": True, "modeBarButtonsToRemove": ["toImage"]},
         **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
     )
+    envgeo_utils.render_prepared_plotly_image(map_fig, key="vertical_section_map")
     envgeo_utils.download_map_html_with_help(
         "Download map as HTML",
         envgeo_utils.figure_to_self_contained_html(map_fig),
         envgeo_utils.build_figure_filename("vertical_section_map", extension="html"),
-        key="vertical_section_map_html",
+        key="vertical_section_map_html", prepared=True,
     )
     if not uploaded_df.empty:
         uploaded_map_excluded = len(uploaded_df) - uploaded_map_count
@@ -3361,7 +3372,7 @@ def main():
         with st.expander(label, expanded=False):
             st.caption('Plotted means added to the section plot, not necessarily visible. Within plot range compares point centres with the initial axis limits; zoom and legend changes are not included. Blank means no point was added.')
             st.dataframe(table.astype(str).replace(['<NA>', 'nan', 'NaT', 'None'], ''))
-            st.download_button(f'Download filtered {suffix} data (CSV)', table.to_csv(index=False).encode('utf-8-sig'),
+            envgeo_utils.render_prepared_export(f'Download filtered {suffix} data (CSV)', table.to_csv(index=False).encode('utf-8-sig'),
                                file_name=f'vertical_section_{suffix}.csv', mime='text/csv',
                                key=f'vertical_section_filtered_{suffix}_csv')
 
@@ -3377,7 +3388,7 @@ def main():
             section_export = build_section_plot_export(df_section, uploaded_overlay_section, initial_plot_bounds)
             st.caption(f"Section plot data: {len(section_export):,} unique rows.")
             st.dataframe(section_export.astype(str).replace(['<NA>', 'nan', 'NaT', 'None'], ''))
-            st.download_button(
+            envgeo_utils.render_prepared_export(
                 'Download section plot data (CSV)', section_export.to_csv(index=False).encode('utf-8-sig'),
                 file_name='vertical_section_plot_data.csv', mime='text/csv',
                 key='vertical_section_plot_data_csv',

@@ -1124,7 +1124,7 @@ def main():
         st.plotly_chart(
             fig_map,
             key="TS_plot",
-            config={'scrollZoom': True, 'displayModeBar': True},
+            config=envgeo_utils.plotly_image_config("p34_ts_map", fig_map, {'scrollZoom': True, 'displayModeBar': True}),
             **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
         )
 

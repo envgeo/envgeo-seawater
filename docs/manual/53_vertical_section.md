@@ -1,5 +1,7 @@
 # Vertical Section Visualizer
 
+For CSV or map HTML, choose **Prepare** and then **Download** in the dialog. For a PNG, choose **Prepare image (PNG)** and choose **Prepare PNG** and then **Download PNG** in the dialog. Adjust zoom there if needed; close the dialog before changing page settings.
+
 ## What This Page Does
 
 This page produces an interpolated vertical section along a selected

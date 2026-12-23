@@ -1647,7 +1647,7 @@ def main():
     st.plotly_chart(
         target_fig,
         key=plot_key,
-        config={'scrollZoom': True}
+        config=envgeo_utils.plotly_image_config("p04_3d4d", target_fig, {'scrollZoom': True})
     )
     st.caption(envgeo_utils.SAFARI_PNG_NOTICE)
     envgeo_utils.render_prepared_export(
@@ -1864,7 +1864,7 @@ def main():
         st.plotly_chart(
             fig_map,
             key="dynamic_map_final",
-            config={'scrollZoom': True, 'displayModeBar': True}
+            config=envgeo_utils.plotly_image_config("p04_map", fig_map, {'scrollZoom': True, 'displayModeBar': True})
         )
         envgeo_utils.download_map_html_with_help(
             "Download location map HTML",

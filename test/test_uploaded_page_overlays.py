@@ -412,7 +412,7 @@ def test_interactive_3d_figure_controls_follow_view_and_preserve_ranges():
     assert not app.exception
     assert any('Counts include points outside the 3D view' in t for t in _visible_text(app))
     assert any('Plotted can include points outside the 3D view' in t for t in _visible_text(app))
-    assert {'Download 3D figure HTML', 'Download location map HTML'} <= {x.label for x in app.get('download_button')}
+    assert {'Prepare 3D figure HTML', 'Prepare location map HTML'} <= {x.label for x in app.button}
     view = next(item for item in app.radio if item.label == 'Plot type')
     assert next(item.value for item in app.number_input if item.label == 'Marker size') == 3
     assert not any(item.label == 'Longitude minimum' for item in app.number_input)
@@ -564,7 +564,7 @@ def test_interactive_3d_map_depth_counts_match_csv_and_map(monkeypatch):
 
     def capture_download(label, data, *args, **kwargs):
         key = kwargs.get('key', '')
-        if key.startswith('interactive_3d_filtered_'):
+        if key == 'interactive_3d_filtered_uploaded_csv_prepared':
             exports[key] = pd.read_csv(io.BytesIO(data))
         return original_download(label, data, *args, **kwargs)
 
@@ -584,7 +584,10 @@ def test_interactive_3d_map_depth_counts_match_csv_and_map(monkeypatch):
     next(x for x in app.radio if x.label == 'Plot type').set_value('Map-depth-δ18O (Fig.3)')
     app.run(timeout=60)
     assert not app.exception
-    table = exports['interactive_3d_filtered_uploaded_csv'].set_index('Station')
+    exports.clear()
+    app.button(key='interactive_3d_filtered_uploaded_csv').click().run(timeout=60)
+    assert not app.exception
+    table = exports['interactive_3d_filtered_uploaded_csv_prepared'].set_index('Station')
     assert table['Plotted'].to_dict() == {
         'valid-a': True, 'missing-lon': False, 'missing-depth': False, 'valid-b': True,
     }
@@ -596,7 +599,10 @@ def test_interactive_3d_map_depth_counts_match_csv_and_map(monkeypatch):
     next(x for x in app.radio if x.label == 'Custom view type').set_value('Map-depth with custom color')
     app.run(timeout=60)
     assert not app.exception
-    table = exports['interactive_3d_filtered_uploaded_csv'].set_index('Station')
+    exports.clear()
+    app.button(key='interactive_3d_filtered_uploaded_csv').click().run(timeout=60)
+    assert not app.exception
+    table = exports['interactive_3d_filtered_uploaded_csv_prepared'].set_index('Station')
     assert table['Plotted'].to_dict() == {
         'valid-a': True, 'missing-lon': False, 'missing-depth': False, 'valid-b': True,
     }
@@ -616,6 +622,8 @@ def test_interactive_3d_no_valid_map_coordinates_keeps_csv_available():
     app.run(timeout=60)
     assert not app.exception
     assert any('Filtered plot: 0 / 2' in t for t in _visible_text(app))
+    app.button(key='interactive_3d_filtered_uploaded_csv').click().run(timeout=60)
+    assert not app.exception
     assert any(x.label == 'Download filtered uploaded data (CSV)' for x in app.get('download_button'))
 
 
@@ -631,7 +639,7 @@ def test_interactive_3d_standard_color_ranges_with_sparse_values(temperatures, e
     exports = {}
     original_download = st.download_button
     def capture_csv(label, data, *args, **kwargs):
-        if kwargs.get('key') == 'interactive_3d_filtered_uploaded_csv':
+        if kwargs.get('key') == 'interactive_3d_filtered_uploaded_csv_prepared':
             exports['uploaded'] = pd.read_csv(io.BytesIO(data))
         return original_download(label, data, *args, **kwargs)
     monkeypatch.setattr(st, 'download_button', capture_csv)
@@ -652,6 +660,8 @@ def test_interactive_3d_standard_color_ranges_with_sparse_values(temperatures, e
         assert (coloraxis['cmin'], coloraxis['cmax']) == pytest.approx(expected)
     table = next(d.value for d in app.dataframe if 'Plotted' in d.value and len(d.value) == 4)
     assert table['Plotted'].astype(str).tolist() == ['True', 'True', 'True', 'True']
+    app.button(key='interactive_3d_filtered_uploaded_csv').click().run(timeout=60)
+    assert not app.exception
     assert exports['uploaded']['Plotted'].tolist() == [True, True, True, True]
     assert exports['uploaded']['Plot exclusion reason'].isna().all()
 
@@ -1081,7 +1091,7 @@ def test_2d_custom_selection_csv_retains_uploaded_columns(monkeypatch):
         return result
 
     def capture_download(label, data, *args, **kwargs):
-        if kwargs.get('key', '').endswith('_selected_csv'):
+        if kwargs.get('key', '').endswith('_selected_csv_prepared'):
             exports['selected'] = pd.read_csv(io.BytesIO(data))
         return original_download(label, data, *args, **kwargs)
 
@@ -1096,6 +1106,8 @@ def test_2d_custom_selection_csv_retains_uploaded_columns(monkeypatch):
     })
     next(item for item in app.radio if item.label == 'Plot type').set_value('Custom 2D/2.5D plot')
     app.run(timeout=60)
+    assert not app.exception
+    next(b for b in app.button if (b.key or '').endswith('_selected_csv')).click().run(timeout=60)
     assert not app.exception
     selected = exports['selected']
     assert len(selected) == 1
@@ -1352,7 +1364,7 @@ def test_quick_visualizer_supports_shared_uploaded_4d_data(monkeypatch):
     downloads = []
     original_download = st.download_button
     def capture_download(label, data, *args, **kwargs):
-        if kwargs.get("key") == "quick_visualizer_download_filtered":
+        if kwargs.get("key") == "quick_visualizer_download_filtered_prepared":
             downloads.append(data)
         return original_download(label, data, *args, **kwargs)
     monkeypatch.setattr(st, "download_button", capture_download)
@@ -1390,6 +1402,9 @@ def test_quick_visualizer_supports_shared_uploaded_4d_data(monkeypatch):
         if item.label == "Color / fourth dimension (optional)"
     ).value == "Temperature_degC"
     assert len(app.get("plotly_chart")) == 4
+    assert not downloads
+    app.button(key="quick_visualizer_download_filtered").click().run(timeout=60)
+    assert not app.exception
     assert downloads and all(data.startswith(b"\xef\xbb\xbf") for data in downloads)
     saved = pd.read_csv(io.BytesIO(downloads[-1]))
     assert saved["Custom note"].tolist() == ["alpha", "beta", "gamma"]
@@ -1402,7 +1417,7 @@ def test_quick_visualizer_2d_map_enables_mouse_wheel_zoom():
         ROOT / "pages" / "05_[Utils]_User_Data_Check_Quick_Visualizer.py"
     ).read_text(encoding="utf-8")
 
-    assert 'config={"scrollZoom": True, "displayModeBar": True}' in page_text
+    assert '"scrollZoom": True, "displayModeBar": True, "modeBarButtonsToRemove": ["toImage"]' in page_text
 
 
 def test_quick_visualizer_hides_internal_overlap_provenance_columns():
@@ -1438,7 +1453,7 @@ def test_integrated_beta_map_enables_mouse_wheel_zoom():
     map_block = page_text.split("def render_map", 1)[1].split(
         "def render_ts_diagram", 1
     )[0]
-    assert 'config={"scrollZoom": True, "displayModeBar": True}' in map_block
+    assert 'plotly_image_config("p90_map", fig, {"scrollZoom": True, "displayModeBar": True})' in map_block
 
 
 def test_integrated_beta_map_uses_explicit_uploaded_colorscale():

@@ -124,7 +124,8 @@ def test_build_figure_filename_removes_unsafe_characters():
 # Verifies fallback names for empty titles.
 # 空のタイトルでも保存可能なファイル名が作られることを確認する。
 def test_build_figure_filename_uses_fallback_for_empty_text():
-    assert envgeo_utils.build_figure_filename("", "", "png") == "figure.png"
+    import re
+    assert re.fullmatch(r"figure_\d{8}_\d{6}\.png", envgeo_utils.build_figure_filename("", "", "png"))
 
 
 def test_html_filename_includes_local_timestamp(monkeypatch):
@@ -138,6 +139,7 @@ def test_html_filename_includes_local_timestamp(monkeypatch):
     monkeypatch.setattr(envgeo_utils, "datetime", FixedDatetime)
     assert envgeo_utils.build_figure_filename("p04_3d4d", extension="html") == "p04_3d4d_20261211_203045.html"
     assert envgeo_utils.build_figure_filename("plot", "selected", "HTML") == "plot_selected_20261211_203045.html"
+    assert envgeo_utils.build_figure_filename("plot", extension="PNG") == "plot_20261211_203045.png"
     assert envgeo_utils.build_figure_filename("plot", extension="csv") == "plot.csv"
 
 

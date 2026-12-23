@@ -72,6 +72,50 @@ def render_prepared_export(label, data, file_name, mime, *, key, help=None):
         show_prepared_export()
 
 
+def render_prepared_plotly_image(figure, *, key):
+    """Prepare a fresh Plotly figure with an explicit PNG button."""
+    if st.button("Prepare image (PNG)", key=f"{key}_prepare_png"):
+        import base64
+        import binascii
+        from pathlib import Path
+        from uuid import uuid4
+
+        import streamlit.components.v1 as components
+        from plotly.offline import get_plotlyjs
+
+        # Each preparation owns its result, including fragment reruns.
+        export_key = f"{key}_png_{uuid4().hex}"
+        prepare_png = components.declare_component(
+            "envgeo_png", path=str(Path(__file__).with_name("png_export"))
+        )
+
+        @st.dialog("Save prepared image", width="large")
+        def show_prepared_image():
+            st.warning(SAFARI_PNG_NOTICE)
+            st.caption("Adjust the figure if needed, choose Prepare PNG, then Download PNG. Close this dialog before changing page settings.")
+            preview = st.empty()
+            with preview:
+                encoded = prepare_png(
+                    library=get_plotlyjs(), figure=figure.to_json(),
+                    height=int(figure.layout.height or 450), key=export_key,
+                )
+            if encoded:
+                try:
+                    png = base64.b64decode(encoded, validate=True)
+                    if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+                        raise ValueError
+                except (ValueError, TypeError, binascii.Error):
+                    st.error("Invalid PNG. Close this dialog and prepare the image again.")
+                    return
+                preview.empty()
+                st.download_button(
+                    "Download PNG", png, build_figure_filename(key), "image/png",
+                    key=f"{export_key}_download", on_click="ignore",
+                )
+                st.image(png)
+        show_prepared_image()
+
+
 def download_map_html_with_help(label, data, file_name, key, help_text=MAP_HTML_HELP, prepared=False):
     """Place a visible help control beside a map HTML download button. / 地図HTMLの保存ボタンの横にヘルプを表示する。"""
     download_col, help_col, _ = st.columns([3.3, 0.5, 8.2], gap="small", vertical_alignment="center")
@@ -540,9 +584,21 @@ def build_figure_filename(prefix, subtitle=None, extension="png"):
     stem = safe_prefix
     if subtitle is not None and str(subtitle).strip() != "":
         stem += f"_{safe_filename_text(subtitle, fallback='selection')}"
-    if safe_extension == "html":
+    if safe_extension in {"html", "png", "jpg", "jpeg", "svg", "webp"}:
         stem += f"_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     return f"{stem}.{safe_extension}"
+
+
+def plotly_image_config(prefix, figure, options):
+    """Keep the camera filename stable on selection reruns of the same plot."""
+    state_key = f"_camera_export_{prefix}"
+    signature = hash(figure.to_json())
+    previous = st.session_state.get(state_key)
+    if previous is None or previous[0] != signature:
+        previous = (signature, build_figure_filename(prefix).removesuffix(".png"))
+        st.session_state[state_key] = previous
+    return {**options, "toImageButtonOptions": {"filename": previous[1]}}
+
 
 
 
@@ -2892,7 +2948,7 @@ def figure_to_self_contained_html(fig) -> bytes:
     html_str = export_fig.to_html(
         include_plotlyjs=True,
         full_html=True,
-        config=_PLOTLY_HTML_CONFIG,
+        config={**_PLOTLY_HTML_CONFIG, "toImageButtonOptions": {"filename": build_figure_filename("envgeo_plot").removesuffix(".png")}},
         default_width="100%",
         default_height="100%",
     )

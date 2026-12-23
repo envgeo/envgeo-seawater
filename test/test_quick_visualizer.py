@@ -106,6 +106,9 @@ def p05():
     """Load p05 with stubs; restore sys.modules fully after all tests in this module."""
     # Save the state of sys.modules for every stub name *before* installing stubs
     saved = {name: sys.modules.get(name, None) for name in _STUB_NAMES}
+    # Settings modules imported here can retain the stub Streamlit instance.
+    for name in ("envgeo_ts_settings", "envgeo_quick_visualizer_settings", "envgeo_settings_compat"):
+        saved[name] = sys.modules.get(name)
     # Also save the p05 module name itself in case it was already imported
     saved["p05_quick_viz"] = sys.modules.get("p05_quick_viz", None)
 

@@ -1,0 +1,56 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+body{margin:0;font-family:sans-serif}
+button{background:#176b35;color:white;border:0;border-radius:6px;padding:10px 18px;font-size:16px;cursor:pointer}
+button:disabled{opacity:.6}
+</style>
+<button disabled>Prepare PNG</button> <span role="status"></span>
+<div id="plot"></div>
+<script>
+const button=document.querySelector('button'), statusText=document.querySelector('span');
+const plot=document.getElementById('plot');
+function send(type, payload) {
+  parent.postMessage({isStreamlitMessage:true,type:'streamlit:'+type,...payload}, '*');
+}
+let initialized=false;
+window.addEventListener('message', async event=>{
+  if(event.source!==parent || event.data?.type!=='streamlit:render'||initialized)return;
+  initialized=true;
+  const {library,figure,height}=event.data.args;
+  try {
+    const script=document.createElement('script');
+    script.textContent=library;
+    document.head.appendChild(script);
+    const {data,layout}=JSON.parse(figure);
+    let width=layout.width||700;
+    try {
+      const charts=[...parent.document.querySelectorAll('[data-testid="stPlotlyChart"] .js-plotly-plot')];
+      const source=charts.find(c=>c.clientWidth && c.clientHeight===height);
+      if(source)width=source.clientWidth;
+    } catch (_) {}
+    const scale=Math.min(1,document.body.clientWidth/width);
+    const h=Math.round(height*scale);
+    send('setFrameHeight',{height:h+55});
+    await Plotly.newPlot(plot,data,{...layout,width:Math.round(width*scale),height:h,autosize:false},
+      {displaylogo:false,modeBarButtonsToRemove:['toImage']});
+    let revision=0;
+    for(const name of ['plotly_relayout','plotly_restyle'])plot.on(name,()=>revision++);
+    button.disabled=false;
+    button.onclick=async()=>{
+      const current=revision;
+      button.disabled=true;
+      statusText.textContent='Preparing image…';
+      try {
+        const png=await Plotly.toImage(plot,{format:'png',width,height});
+        if(current!==revision)throw Error('Figure changed. Prepare PNG again.');
+        send('setComponentValue',{value:png.split(',')[1],dataType:'json'});
+      } catch(error) {
+        statusText.textContent=error.message;
+        button.disabled=false;
+      }
+    };
+  } catch(error){statusText.textContent=error.message;}
+});
+send('componentReady',{apiVersion:1});
+</script>

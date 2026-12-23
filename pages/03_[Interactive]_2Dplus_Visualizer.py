@@ -596,7 +596,7 @@ def render_coordinate_selection(df, color_col, colorscale, uploaded_style, isoto
     with envgeo_utils.bounded_container(850):
         selection = st.plotly_chart(
             start_in_zoom_mode(fig), key="coordinate_map_event", on_select="rerun",
-            selection_mode=("box", "lasso"), config={"scrollZoom": False, "displayModeBar": True},
+            selection_mode=("box", "lasso"), config=envgeo_utils.plotly_image_config("p03_locations", fig, {"scrollZoom": False, "displayModeBar": True}),
             **({'width': 'content'} if 'width' in envgeo_utils.stretch_width_kwargs(st.plotly_chart)
                else {'use_container_width': False}),
         )
@@ -1307,7 +1307,7 @@ def main():
                 key=f"{key_prefix}_native_selection",
                 on_select="rerun",
                 selection_mode=("box", "lasso"),
-                config={"scrollZoom": False, "displayModeBar": True},
+                config=envgeo_utils.plotly_image_config("p03_xy", fig_xy, {"scrollZoom": False, "displayModeBar": True}),
                 **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
             )
         st.caption(envgeo_utils.SAFARI_PNG_NOTICE)
@@ -1416,7 +1416,7 @@ def main():
         st.plotly_chart(
             fig_map,
             key=f"{key_prefix}_map",
-            config={"scrollZoom": True, "displayModeBar": True},
+            config=envgeo_utils.plotly_image_config("p03_map", fig_map, {"scrollZoom": True, "displayModeBar": True}),
             **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
         )
         envgeo_utils.download_map_html_with_help(
@@ -1609,7 +1609,7 @@ def main():
                 key="ts_native_selection",
                 on_select="rerun",
                 selection_mode=("box", "lasso"),
-                config={"scrollZoom": False, "displayModeBar": True},
+                config=envgeo_utils.plotly_image_config("p03_ts", fig_fixed_TS, {"scrollZoom": False, "displayModeBar": True}),
                 **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
             )
         st.caption(envgeo_utils.SAFARI_PNG_NOTICE)
@@ -1724,7 +1724,7 @@ def main():
         st.plotly_chart(
             fig_ts_map,
             key="3d_visualizer_map_TS",
-            config={'scrollZoom': True, 'displayModeBar': True},
+            config=envgeo_utils.plotly_image_config("p03_ts_map", fig_ts_map, {'scrollZoom': True, 'displayModeBar': True}),
             **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
         )
         envgeo_utils.download_map_html_with_help(
@@ -1866,7 +1866,7 @@ def main():
                 key="d18o_native_selection",
                 on_select="rerun",
                 selection_mode=("box", "lasso"),
-                config={"scrollZoom": False, "displayModeBar": True},
+                config=envgeo_utils.plotly_image_config("p03_d18O", fig_d18O, {"scrollZoom": False, "displayModeBar": True}),
                 **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
             )
         st.caption(envgeo_utils.SAFARI_PNG_NOTICE)
@@ -1962,7 +1962,7 @@ def main():
         st.plotly_chart(
             fig_map_d18o,
             key="3d_visualizer_map_d18O",
-            config={'scrollZoom': True, 'displayModeBar': True},
+            config=envgeo_utils.plotly_image_config("p03_d18O_map", fig_map_d18o, {'scrollZoom': True, 'displayModeBar': True}),
             **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
         )
         envgeo_utils.download_map_html_with_help(

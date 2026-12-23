@@ -19,6 +19,8 @@ shared Data filtering, and simple 2D–4D exploration.
 5. Review **Figure candidates preview and filtered CSV** and **Overview & Quality**. Open **Shared figure controls** for axes, color, palette, missing-color visibility, row limit, and map region; use each tab's controls for settings specific to that view.
 6. Choose a plot or map tab and download its interactive HTML, or download all filtered rows as CSV from the preview or **Data & Export**.
 
+For CSV or HTML, choose **Prepare** and then **Download** in the dialog. For PNG, choose **Prepare image (PNG)** and choose **Prepare PNG** and then **Download PNG** in the dialog. Adjust zoom or camera position there if needed; close the dialog before changing page settings.
+
 ## Depth and the 3D Z axis
 
 When an assigned depth column makes `Depth_m` available, it is selected for the Z axis if you have not chosen a Z axis yourself. Until you set **Reverse Z axis** yourself, it is on for `Depth_m` and off for other Z-axis columns. Your manual Z-axis and reversal choices are retained while the selected column is available. Restoring settings JSON uses the saved Z axis and reversal instead of replacing them with automatic defaults. The geographic 3D map uses the assigned depth column separately.

@@ -1414,7 +1414,7 @@ def main():
         st.plotly_chart(
             fig_map,
             key="sal_d18O_plot",
-            config={'scrollZoom': True, 'displayModeBar': True},
+            config=envgeo_utils.plotly_image_config("p31_salinity_map", fig_map, {'scrollZoom': True, 'displayModeBar': True}),
         )
 
     # =============================================================================

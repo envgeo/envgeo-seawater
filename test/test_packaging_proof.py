@@ -61,6 +61,7 @@ def test_package_declares_required_asset_families():
     assert {
         "CITATION.cff",
         "pages/*.py",
+        "png_export/index.html",
         "coastline/*.csv",
         "coastline/natural_earth_50m_land/*",
         "data/d18O_all.mp4",

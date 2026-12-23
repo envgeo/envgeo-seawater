@@ -617,10 +617,10 @@ def download_figure(figure, filename, key, help_text=None):
     if help_text is not None:
         envgeo_utils.download_map_html_with_help(
             "Download map as HTML", envgeo_utils.figure_to_self_contained_html(figure),
-            envgeo_utils.build_figure_filename(filename, extension="html"), key=key, help_text=help_text,
+            envgeo_utils.build_figure_filename(filename, extension="html"), key=key, help_text=help_text, prepared=True,
         )
         return
-    st.download_button(
+    envgeo_utils.render_prepared_export(
         "Download interactive HTML",
         envgeo_utils.figure_to_self_contained_html(figure),
         envgeo_utils.build_figure_filename(filename, extension="html"),
@@ -664,6 +664,8 @@ def _prepare_quick_z_defaults(numeric_options):
 
 def main():
     """Render the upload-first visualizer / アップロード優先の可視化画面を表示する。"""
+    st.markdown('<style>[data-testid="stElementToolbar"] button[aria-label="Download as CSV"] '
+                '{ display: none !important; }</style>', unsafe_allow_html=True)
     envgeo_utils.page_heading('User Data Check & Quick Visualizer', version)
     st.caption("Check uploaded data for quality and missing values, then explore it as 2D–4D figures. Use the other pages to compare with bundled datasets.")
     quick_settings.apply_pending()
@@ -711,6 +713,7 @@ def main():
         envgeo_utils.data_source_AROUND_JAPAN,
         show_result_count=False,
         show_survey_area_map=False,
+        prepared_downloads=True,
         record_filter_key="quick_visualizer",
         restored_filters=st.session_state.get("quick_visualizer_restored_filters"),
         restore_prefix=(f"quick_visualizer_restore::{st.session_state.get('quick_visualizer_restore_generation', 0)}"
@@ -842,7 +845,7 @@ def main():
             )
             quality_rows = envgeo_utils.get_quality_rows(filtered_df)
             st.caption(f"Quality-flagged rows: {len(quality_rows):,} / {len(filtered_df):,}. See Overview & Quality for details.")
-            st.download_button("Download filtered uploaded data (CSV)", _user_facing_df(filtered_df).to_csv(index=False).encode("utf-8-sig"), "envgeo_seawater_filtered_uploaded_data.csv", "text/csv")
+            envgeo_utils.render_prepared_export("Download filtered uploaded data (CSV)", _user_facing_df(filtered_df).to_csv(index=False).encode("utf-8-sig"), "envgeo_seawater_filtered_uploaded_data.csv", "text/csv", key="quick_visualizer_preview_csv")
 
     # Use shared Streamlit-version-compatible tabs / 対応Streamlit版共通のタブ表示を使う。
     render_tab_style()
@@ -873,7 +876,8 @@ def main():
             st.caption(quick_caption(displayed_df, [x_plot, y_plot], color_column, style))
             if count == 0:
                 st.info("No points can be plotted. Check the selected axes and the missing-color display settings in Shared figure controls.")
-            st.plotly_chart(figure, **envgeo_utils.stretch_width_kwargs(st.plotly_chart))
+            st.plotly_chart(figure, config={"modeBarButtonsToRemove": ["toImage"]}, **envgeo_utils.stretch_width_kwargs(st.plotly_chart))
+            envgeo_utils.render_prepared_plotly_image(figure, key="quick_visualizer_2d")
             download_figure(figure, "integrated_data_2d", "quick_visualizer_download_2d")
     with tab_3d:
         st.subheader("3D / 4D")
@@ -890,7 +894,8 @@ def main():
             "(Shift, Control, or Command) can change drag behavior; details vary by "
             "browser and operating system."
         )
-        st.plotly_chart(figure, **envgeo_utils.stretch_width_kwargs(st.plotly_chart))
+        st.plotly_chart(figure, config={"modeBarButtonsToRemove": ["toImage"]}, **envgeo_utils.stretch_width_kwargs(st.plotly_chart))
+        envgeo_utils.render_prepared_plotly_image(figure, key="quick_visualizer_3d")
         download_figure(figure, "integrated_data_3d_4d", "quick_visualizer_download_3d")
     with tab_map_2d:
         st.subheader("2D Map")
@@ -916,9 +921,10 @@ def main():
             # Enable map zoom with the mouse wheel / マウスホイールで地図をズームする。
             st.plotly_chart(
                 map_figure,
-                config={"scrollZoom": True, "displayModeBar": True},
+                config={"scrollZoom": True, "displayModeBar": True, "modeBarButtonsToRemove": ["toImage"]},
                 **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
             )
+            envgeo_utils.render_prepared_plotly_image(map_figure, key="quick_visualizer_map")
             download_figure(map_figure, "integrated_data_map", "quick_visualizer_download_map", help_text=envgeo_utils.MAP_HTML_HELP)
     with tab_map_3d:
         st.subheader("3D Map (Geographic 3D)")
@@ -964,14 +970,15 @@ def main():
                         "(Shift, Control, or Command) can change drag behavior; details vary by "
                         "browser and operating system."
                     )
-                    st.plotly_chart(figure, **envgeo_utils.stretch_width_kwargs(st.plotly_chart))
+                    st.plotly_chart(figure, config={"modeBarButtonsToRemove": ["toImage"]}, **envgeo_utils.stretch_width_kwargs(st.plotly_chart))
+                    envgeo_utils.render_prepared_plotly_image(figure, key="quick_visualizer_geographic")
                     download_figure(figure, "integrated_data_geographic_3d", "quick_visualizer_download_geographic", help_text=envgeo_utils.COASTLINE_HTML_HELP)
     with tab_data:
         st.subheader("Filtered uploaded dataset")
         st.caption("The table and CSV contain all filtered rows; figures use at most the configured maximum number of rows. This is the same CSV as in the preview above.")
         envgeo_utils.render_csv_download_guidance()
         st.dataframe(envgeo_utils.arrow_display_dataframe(_user_facing_df(filtered_df)), **envgeo_utils.stretch_width_kwargs(st.dataframe))
-        st.download_button("Download filtered uploaded data (CSV)", _user_facing_df(filtered_df).to_csv(index=False).encode("utf-8-sig"), "envgeo_seawater_filtered_uploaded_data.csv", "text/csv", key="quick_visualizer_download_filtered")
+        envgeo_utils.render_prepared_export("Download filtered uploaded data (CSV)", _user_facing_df(filtered_df).to_csv(index=False).encode("utf-8-sig"), "envgeo_seawater_filtered_uploaded_data.csv", "text/csv", key="quick_visualizer_download_filtered")
 
 
     # Save configuration only; the original upload stays outside the JSON.

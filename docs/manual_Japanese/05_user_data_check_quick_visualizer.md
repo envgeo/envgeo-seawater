@@ -1,5 +1,7 @@
 # User Data Check & Quick Visualizer
 
+CSV・HTMLは **Prepare** を押し、表示された画面で **Download** を選びます。PNGは **Prepare image (PNG)** を押し、表示された画面で **Prepare PNG**、続いて **Download PNG** を選んで保存します。拡大や視点を調整する場合は、その画面内で操作してください。ページの設定を変更する前に画面を閉じます。
+
 ## 目的
 
 CSV、XLSX、XLSをアップロードしてから専門的な図を作る前の、公開されたデータ確認・簡易可視化の入口です。メモリ内限定のアップロード、変更可能な座標列の割当、品質・欠損確認、共通Data filtering、簡易2D–4D可視化をまとめています。

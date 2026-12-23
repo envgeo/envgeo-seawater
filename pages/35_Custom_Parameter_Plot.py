@@ -1385,7 +1385,7 @@ def main():
         st.plotly_chart(
             fig_map,
             key=f"custom_plot_location_map::{ref_data}::{x_axis}::{y_axis}",
-            config={"scrollZoom": True, "displayModeBar": True},
+            config=envgeo_utils.plotly_image_config("p35_custom_map", fig_map, {"scrollZoom": True, "displayModeBar": True}),
             **envgeo_utils.stretch_width_kwargs(st.plotly_chart),
         )
 

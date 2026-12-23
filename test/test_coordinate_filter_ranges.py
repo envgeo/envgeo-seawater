@@ -51,6 +51,8 @@ def test_invalid_coordinate_quality_preserves_values_and_flags():
 ])
 def test_shared_filter_preserves_invalid_coordinate_rows(page, export_key, monkeypatch):
     exports = {}
+    prepared = page.startswith(('03_', '04_'))
+    download_key = f'{export_key}_prepared' if prepared else export_key
     original_download = st.download_button
     original_pyplot = st.pyplot
     def capture_figure(fig, *args, **kwargs):
@@ -59,7 +61,7 @@ def test_shared_filter_preserves_invalid_coordinate_rows(page, export_key, monke
         return original_pyplot(fig, *args, **kwargs)
     monkeypatch.setattr(st, 'pyplot', capture_figure)
     def capture(label, data, *args, **kwargs):
-        if kwargs.get('key') == export_key:
+        if kwargs.get('key') == download_key:
             exports['upload'] = pd.read_csv(io.BytesIO(data))
         return original_download(label, data, *args, **kwargs)
     monkeypatch.setattr(st, 'download_button', capture)
@@ -76,6 +78,9 @@ def test_shared_filter_preserves_invalid_coordinate_rows(page, export_key, monke
     if page.startswith('31_'):
         assert '999' not in exports['title']
         assert '135' in exports['title'] and '136' in exports['title']
+    if prepared:
+        app.button(key=export_key).click().run(timeout=120)
+        assert not app.exception
     result = exports['upload']
     assert len(result) == 4
     assert result['Longitude_degE'].iloc[1:3].tolist() == [999., 999.]
@@ -109,7 +114,7 @@ def test_location_extraction_csv_excludes_invalid_coordinates(monkeypatch):
     original_download = st.download_button
 
     def capture(label, data, *args, **kwargs):
-        if kwargs.get('key') == 'interactive_2d_locations_filtered_uploaded_csv':
+        if kwargs.get('key') == 'interactive_2d_locations_filtered_uploaded_csv_prepared':
             exports['upload'] = pd.read_csv(io.BytesIO(data))
         return original_download(label, data, *args, **kwargs)
 
@@ -121,6 +126,8 @@ def test_location_extraction_csv_excludes_invalid_coordinates(monkeypatch):
     next(x for x in app.sidebar.multiselect if x.label == 'Choose datasets').set_value(['Uploaded data'])
     next(x for x in app.radio if x.label == 'Plot type').set_value('Extract sampling data from map')
     app.run(timeout=120)
+    assert not app.exception
+    app.button(key='interactive_2d_locations_filtered_uploaded_csv').click().run(timeout=120)
     assert not app.exception
     result = exports['upload']
     assert result['Plotted'].tolist() == [True, False, False, False]
