@@ -673,7 +673,10 @@ def render_plot_export_visibility_guard(custom_x=None, custom_y=None):
         + filtered("interactive_2d_locations"),
     )
     all_selectors = [selector for group in selectors_by_view for selector in group]
-    rules = [", ".join(all_selectors) + " { display: none !important; }"]
+    # The dialog already holds a snapshot and blocks changes to the page.
+    # Partial key matches must not hide its final Download button.
+    page_selectors = [selector + ':not([role="dialog"] *)' for selector in all_selectors]
+    rules = [", ".join(page_selectors) + " { display: none !important; }"]
     table_selectors = [selector for selector in all_selectors if "table" in selector]
     rules.append(", ".join(selector + ' [data-testid="stElementToolbar"]' for selector in table_selectors)
                  + " { display: none !important; }")
