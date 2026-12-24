@@ -87,8 +87,8 @@ def test_shared_filter_preserves_invalid_coordinate_rows(page, export_key, monke
     assert np.isinf(result['Longitude_degE'].iloc[3])
     assert result['Plotted'].tolist() == [True]*4
     assert 'Longitude_degE' in result['Quality_Flags'].iloc[1]
-    captions = [x.value for x in app.caption]
-    assert any('1 / 4' in str(x) and ('map' in str(x).lower() or 'locations' in str(x).lower()) for x in captions), captions
+    messages = [str(item.value) for item in [*app.markdown, *app.caption]]
+    assert any('1 / 4' in text and ('map' in text.lower() or 'locations' in text.lower()) for text in messages), messages
     map_fig = json.loads(app.get('plotly_chart')[-1].proto.spec)
     uploads = [t for t in map_fig['data'] if t.get('name') in ('Uploaded data', 'Uploaded data (no color value)')]
     assert sum(len(t.get('lat', [])) for t in uploads) == 1

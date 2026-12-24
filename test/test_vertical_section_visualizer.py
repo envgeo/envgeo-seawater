@@ -719,7 +719,7 @@ def test_vertical_section_wide_filter_narrow_corridor_is_not_blocked():
     assert not any("row limit used for interpolation" in text for text in visible)
     assert any(
         "Section input: 5 interpolation candidates" in text
-        for text in [str(item.value) for item in app.caption] + visible
+        for text in [str(item.value) for item in app.markdown] + visible
     )
     assert len(app.get("plotly_chart")) >= 1
 
