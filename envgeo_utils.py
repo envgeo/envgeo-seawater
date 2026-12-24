@@ -3030,7 +3030,13 @@ def standardize_map_colorbars(fig):
     """Keep map colorbars readable over any basemap without shrinking the map. / 地図を縮めず、背景上でも読みやすいカラーバーにする。"""
     style = dict(x=0.98, xanchor="right", y=0.5, yanchor="middle",
                  len=0.7, thickness=15, bgcolor="rgba(255,255,255,0.75)",
-                 bordercolor="rgba(150,150,150,0.5)", borderwidth=1)
+                 bordercolor="rgba(150,150,150,0.5)", borderwidth=1,
+                 # Dark text on the white box, also in Streamlit's dark theme.
+                 # 白い枠の上なので、ダークテーマでも文字は濃色にする。
+                 tickfont=dict(color=LIGHT_FIGURE_INK),
+                 title=dict(font=dict(color=LIGHT_FIGURE_INK)))
+    # Map legends also sit on white boxes / 地図の凡例も白枠のため濃色にする。
+    fig.update_layout(legend_font_color=LIGHT_FIGURE_INK, legend_title_font_color=LIGHT_FIGURE_INK)
     for key in fig.layout:
         if key.startswith("coloraxis") and getattr(fig.layout, key, None) is not None:
             getattr(fig.layout, key).colorbar.update(style)
@@ -3133,6 +3139,9 @@ def apply_standard_map_layout(fig, height=480):
             bgcolor="rgba(255,255,255,0.85)",
             bordercolor="rgba(150,150,150,0.5)",
             borderwidth=1,
+            # Dark text on the white legend box, also in the dark theme.
+            # 白い凡例枠の上なので、ダークテーマでも文字は濃色にする。
+            font=dict(color=LIGHT_FIGURE_INK),
         ),
     )
     return fig
@@ -4592,3 +4601,30 @@ def add_title_space_preserving_axes(fig, gap_inches=0.12, margin_inches=0.12):
     # Include the title when Streamlit or savefig crops to the visible bounds.
     title.set_in_layout(True)
     return extra
+
+
+# Dark text for figures and boxes fixed to white / 白背景固定の図・枠の文字色
+LIGHT_FIGURE_INK = "#262730"
+
+
+def apply_light_figure_ink(fig, ink=LIGHT_FIGURE_INK):
+    """Keep text dark on a Plotly figure whose background is fixed to white.
+
+    Streamlit's default chart theme switches text to a light colour in dark
+    mode, which is unreadable on a white figure.  Call this after the last
+    layout update that sets titles, just before ``st.plotly_chart``.
+    白背景固定の図では、Streamlitのダークテーマで文字が淡色になり読めない。
+    タイトルを設定する最後の更新の後、表示直前に呼び、文字色を濃色に固定する。
+    """
+    fig.update_layout(font_color=ink, title_font_color=ink,
+                      legend_font_color=ink, legend_title_font_color=ink)
+    fig.update_xaxes(tickfont_color=ink, title_font_color=ink)
+    fig.update_yaxes(tickfont_color=ink, title_font_color=ink)
+    for axis in ("xaxis", "yaxis", "zaxis"):
+        fig.update_scenes(**{f"{axis}_tickfont_color": ink, f"{axis}_title_font_color": ink})
+    fig.update_coloraxes(colorbar_tickfont_color=ink, colorbar_title_font_color=ink)
+    for trace in fig.data:
+        marker = getattr(trace, "marker", None)
+        if marker is not None and getattr(marker, "showscale", None):
+            marker.colorbar.update(tickfont=dict(color=ink), title=dict(font=dict(color=ink)))
+    return fig

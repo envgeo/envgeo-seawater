@@ -163,7 +163,9 @@ def standardize_sampling_map_legend(fig):
     fig.add_traces(traces)
     fig.update_layout(showlegend=True, legend=dict(x=0.01, y=0.01, xanchor='left', yanchor='bottom',
                       bgcolor='rgba(255,255,255,0.85)', bordercolor='rgba(150,150,150,0.5)',
-                      borderwidth=1, groupclick='togglegroup'))
+                      borderwidth=1, groupclick='togglegroup',
+                      # Dark text on the white legend box (also dark theme) / 白枠なので濃色文字
+                      font=dict(color='#262730')))
     return fig
 
 

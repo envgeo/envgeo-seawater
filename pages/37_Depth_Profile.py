@@ -1361,7 +1361,7 @@ def main():
     st.subheader("Figure for Publications and Presentations")
     st.markdown("""<style>
     button[data-testid="stPopoverButton"]:has(.stMarkdownColoredBackground) {
-        background-color: #e5f1ff; border: 2px solid #2463a8;
+        background-color: #e5f1ff; color: #16477d; border: 2px solid #2463a8;
     }
     button[data-testid="stPopoverButton"] .stMarkdownColoredBackground {
         background-color: transparent !important;

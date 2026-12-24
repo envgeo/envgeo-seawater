@@ -2190,7 +2190,7 @@ def main():
     # 測線設定と図設定のボタンに同じ書式を適用する。
     st.markdown("""<style>
         button[data-testid="stPopoverButton"]:has(.stMarkdownColoredBackground) {
-            background-color: #e5f1ff; border: 2px solid #2463a8;
+            background-color: #e5f1ff; color: #16477d; border: 2px solid #2463a8;
         }
         button[data-testid="stPopoverButton"] .stMarkdownColoredBackground {
             background-color: transparent !important;

@@ -847,7 +847,7 @@ def main():
             font-size: 1.1rem;
         }
         button[data-testid="stPopoverButton"]:has(.stMarkdownColoredBackground) {
-            background-color: #e5f1ff; border: 2px solid #2463a8;
+            background-color: #e5f1ff; color: #16477d; border: 2px solid #2463a8;
         }
         button[data-testid="stPopoverButton"] .stMarkdownColoredBackground {
             background-color: transparent !important;
@@ -1304,7 +1304,7 @@ def main():
         show_selection_tip(not uploaded_df.empty)
         with envgeo_utils.bounded_container(850):
             selection = st.plotly_chart(
-                start_in_zoom_mode(fig_xy),
+                start_in_zoom_mode(envgeo_utils.apply_light_figure_ink(fig_xy)),
                 key=f"{key_prefix}_native_selection",
                 on_select="rerun",
                 selection_mode=("box", "lasso"),
@@ -1606,7 +1606,7 @@ def main():
         show_selection_tip(not uploaded_df.empty)
         with envgeo_utils.bounded_container(850):
             selection = st.plotly_chart(
-                start_in_zoom_mode(fig_fixed_TS),
+                start_in_zoom_mode(envgeo_utils.apply_light_figure_ink(fig_fixed_TS)),
                 key="ts_native_selection",
                 on_select="rerun",
                 selection_mode=("box", "lasso"),
@@ -1863,7 +1863,7 @@ def main():
         show_selection_tip(not uploaded_df.empty)
         with envgeo_utils.bounded_container(850):
             selection_d18o = st.plotly_chart(
-                start_in_zoom_mode(fig_d18O),
+                start_in_zoom_mode(envgeo_utils.apply_light_figure_ink(fig_d18O)),
                 key="d18o_native_selection",
                 on_select="rerun",
                 selection_mode=("box", "lasso"),

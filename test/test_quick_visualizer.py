@@ -48,6 +48,7 @@ def _make_envgeo_utils_stub():
     eu = types.ModuleType("envgeo_utils")
     eu.QUALITY_FLAG_COLUMN = "_QualityFlag"
     eu.QUALITY_ORIGINAL_VALUE_COLUMN = "_QualityOriginalValue"
+    eu.LIGHT_FIGURE_INK = "#262730"
     # Keep this stub aligned with the shared internal metadata used by page 05.
     # Page 05で参照する共通の内部メタデータ定数をスタブにも用意する。
     eu.OVERLAP_SOURCE_COLUMN = "_EnvGeo_Overlap_Source"

@@ -65,7 +65,7 @@ def render_tab_style():
         """
         <style>
         button[data-testid="stPopoverButton"]:has(.stMarkdownColoredBackground) {
-            background-color: #e5f1ff; border: 2px solid #2463a8;
+            background-color: #e5f1ff; color: #16477d; border: 2px solid #2463a8;
             margin-top: 12px;
         }
         button[data-testid="stPopoverButton"] .stMarkdownColoredBackground {
@@ -367,7 +367,7 @@ def create_2d(dataframe, x_column, y_column, color_column, style, regression, pa
     keep = add_quick_traces(figure, dataframe, [x_column, y_column], color_column, style, palette_label, "2d")
     if regression:
         add_regression(figure, dataframe.loc[keep], x_column, y_column)
-    figure.update_layout(title="2D scatter plot", xaxis_title=x_column, yaxis_title=y_column, height=720, margin={"r": 30, "l": 30, "b": 130, "t": 45}, legend={"x": 0.02, "y": 0.98, "bgcolor": "rgba(255,255,255,0.75)"})
+    figure.update_layout(title="2D scatter plot", xaxis_title=x_column, yaxis_title=y_column, height=720, margin={"r": 30, "l": 30, "b": 130, "t": 45}, legend={"x": 0.02, "y": 0.98, "bgcolor": "rgba(255,255,255,0.75)", "font": {"color": envgeo_utils.LIGHT_FIGURE_INK}})
     return figure, int(keep.sum())
 
 
@@ -377,7 +377,7 @@ def create_3d(dataframe, x_column, y_column, z_column, color_column, style, reve
     keep = add_quick_traces(figure, dataframe, [x_column, y_column, z_column], color_column, style, palette_label, "3d")
     figure.update_layout(
         title="3D / 4D scatter plot",
-        legend={"x": 0.02, "y": 0.98, "bgcolor": "rgba(255,255,255,0.75)"},
+        legend={"x": 0.02, "y": 0.98, "bgcolor": "rgba(255,255,255,0.75)", "font": {"color": envgeo_utils.LIGHT_FIGURE_INK}},
         scene={"xaxis_title": x_column, "yaxis_title": y_column, "zaxis_title": z_column, "zaxis": {"autorange": "reversed"} if reverse_z else {}},
         height=780, margin={"r": 20, "l": 10, "b": 110, "t": 45},
     )
@@ -514,12 +514,15 @@ def create_geographic(
     add_quick_traces(figure, dataframe, columns, color_column, map_style, palette_label, "3d", geographic=True)
     figure.update_layout(
         title="Geographic 3D view",
-        legend={"x": 0.02, "y": 0.98, "bgcolor": "rgba(255,255,255,0.75)"},
+        legend={"x": 0.02, "y": 0.98, "bgcolor": "rgba(255,255,255,0.75)", "font": {"color": envgeo_utils.LIGHT_FIGURE_INK}},
         scene=scene,
         template="plotly_white",
         paper_bgcolor="#ffffff",
         height=740, margin={"r": 20, "l": 10, "b": 110, "t": 45},
     )
+    # White background is fixed; keep text dark in the dark theme too.
+    # 白背景固定のため、ダークテーマでも文字色を濃色に固定する。
+    envgeo_utils.apply_light_figure_ink(figure)
     return figure, len(rows)
 
 
@@ -562,7 +565,7 @@ def create_2d_map(dataframe, color_column, palette_label, region_label, map_mode
         "height": 550,
         "mapbox": {"center": {"lat": center_lat, "lon": center_lon}, "zoom": zoom},
         "margin": {"l": 0, "r": 0, "t": 10, "b": 100},
-        "legend": {"x": 0.02, "y": 0.98, "bgcolor": "rgba(255,255,255,0.75)"},
+        "legend": {"x": 0.02, "y": 0.98, "bgcolor": "rgba(255,255,255,0.75)", "font": {"color": envgeo_utils.LIGHT_FIGURE_INK}},
     }
     figure.update_layout(**layout_updates)
     return figure, len(display)
