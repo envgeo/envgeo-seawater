@@ -139,7 +139,7 @@ DATA_FILTERING_LABEL = "Data filtering"
 MANUAL_FILTER_APPLY_NOTE = (
     ":red[Change filters, then click **Apply settings** above or below.]"
 )
-AUTO_APPLY_NOTE = ":blue[Changes in this section are applied automatically.]"
+AUTO_APPLY_NOTE = "Changes in this section are applied automatically."
 MAP_AREA_HELP_TEXT = "Map center, extent, colormap, and figure settings can be adjusted in the sidebar."
 AREA_FILTER_MANUAL = "Manual / full data range"
 AREA_FILTER_HELP_TEXT = (

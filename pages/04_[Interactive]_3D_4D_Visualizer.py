@@ -394,7 +394,7 @@ def main():
     figure_heading = st.empty()
     with st.popover(":blue-background[**Figure controls (click to open)**]", **envgeo_utils.stretch_width_kwargs(st.popover)):
         with st.container(height=300, border=False, key="interactive_3d_figure_controls"):
-            st.caption(":blue[**Changes in this section are applied automatically. Scroll to see all settings.**]")
+            st.caption(f"{envgeo_utils.AUTO_APPLY_NOTE} Scroll to see all settings.")
             # Resolve selected figure and data / 選択した図とデータを決定する。
             custom_mode = None
             custom_x = custom_y = custom_z = custom_color = None
@@ -798,15 +798,15 @@ def main():
         )
 
     def show_empty_plot():
-        st.caption(f":blue[Filtered plot: 0 / {len(df1):,} plotted "
-                   f"({len(df1):,} excluded; see filtered datasets for reasons).]")
+        st.caption(f"Filtered plot: 0 / {len(df1):,} plotted "
+                   f"({len(df1):,} excluded; see filtered datasets for reasons).")
         if 'Dataset' in df1.columns:
             upload_total = int(df1['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL).sum())
             if upload_total:
                 st.caption(f"Uploaded data: 0 / {upload_total:,} plotted in the 3D figure.")
         st.info("No rows have the valid values required for the selected 3D figure.")
         st.subheader("Sampling Location Map")
-        st.caption(":blue[Map locations: 0 / 0 3D-plot rows have valid coordinates.]")
+        st.caption("Map locations: 0 / 0 3D-plot rows have valid coordinates.")
         st.info("No 3D-plot rows are available for the sampling location map.")
         show_current_filtered_tables()
 
@@ -1516,11 +1516,11 @@ def main():
         upload_plotted = int(df_map['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL).sum())
         if upload_total:
             plot_count_text += f" Uploaded data: {upload_plotted:,} / {upload_total:,} plotted in the 3D figure."
-    st.caption(f":blue[{plot_count_text}]")
+    st.caption(plot_count_text)
     if df_map.empty:
         st.info("No rows have the valid values required for the selected 3D figure.")
         st.subheader("Sampling Location Map")
-        st.caption(":blue[Map locations: 0 / 0 3D-plot rows have valid coordinates.]")
+        st.caption("Map locations: 0 / 0 3D-plot rows have valid coordinates.")
         st.info("No 3D-plot rows are available for the sampling location map.")
         show_current_filtered_tables()
         return
@@ -1663,8 +1663,8 @@ def main():
     st.divider()
     st.subheader("Sampling Location Map")
     map_plot_df = df_map.loc[valid_location_coordinates(df_map)].copy()
-    st.caption(f":blue[Map locations: {len(map_plot_df):,} / {len(df_map):,} "
-               "3D-plot rows have valid coordinates.]")
+    st.caption(f"Map locations: {len(map_plot_df):,} / {len(df_map):,} "
+               "3D-plot rows have valid coordinates.")
     if 'Dataset' in df_map.columns:
         map_upload_total = int(df_map['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL).sum())
         map_upload_count = int(map_plot_df['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL).sum())
