@@ -1374,7 +1374,7 @@ def main():
                     **envgeo_utils.stretch_width_kwargs(st.popover)):
         control_body = st.container(height=240, border=False, key="depth_profile_figure_controls")
         with control_body:
-            st.caption(":blue[**Changes in this section are applied automatically. Scroll to see all settings.**]")
+            st.markdown(envgeo_utils.AUTO_APPLY_SCROLL_NOTE)
             st.markdown("**Display**")
             # Display controls / 図の表示設定
             display_left, display_right = st.columns(2)
@@ -1877,7 +1877,7 @@ def main():
                     df_add_valid = finite_profile_rows(df_add_no_gap, X_data).reset_index(drop=True)
                     excluded_add = len(df_add_no_gap) - len(df_add_valid)
                     visible_ref = profile_visibility(df_add_no_gap, X_data, show_unconnected, inferred_lookup=filtered_inferred_lookup, inferred_sources=inferred_sources)
-                    profile_summary.caption(
+                    profile_summary.markdown(
                         f":blue[Selected profile: {int(visible_ref.sum()):,} / {len(df_add_no_gap):,} plotted "
                         "(others lack valid values or are hidden by display settings).]"
                     )
@@ -1958,18 +1958,18 @@ def main():
                     outline_color="black", outline_width=0.0, line_width=0.6, line_style="-",
                 )
             if inferred_sources:
-                profile_details.caption(":blue[Profiles are grouped before filtering. Dates or IDs may be incomplete; time differences and repeated depths can indicate separate observations. Continuous surface observations are not connected.]")
+                profile_details.markdown(":blue[Profiles are grouped before filtering. Dates or IDs may be incomplete; time differences and repeated depths can indicate separate observations. Continuous surface observations are not connected.]")
             # Time gaps are informational; the data do not establish a cast cutoff.
             # 時刻差は注意表示のみとし、未検証の閾値でキャストを分けない。
             time_spans = (count_profile_time_spans(df1, X_data, filtered_inferred_lookup, inferred_sources)
                           + count_profile_time_spans(uploaded_df, X_data))
             if time_spans:
-                profile_details.caption(f":blue[{time_spans:,} filtered profile candidate(s) span over one hour in recorded clock times. Check whether these are separate observations.]")
+                profile_details.markdown(f":blue[{time_spans:,} filtered profile candidate(s) span over one hour in recorded clock times. Check whether these are separate observations.]")
             point_state = "shown" if show_unconnected else "hidden"
             if ref_missing or upload_missing:
-                profile_details.caption(f":blue[Points {point_state} without connecting lines due to incomplete observation identifiers: {ref_missing:,} reference; {upload_missing:,} uploaded.]")
+                profile_details.markdown(f":blue[Points {point_state} without connecting lines due to incomplete observation identifiers: {ref_missing:,} reference; {upload_missing:,} uploaded.]")
             if ref_ambiguous or upload_ambiguous:
-                profile_details.caption(f":blue[Points {point_state} without connecting lines because repeated depths make grouping ambiguous: {ref_ambiguous:,} reference; {upload_ambiguous:,} uploaded.]")
+                profile_details.markdown(f":blue[Points {point_state} without connecting lines because repeated depths make grouping ambiguous: {ref_ambiguous:,} reference; {upload_ambiguous:,} uploaded.]")
             if ref_assumed or upload_assumed or (plot_all_data and background_assumed):
                 profile_details.caption(":gray[Without a profile ID, matching site, cruise and date are assumed to describe one profile. Repeated casts on the same day may require a profile ID.]")
 
@@ -2067,7 +2067,7 @@ def main():
 
         if not uploaded_df.empty and {X_data, "Depth_m"}.issubset(uploaded_df.columns):
             _ud_excluded = len(uploaded_df) - uploaded_depth_plot_count
-            st.caption(
+            st.markdown(
                 f":blue[Uploaded overlay: {uploaded_depth_plot_count:,} / "
                 f"{len(uploaded_df):,} plotted"
                 + (f" ({_ud_excluded:,} excluded due to missing values or display settings)." if _ud_excluded else ".")
@@ -2124,7 +2124,7 @@ def main():
     missing_map_coords = reference_map_stats["missing_coordinates"] + uploaded_map_stats["missing_coordinates"]
     fallback_map_coords = reference_map_stats["fallback"] + uploaded_map_stats["fallback"]
     st.caption("The map shows one shallowest valid-coordinate sample per filtered profile; unconnected points are included when enabled. Background profiles are not included.")
-    st.caption(f":blue[Map profiles and points: {map_items_shown:,} / {map_items_total:,} "
+    st.markdown(f":blue[Map profiles and points: {map_items_shown:,} / {map_items_total:,} "
                f"({len(_valid_coords_df):,} reference; {len(uploaded_map_df):,} uploaded).]")
     if missing_map_coords:
         st.caption(f":gray[{missing_map_coords:,} profile(s) or point(s) have no valid coordinates and are omitted.]")

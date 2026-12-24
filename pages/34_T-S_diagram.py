@@ -237,7 +237,7 @@ def main():
     ):
         # Keep the popover compact / 設定欄の高さを抑えてスクロール可能にする。
         with st.container(height=240, border=False, key="ts_figure_controls"):
-            st.caption(":blue[**Changes in this section are applied automatically. Scroll to see all settings.**]")
+            st.markdown(envgeo_utils.AUTO_APPLY_SCROLL_NOTE)
             st.markdown("**Display**")
             # -----------------------------------------------------------------------------
             # Figure options / 図の表示オプション
@@ -522,12 +522,12 @@ def main():
         upload_plotted = int(pd.to_numeric(uploaded_ts[ts_color_by], errors="coerce").notna().sum())
     total_rows = len(df1) + len(uploaded_df)
     plotted_rows = len(df_fig_add) + upload_plotted
-    plot_notice.caption(
+    plot_notice.markdown(
         f":blue[Filtered plot: {plotted_rows:,} / {total_rows:,} plotted "
         f"({total_rows - plotted_rows:,} excluded; see filtered datasets for reasons).]"
     )
     if not uploaded_df.empty:
-        plot_notice.caption(
+        plot_notice.markdown(
             f":blue[Uploaded overlay: {upload_plotted:,} / {len(uploaded_df):,} "
             f"plotted ({len(uploaded_df) - upload_plotted:,} excluded; see filtered datasets for reasons).]"
         )
@@ -655,7 +655,7 @@ def main():
             color_valid = color_values.notna()
 
             if color_valid.any():
-                plot_notice.caption(
+                plot_notice.markdown(
                     f":blue[T-S color: {color_valid.sum():,} / {len(df_fig_add):,} "
                     f"filtered samples have {ts_color_by} values.]"
                 )
@@ -1074,7 +1074,7 @@ def main():
                 )
         if not uploaded_df.empty:
             if uploaded_map_count:
-                st.caption(
+                st.markdown(
                     f":blue[Uploaded locations: {uploaded_map_count:,} / "
                     f"{len(uploaded_df):,} plotted on the map.]"
                 )

@@ -80,7 +80,7 @@ def test_bundled_settings_roundtrip(monkeypatch, direct_settings_download_for_ex
     assert saved['display']['ts_reverse_colormap'] is True
     assert saved['filters']['selected_dataset']
     assert len(saved['filters']['selected_dataset']) == 1
-    count_before = [x.value for x in app.caption if 'Filtered plot:' in str(x.value)]
+    count_before = [x.value for x in app.markdown if 'Filtered plot:' in str(x.value)]
     assert count_before
     saved_bytes = captured['json']
     next(x for x in app.selectbox if x.label == 'Density contour interval (approx. σ0)').set_value(2.0)
@@ -102,7 +102,7 @@ def test_bundled_settings_roundtrip(monkeypatch, direct_settings_download_for_ex
     assert next(x.value for x in app.checkbox if x.label == 'Reverse colormap') is True
     assert next(x.value for x in app.number_input if x.label == 'Color minimum') == 1.0
     assert json.loads(captured['json'])['filters'] == saved['filters']
-    assert [x.value for x in app.caption if 'Filtered plot:' in str(x.value)] == count_before
+    assert [x.value for x in app.markdown if 'Filtered plot:' in str(x.value)] == count_before
     changed = dict(saved, app_version='different-version')
     upload['bytes'] = json.dumps(changed).encode()
     app.run(timeout=120)

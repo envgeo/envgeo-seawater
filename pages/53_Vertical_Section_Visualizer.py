@@ -2208,7 +2208,7 @@ def main():
         ":blue-background[**Section controls (click to open)**]",
         **envgeo_utils.stretch_width_kwargs(st.popover),
     ):
-        st.caption("Changes in this section are applied automatically.")
+        st.markdown(envgeo_utils.AUTO_APPLY_NOTE)
         # Read the current mode before rendering its selector at the bottom.
         # 下部に表示する方式選択の現在値を先に使って入力欄を決める。
         x_axis_option = None
@@ -2316,7 +2316,7 @@ def main():
         )
 
     if section_mode == "Axis-based":
-        st.caption(":blue[Section mode: Axis-based]")
+        st.markdown(":blue[Section mode: Axis-based]")
 
     # -------------------------------------------------------------------------
     # Empty-selection guard / 空の選択に対する保護
@@ -2585,7 +2585,7 @@ def main():
     section_pending = section_mode == "A-B section" and not section_ready_for_plot
     uploaded_plot_status = None
     if section_pending:
-        st.caption(":blue[Section input: pending — apply a drawn A-B line to determine the rows.]")
+        st.markdown(":blue[Section input: pending — apply a drawn A-B line to determine the rows.]")
     else:
         section_datasets = df_section.get("Dataset", pd.Series(index=df_section.index, dtype=object))
         uploaded_input_count = int(section_datasets.eq(envgeo_utils.UPLOADED_DATA_LABEL).sum())
@@ -2593,13 +2593,13 @@ def main():
         unknown_month_count = int(section_month_mask(df_section).sum())
         years = pd.to_numeric(df_section.get("Year", pd.Series(index=df_section.index, dtype=float)), errors="coerce")
         unknown_year_count = int(years.isna().sum())
-        st.caption(
+        st.markdown(
             f":blue[Section input: {len(df_section):,} interpolation candidates "
             f"({reference_input_count:,} reference; {uploaded_input_count:,} uploaded).] "
             f"Unknown month: {unknown_month_count:,}; year: {unknown_year_count:,}."
         )
         if not uploaded_df.empty and not include_uploaded_in_section:
-            st.caption(
+            st.markdown(
                 f":blue[Uploaded points for overlay only: {len(uploaded_overlay_section):,} candidates; "
                 "not used in interpolation.]"
             )
@@ -2607,12 +2607,12 @@ def main():
             # Offer a next step without guessing which missing value caused exclusion.
             # 除外原因を断定せず、確認すべき設定を示す。
             if df_section_source.empty:
-                st.caption(":blue[No section inputs are eligible. Check filters, required columns, and the unknown-month setting.]")
+                st.markdown(":blue[No section inputs are eligible. Check filters, required columns, and the unknown-month setting.]")
             elif section_mode == "A-B section":
-                st.caption(":blue[No section inputs are inside the corridor. Check the A-B line and corridor width.]")
+                st.markdown(":blue[No section inputs are inside the corridor. Check the A-B line and corridor width.]")
             else:
-                st.caption(":blue[No section inputs are available. Check the selected axis and required values.]")
-        st.caption(
+                st.markdown(":blue[No section inputs are available. Check the selected axis and required values.]")
+        st.markdown(
             ":blue[Section interpolation may combine observations from different seasons, "
             "years or cruises. Check the filters, especially for temperature.]"
         )
@@ -2642,17 +2642,17 @@ def main():
             )
             if not section_pending and uploaded_section.empty:
                 if uploaded_section_source.empty:
-                    st.caption(
+                    st.markdown(
                         ":blue[No uploaded rows are eligible. Check Uploaded data columns "
                         "in the sidebar and the unknown-month setting in Section controls.]"
                     )
                 elif section_mode == "A-B section":
-                    st.caption(
+                    st.markdown(
                         ":blue[No eligible uploaded rows are inside the corridor. "
                         "Check the A-B line and corridor width in Section controls.]"
                     )
                 else:
-                    st.caption(
+                    st.markdown(
                         ":blue[No uploaded rows are available for this section. "
                         "Check the selected axis and uploaded column mappings.]"
                     )
@@ -2688,7 +2688,7 @@ def main():
     ):
         figure_controls = st.container(height=240, border=False, key="vertical_section_figure_controls")
         with figure_controls:
-            st.caption(":blue[**Changes in this section are applied automatically. Scroll to see all settings.**]")
+            st.markdown(envgeo_utils.AUTO_APPLY_SCROLL_NOTE)
             st.markdown("**Plot parameter**")
             target_col = st.selectbox(
                 "Target parameter",
@@ -3104,14 +3104,14 @@ def main():
             bottom_unavailable = show_seafloor and (bottom_profile is None or not np.isfinite(bottom_profile).all())
             if show_seafloor and bottom_is_observed and bottom_profile is not None and np.isfinite(bottom_profile).any():
                 if section_mode == "Axis-based" and bathy_source != BATHY_SOURCE_OBSERVED:
-                    st.caption(":blue[Axis-based sections use observed deepest samples; the selected bathymetry source is not used. This approximate line is not the actual seafloor.]")
+                    st.markdown(":blue[Axis-based sections use observed deepest samples; the selected bathymetry source is not used. This approximate line is not the actual seafloor.]")
                 else:
-                    st.caption(":blue[The line connects observed deepest samples as an approximation; it is not the actual seafloor.]")
+                    st.markdown(":blue[The line connects observed deepest samples as an approximation; it is not the actual seafloor.]")
             if bottom_unavailable:
-                st.caption(":blue[Shaded bands indicate where seafloor is unavailable. Values remain visible, but may be below the actual seafloor; interpret with care.]")
+                st.markdown(":blue[Shaded bands indicate where seafloor is unavailable. Values remain visible, but may be below the actual seafloor; interpret with care.]")
             extrapolation_notice = section_extrapolation_notice(extrapolated_mask, nearest_only)
             if extrapolation_notice:
-                st.caption(f":blue[{extrapolation_notice}]")
+                st.markdown(f":blue[{extrapolation_notice}]")
             initial_plot_bounds = section_plot_bounds(
                 xi, yi, df_section, uploaded_overlay_section, uploaded_style, plot_depth_max
             )
@@ -3189,7 +3189,7 @@ def main():
                 )
                 outside_count = int(classified["Within plot range"].eq(False).sum())
                 if outside_count:
-                    range_notice.caption(
+                    range_notice.markdown(
                         f":blue[Uploaded points: {len(classified):,} added to the plot; "
                         f"{outside_count:,} outside the initial axis range.]",
                         help="Point centres are compared with the initial horizontal and depth axis limits. Zoom and legend changes are not reflected.",

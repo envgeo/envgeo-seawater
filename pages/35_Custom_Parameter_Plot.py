@@ -438,7 +438,7 @@ def main():
     with st.popover(":blue-background[**Figure controls (click to open)**]",
                     **envgeo_utils.stretch_width_kwargs(st.popover)):
         with st.container(height=240, border=False, key="custom_plot_figure_controls"):
-            st.caption(":blue[**Changes in this section are applied automatically. Scroll to see all settings.**]")
+            st.markdown(envgeo_utils.AUTO_APPLY_SCROLL_NOTE)
             st.markdown("**Display**")
             display_col1, display_col2 = st.columns([1, 1])
             with display_col1:
@@ -708,13 +708,13 @@ def main():
     uploaded_excluded_count = len(uploaded_df) - len(uploaded_plot)
     total_rows = len(df_filtered) + len(uploaded_df)
     plotted_rows = len(df_plot) + len(uploaded_plot)
-    plot_notice.caption(
+    plot_notice.markdown(
         f":blue[Filtered plot: {plotted_rows:,} / {total_rows:,} plotted "
         f"({total_rows - plotted_rows:,} excluded; see filtered datasets for reasons).]"
     )
 
     if not uploaded_df.empty:
-        plot_notice.caption(
+        plot_notice.markdown(
             f":blue[Uploaded overlay: {len(uploaded_plot):,} / {len(uploaded_df):,} "
             f"plotted ({uploaded_excluded_count:,} excluded due to missing or invalid "
             "selected parameter values or plot settings).]"
@@ -1193,7 +1193,7 @@ def main():
     uploaded_map_df = valid_map_rows(uploaded_df)
     # Count rows independently of scatter requirements / 散布図と独立に地点数を数える。
     map_total = len(reference_map_df) + len(uploaded_map_df)
-    st.caption(f":blue[Map locations: {map_total:,} / {total_rows:,} filtered rows "
+    st.markdown(f":blue[Map locations: {map_total:,} / {total_rows:,} filtered rows "
                f"({len(reference_map_df):,} reference; {len(uploaded_map_df):,} uploaded).]")
     if reference_map_df.empty and uploaded_map_df.empty:
         st.info(
@@ -1341,7 +1341,7 @@ def main():
                                              bgcolor="rgba(255,255,255,0.75)")
         if not uploaded_df.empty:
             if uploaded_map_count:
-                st.caption(
+                st.markdown(
                     f":blue[Uploaded locations: {uploaded_map_count:,} / "
                     f"{len(uploaded_df):,} plotted on the sampling location map.]"
                 )

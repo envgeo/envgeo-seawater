@@ -742,7 +742,7 @@ def main():
     # These settings are shared by the figure tabs; geographic-only controls are
     # kept beside their corresponding figure.
     with st.popover(":blue-background[**Shared figure controls (click to open)**]", **envgeo_utils.stretch_width_kwargs(st.popover)):
-        st.caption(envgeo_utils.AUTO_APPLY_NOTE)
+        st.markdown(envgeo_utils.AUTO_APPLY_NOTE)
         st.markdown("**Axes**")
         x_default = "Salinity" if "Salinity" in numeric_options else numeric_options[0]
         y_default = "d18O" if "d18O" in numeric_options else numeric_options[min(1, len(numeric_options) - 1)]
@@ -819,7 +819,7 @@ def main():
     displayed_df, sampled = sample_rows(filtered_df, int(maximum_rows))
     with summary_container:
         st.subheader("Filtered uploaded data")
-        st.write(f"{len(filtered_df):,} uploaded rows available")
+        st.markdown(f":blue[{len(filtered_df):,} uploaded rows available]")
         if sampled:
             shown_uploads = int(displayed_df[_ORIGIN_COL].eq("User-uploaded data").sum()) if _ORIGIN_COL in displayed_df else 0
             st.info(
@@ -835,8 +835,8 @@ def main():
                     "The filtered CSV still contains all filtered rows."
                 )
         else:
-            st.caption(
-                f"Figure candidates: all {len(displayed_df):,} filtered rows "
+            st.markdown(
+                f":blue[Figure candidates: all {len(displayed_df):,} filtered rows.] "
                 f"(Maximum plotted rows: {int(maximum_rows):,}; adjustable up to 50,000)."
             )
         with st.expander("Figure candidates preview and filtered CSV", expanded=False):
@@ -876,7 +876,7 @@ def main():
         else:
             figure, count = create_2d(displayed_df, x_plot, y_plot, color_column, style, show_regression, palette_label)
             envgeo_utils.apply_plotly_isotope_labels(figure, isotope_style)
-            st.caption(quick_caption(displayed_df, [x_plot, y_plot], color_column, style))
+            st.markdown(f":blue[{quick_caption(displayed_df, [x_plot, y_plot], color_column, style)}]")
             if count == 0:
                 st.info("No points can be plotted. Check the selected axes and the missing-color display settings in Shared figure controls.")
             st.plotly_chart(figure, config={"modeBarButtonsToRemove": ["toImage"]}, **envgeo_utils.stretch_width_kwargs(st.plotly_chart))
@@ -888,7 +888,7 @@ def main():
             reverse_z = st.checkbox("Reverse Z axis", **widget_default("quick_visualizer_reverse_z", "Depth_m" in z_column), key="quick_visualizer_reverse_z", on_change=_mark_quick_choice, args=("quick_visualizer_reverse_z_explicit",))
         figure, count = create_3d(displayed_df, x_column, y_column, z_column, color_column, style, reverse_z, palette_label)
         envgeo_utils.apply_plotly_isotope_labels(figure, isotope_style)
-        st.caption(quick_caption(displayed_df, [x_column, y_column, z_column], color_column, style))
+        st.markdown(f":blue[{quick_caption(displayed_df, [x_column, y_column, z_column], color_column, style)}]")
         if count == 0:
             st.info("No points can be plotted. Check the selected axes and the missing-color display settings in Shared figure controls.")
         st.caption(
@@ -915,7 +915,7 @@ def main():
             st.info("Plotted: 0 / " + f"{len(displayed_df):,} candidate rows. Assign longitude and latitude columns to enable the 2D map.")
         else:
             map_figure, map_count = create_2d_map(displayed_df, color_column, palette_label, geographic_region, _eff_05, style)
-            st.caption(quick_caption(displayed_df, map_columns, color_column, style, geographic=True))
+            st.markdown(f":blue[{quick_caption(displayed_df, map_columns, color_column, style, geographic=True)}]")
             st.caption("Plotted counts eligible locations, including those outside the current map view.")
             if map_figure is None:
                 st.info("No locations can be plotted. Check the longitude and latitude columns and the missing-color display settings in Shared figure controls.")
@@ -961,7 +961,10 @@ def main():
             except Exception as exc:
                 st.warning(f"Geographic 3D view could not be created: {exc}")
             else:
-                st.caption(quick_caption(displayed_df, ["Longitude_degE", "Latitude_degN", "Depth_m"], color_column, style, geographic=True))
+                plotted_note = quick_caption(
+                    displayed_df, ["Longitude_degE", "Latitude_degN", "Depth_m"], color_column, style, geographic=True,
+                )
+                st.markdown(f":blue[{plotted_note}]")
                 st.caption("Plotted counts eligible locations, including those outside the current map view.")
                 if count == 0:
                     st.info("No locations can be plotted. Check the longitude, latitude and depth columns and the missing-color display settings in Shared figure controls.")

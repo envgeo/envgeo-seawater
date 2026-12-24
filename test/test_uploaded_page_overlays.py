@@ -733,7 +733,7 @@ def test_ts_upload_only_color_counts_missing_values(monkeypatch):
         return original_download(label, data, *args, **kwargs)
     monkeypatch.setattr(st, 'download_button', capture_csv)
     def check_counts(app):
-        captions = [x.value for x in app.caption]
+        captions = [x.value for x in app.markdown]
         counts = [x for x in captions if 'Filtered plot:' in str(x) or 'Uploaded overlay:' in str(x)]
         assert 'Filtered plot:' in counts[0] and 'Uploaded overlay:' in counts[1]
         reference = captured['ts_diagram_filtered_reference_csv']
@@ -2007,7 +2007,7 @@ def test_custom_plot_figure_controls_keep_size_by_defaults():
     assert next(item.value for item in app.number_input if item.label == 'Scatter outline width') == 0.5
     assert next(item.value for item in app.checkbox if item.label == 'Show figure title') is True
     assert next(item.value for item in app.checkbox if item.label == 'Regression line') is False
-    assert any('Filtered plot:' in str(item.value) for item in app.caption)
+    assert any('Filtered plot:' in str(item.value) for item in app.markdown)
     next(item for item in app.selectbox if item.label == 'Size by').set_value('Depth_m')
     next(item for item in app.checkbox if item.label == 'Show figure title').set_value(False)
     app.run(timeout=60)
@@ -2074,11 +2074,11 @@ def test_custom_plot_count_matches_separate_csv(monkeypatch):
     assert not app.exception
     ref = exports['custom_parameter_plot_filtered_reference_csv']
     up = exports['custom_parameter_plot_filtered_uploaded_csv']
-    caption = next(item.value for item in app.caption if 'Filtered plot:' in item.value)
+    caption = next(item.value for item in app.markdown if 'Filtered plot:' in item.value)
     match = re.search(r'Filtered plot: ([\d,]+) / ([\d,]+)', caption)
     assert int(match[1].replace(',', '')) == int(ref['Plotted'].sum() + up['Plotted'].sum())
     assert int(match[2].replace(',', '')) == len(ref) + len(up)
-    assert any(f"Uploaded overlay: {int(up['Plotted'].sum())} / {len(up)}" in str(item.value) for item in app.caption)
+    assert any(f"Uploaded overlay: {int(up['Plotted'].sum())} / {len(up)}" in str(item.value) for item in app.markdown)
 
 
 def test_custom_plot_toggle_uploaded_missing_color_matches_csv(monkeypatch):
@@ -2108,7 +2108,7 @@ def test_custom_plot_toggle_uploaded_missing_color_matches_csv(monkeypatch):
     up = exports["custom_parameter_plot_filtered_uploaded_csv"]
     assert len(up) == 2 and up["Plotted"].sum() == 1
     assert "hidden by plot settings" in up.loc[~up["Plotted"], "Plot exclusion reason"].iloc[0]
-    assert any("Uploaded overlay: 1 / 2 plotted" in str(x.value) for x in app.caption)
+    assert any("Uploaded overlay: 1 / 2 plotted" in str(x.value) for x in app.markdown)
 
 
 def test_custom_plot_missing_color_toggle_regression_and_counts(monkeypatch):
@@ -2134,7 +2134,7 @@ def test_custom_plot_missing_color_toggle_regression_and_counts(monkeypatch):
     assert not app.exception
     def result():
         note = " ".join(t.get_text() for t in figures[-1].texts)
-        count = next(x.value for x in app.caption if "Filtered plot:" in x.value)
+        count = next(x.value for x in app.markdown if "Filtered plot:" in x.value)
         return int(re.search(r"N = (\d+)", note).group(1)), count
     before_n, before_count = result()
     assert before_n == 3 and "Filtered plot: 3 / 3 plotted" in before_count
@@ -2171,7 +2171,7 @@ def test_custom_plot_missing_color_toggle_with_reference_data(monkeypatch):
     assert not app.exception
     def result():
         note = " ".join(t.get_text() for t in figures[-1].texts)
-        caption = next(x.value for x in app.caption if "Filtered plot:" in x.value)
+        caption = next(x.value for x in app.markdown if "Filtered plot:" in x.value)
         return int(re.search(r"N = (\d+)", note).group(1)), int(re.search(r"Filtered plot: ([\d,]+)", caption).group(1).replace(",", ""))
     before_n, before_plot = result()
     assert before_plot > 3
@@ -2206,8 +2206,8 @@ def test_custom_plot_combined_size_and_color_missing_counts_match_regression(mon
     assert not app.exception
     def result():
         note = " ".join(t.get_text() for t in figures[-1].texts)
-        caption = next(x.value for x in app.caption if "Filtered plot:" in x.value)
-        uploaded = next(x.value for x in app.caption if "Uploaded overlay:" in x.value)
+        caption = next(x.value for x in app.markdown if "Filtered plot:" in x.value)
+        uploaded = next(x.value for x in app.markdown if "Uploaded overlay:" in x.value)
         n = int(re.search(r"N = (\d+)", note).group(1))
         plotted = int(re.search(r"Filtered plot: ([\d,]+)", caption).group(1).replace(",", ""))
         count = int(re.search(r"Uploaded overlay: ([\d,]+)", uploaded).group(1).replace(",", ""))
@@ -2432,13 +2432,13 @@ def test_custom_plot_regression_excludes_missing_size(monkeypatch):
     assert not app.exception
     note = " ".join(x.get_text() for x in figures[-1].texts)
     assert re.search(r"N = 2\b", note)
-    assert any("Filtered plot: 2 / 3 plotted" in str(x.value) for x in app.caption)
+    assert any("Filtered plot: 2 / 3 plotted" in str(x.value) for x in app.markdown)
     next(x for x in app.selectbox if x.label == "Size by").set_value("Fixed size")
     app.run(timeout=60)
     assert not app.exception
     note = " ".join(x.get_text() for x in figures[-1].texts)
     assert re.search(r"N = 3\b", note)
-    assert any("Filtered plot: 3 / 3 plotted" in str(x.value) for x in app.caption)
+    assert any("Filtered plot: 3 / 3 plotted" in str(x.value) for x in app.markdown)
 
 
 def test_custom_plot_hides_internal_overlap_provenance_columns_from_axes():
@@ -3174,7 +3174,7 @@ def test_mapping_upload_only_color_preserves_reference_and_csv(monkeypatch):
         uploaded_csv = exports['isotope_hydrographic_map_filtered_uploaded_csv']
         total = len(reference_csv) + len(uploaded_csv)
         plotted = int(reference_csv['Plotted'].sum() + uploaded_csv['Plotted'].sum())
-        captions = [x.value for x in app.caption]
+        captions = [x.value for x in app.markdown]
         match = next(re.search(r'Filtered plot: ([\d,]+) / ([\d,]+) plotted', text) for text in captions if 'Filtered plot:' in text)
         assert int(match[1].replace(',', '')) == plotted
         assert int(match[2].replace(',', '')) == total

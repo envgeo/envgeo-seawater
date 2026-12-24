@@ -180,7 +180,7 @@ def render_uploaded_marker_style_controls():
     アップロードデータを参照データより目立たせるための表示設定です。
     """
     with st.sidebar.expander("Uploaded marker style", expanded=False):
-        st.caption(envgeo_utils.AUTO_APPLY_NOTE)
+        st.markdown(envgeo_utils.AUTO_APPLY_NOTE)
         st.caption(
             "Applied to Shared-filter beta overlays and Upload-tab plots. "
             "Full existing page mode follows each original page's plotting settings."

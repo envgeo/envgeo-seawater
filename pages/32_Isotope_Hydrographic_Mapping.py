@@ -523,7 +523,7 @@ def main():
         **envgeo_utils.stretch_width_kwargs(st.popover),
     ):
         with st.container(height=320, border=False, key="mapping_static_controls"):
-            st.caption(":blue[**Changes in this section are applied automatically. Scroll to see all settings.**]")
+            st.markdown(envgeo_utils.AUTO_APPLY_SCROLL_NOTE)
             # Keep map type and center together at the top of the controls.
             # 地図の種類と中心を設定の最上部に横並びで配置する。
             map_type_col, map_center_col = st.columns(2)
@@ -1045,12 +1045,12 @@ def main():
         upload_visible[:] = False
     total_rows = len(reference_rows) + len(upload_rows)
     plotted_rows = int(reference_visible.sum() + upload_visible.sum())
-    parameter_count_slot.caption(
+    parameter_count_slot.markdown(
         f":blue[Filtered plot: {plotted_rows:,} / {total_rows:,} plotted "
         f"({total_rows - plotted_rows:,} excluded; see filtered datasets for reasons).]"
     )
     if not upload_rows.empty:
-        upload_count_slot.caption(
+        upload_count_slot.markdown(
             f":blue[Uploaded overlay: {int(upload_visible.sum()):,} / {len(upload_rows):,} "
             f"plotted ({len(upload_rows) - int(upload_visible.sum()):,} excluded).]"
         )
@@ -1609,7 +1609,7 @@ def main():
                 trace.name = f"Uploaded data (no {parameter_display})"
     if not uploaded_df.empty:
         if _uploaded_plotly_count:
-            st.caption(
+            st.markdown(
                 f":blue[Uploaded locations: {_uploaded_plotly_count:,} / "
                 f"{len(uploaded_df):,} plotted on the sampling location map.]"
             )

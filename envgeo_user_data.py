@@ -252,7 +252,7 @@ def render_upload_panel(page_key, requirement_text, *, clear_with_callback=False
     uploaded_df = envgeo_utils.get_uploaded_data()
 
     with st.sidebar.expander("Uploaded data overlay", expanded=False):
-        st.caption(envgeo_utils.AUTO_APPLY_NOTE)
+        st.markdown(envgeo_utils.AUTO_APPLY_NOTE)
         st.caption(BROWSER_UPLOAD_NOTE)
         st.download_button(
             "Download CSV template",
@@ -402,7 +402,7 @@ def render_column_controls(
         "Uploaded data columns",
         expanded=bool(not uploaded_df.empty and missing_roles),
     ):
-        st.caption(envgeo_utils.AUTO_APPLY_NOTE)
+        st.markdown(envgeo_utils.AUTO_APPLY_NOTE)
         st.caption(
             "Recognized labels are selected automatically. Choose the source "
             "column manually when a label is unknown."
@@ -583,7 +583,7 @@ def render_marker_style_controls(
         if key not in st.session_state:
             st.session_state[key] = default
     with st.sidebar.expander("Uploaded marker style", expanded=False):
-        st.caption(envgeo_utils.AUTO_APPLY_NOTE)
+        st.markdown(envgeo_utils.AUTO_APPLY_NOTE)
         if controls_disabled:
             st.caption("Upload or reuse session data to enable these controls.")
 

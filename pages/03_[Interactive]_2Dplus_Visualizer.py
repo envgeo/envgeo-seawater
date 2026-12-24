@@ -316,7 +316,7 @@ def plot_validity(frame, required_columns, locations=False):
 def show_plot_count(frame, valid, locations=False):
     label = "Filtered locations" if locations else "Filtered plot"
     count, total = int(valid.sum()), len(frame)
-    st.caption(f":blue[{label}: {count:,} / {total:,} plotted ({total - count:,} excluded; see filtered datasets for reasons).]")
+    st.markdown(f":blue[{label}: {count:,} / {total:,} plotted ({total - count:,} excluded; see filtered datasets for reasons).]")
 
 
 def show_filtered_plot_tables(frame, required, plot_name, locations=False,
@@ -367,7 +367,7 @@ def show_linked_map_heading(is_selected, map_count, total_count):
         st.caption("The map shows selected points with valid coordinates.")
     else:
         st.caption("No points are selected. The map shows plot-eligible points with valid coordinates.")
-    st.caption(f":blue[Map locations: {map_count:,} / {total_count:,}.]")
+    st.markdown(f":blue[Map locations: {map_count:,} / {total_count:,}.]")
     if map_count == 0:
         st.info("No points have valid coordinates for the map.")
 
@@ -921,7 +921,7 @@ def main():
 
     with st.popover(":blue-background[**Figure controls (click to open)**]", **envgeo_utils.stretch_width_kwargs(st.popover)):
         with st.container(height=260, border=False, key="interactive_2d_figure_controls"):
-            st.caption(":blue[**Changes in this section are applied automatically. Scroll to see all settings.**]")
+            st.markdown(envgeo_utils.AUTO_APPLY_SCROLL_NOTE)
             st.markdown("**Colors**")
             if plot_figure in (fig_type_custom_xy, fig_type_geo):
                 key_prefix = f"fig_custom_xy_{custom_x}_{custom_y}" if plot_figure == fig_type_custom_xy else "fig_locations"

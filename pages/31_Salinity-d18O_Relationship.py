@@ -326,7 +326,7 @@ def main():
         with st.container(height=240, border=False, key="sal_d18o_figure_controls"):
             # Keep automatic updates and scrolling guidance together.
             # 自動反映とパネル内スクロールの案内をまとめる。
-            st.caption(":blue[**Changes in this section are applied automatically. Scroll to see all settings.**]")
+            st.markdown(envgeo_utils.AUTO_APPLY_SCROLL_NOTE)
             # Compact headings group related settings / 関連する設定を短い見出しでまとめる。
             st.markdown("**Display**")
             display_left, display_right = st.columns(2)
@@ -666,7 +666,7 @@ def main():
         )
     if not uploaded_df.empty:
         plotted_uploads = int(uploaded_export['Plotted'].sum())
-        uploaded_count_slot.caption(
+        uploaded_count_slot.markdown(
             f":blue[Uploaded overlay: {plotted_uploads:,} / {len(uploaded_df):,} plotted "
             f"({len(uploaded_df) - plotted_uploads:,} excluded; see filtered uploaded data for reasons).]"
         )
@@ -860,7 +860,7 @@ def main():
 
                 excluded_count_add = len(filtered_integrated_df) - len(df_fig_add)
                 if excluded_count_add > 0:
-                    filtered_count_slot.caption(f":blue[Filtered plot: {len(df_fig_add):,} / {len(filtered_integrated_df):,} plotted ({excluded_count_add:,} excluded; see filtered datasets for reasons).]")
+                    filtered_count_slot.markdown(f":blue[Filtered plot: {len(df_fig_add):,} / {len(filtered_integrated_df):,} plotted ({excluded_count_add:,} excluded; see filtered datasets for reasons).]")
 
                 if filtered_user_excel_count:
                     user_excel_plot_count = int(
@@ -1364,7 +1364,7 @@ def main():
                     trace.name = f"Uploaded data (no {color_display_name})"
         if not uploaded_df.empty:
             if uploaded_map_count:
-                st.caption(
+                st.markdown(
                     f":blue[Uploaded locations: {uploaded_map_count:,} / "
                     f"{len(uploaded_df):,} plotted on the map.]"
                 )
