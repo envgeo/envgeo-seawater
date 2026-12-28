@@ -31,11 +31,8 @@ source records remain unchanged.
 
 For each source, **Loaded** is the row count read, **Eligible** is the count with all required comparison fields before matching years and months, and **Excluded** is the count missing one or more required fields. The expandable per-field counts can overlap. The page distinguishes no eligible rows, no shared year/month, and no candidate pairs within the selected criteria.
 
-The audit uses the same bundled data catalogue as the analysis pages. In the
-shared regional workbook, **Around Japan** denotes the existing regional
-records and **Kubota (North Japan coast)** is selectable separately. Kubota's
-row identifiers are the published Table 1 site numbers. The page compares one
-selected pair at a time.
+The audit uses the same bundled data catalogue as the analysis pages.
+**Around Japan** uses the active regional workbook. The page compares one selected pair at a time.
 
 The standard screen compares rows with the same valid Year and Month. A sampling day can
 be checked in the side-by-side source-row review when available, but is not a

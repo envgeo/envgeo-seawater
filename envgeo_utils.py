@@ -657,12 +657,10 @@ refs_ENVGEO = (
 # 現在のEnvGeo中核は引用を伴うKodama et al. (2024)コレクションであり、
 # 研究室データの追加は公表と来歴記録の後に行う。Around Japanは比較用の
 # 外部地域参照データである。
-KUBOTA_COASTAL_SOURCE = "Kubota (North Japan coast)"
 refs_AROUND_JAPAN = (
     ':blue[Includes:] EnvGeo Dataset [ECS–Japan Sea] and cited regional reference datasets. '
     ':blue[References:] Kodama et al. (2024), Yamamoto et al. (2001), Sakamoto et al. (2019), '
-    'Kodaira et al. (2016), Horikawa et al. (2023), '
-    '[Kubota et al. (2022)](https://doi.org/10.2343/geochemj.GJ22021).'
+    'Kodaira et al. (2016), Horikawa et al. (2023).'
 )
 
 # -------------------------------------------------------------------
@@ -670,7 +668,7 @@ refs_AROUND_JAPAN = (
 # -------------------------------------------------------------------
 # NASA GISS + CoralHydro2k + recent regional reports
 refs_GLOBAL = ':blue[Includes:] EnvGeo Dataset [ECS–Japan Sea], cited regional references, NASA GISS, and CoralHydro2k. :blue[References:] Kodama et al. (2024), Yamamoto et al. (2001), Sakamoto et al. (2019), Kodaira et al. (2016), Horikawa et al. (2023).\
-                Sakamoto et al. (2022), [Kubota et al. (2022)](https://doi.org/10.2343/geochemj.GJ22021).\
+                Sakamoto et al. (2022).\
                 :blue[Integrated with:] NASA GISS Global Seawater d18O Database (Jan 23, 2025)\
                 :blue[and] CoralHydro2k d18O Database (Atwood et al., 2026; v1.0.0)'
 
@@ -1581,16 +1579,12 @@ _BUNDLED_WORKBOOKS = {
     "EnvGeo Dataset [ECS–Japan Sea]": (
         "dataset/01_ECS_JAPAN_SEA_Kodam_et_al_2024.xlsx", "EnvGeo Dataset", data_source_ENVGEO,
     ),
-    "Around Japan": ("dataset/11_AROUND_JAPAN_PUB_20261228.xlsx", "Around Japan", data_source_AROUND_JAPAN),
+    "Around Japan": ("dataset/11_AROUND_JAPAN_PUB_v03_20261229.xlsx", "Around Japan", data_source_AROUND_JAPAN),
     "NASA GISS global": ("dataset/71_GLOBA_NASA_20260226.xlsx", "Global (NASA GISS)", data_source_GLOBAL),
     "CoralHydro2k global": ("dataset/71_GLOBAL_Atwood_et_al_2026_v02.xlsx", "Global (CoralHydro2k)", data_source_GLOBAL),
     "Global other reports": ("dataset/72_GLOBAL_RECENT_REPORTS_20260302.xlsx", "Global (other reports)", data_source_GLOBAL),
 }
-# Published identifiers for sources sharing the regional workbook / 共通ブック内の出典別原典ID
-_REGIONAL_SOURCE_ID_COLUMNS = {
-    KUBOTA_COASTAL_SOURCE: "Kubota_Table1_Site",
-}
-BUNDLED_OVERLAP_SOURCES = tuple(_BUNDLED_WORKBOOKS) + tuple(_REGIONAL_SOURCE_ID_COLUMNS)
+BUNDLED_OVERLAP_SOURCES = tuple(_BUNDLED_WORKBOOKS)
 
 
 def _read_bundled_observations(workbook_source):
@@ -1600,20 +1594,12 @@ def _read_bundled_observations(workbook_source):
     frame["Dataset"] = display_name
     frame[OVERLAP_SOURCE_COLUMN] = workbook_source
     frame[OVERLAP_SOURCE_ROW_COLUMN] = frame.index
-    if workbook_source == "Around Japan":
-        identifiers = frame[OVERLAP_SOURCE_ROW_COLUMN].astype(object)
-        for source, id_column in _REGIONAL_SOURCE_ID_COLUMNS.items():
-            ids = frame[id_column].dropna().convert_dtypes()
-            frame.loc[ids.index, ["Dataset", OVERLAP_SOURCE_COLUMN]] = source
-            identifiers.loc[ids.index] = ids.to_numpy(dtype=object)
-        frame[OVERLAP_SOURCE_ROW_COLUMN] = identifiers.infer_objects()
     return frame
 
 
 def read_bundled_overlap_source(source):
     """Return one cited source indexed by source ID / 1出典を原典IDで参照できる形で返す。"""
-    workbook_source = "Around Japan" if source in _REGIONAL_SOURCE_ID_COLUMNS else source
-    frame = _read_bundled_observations(workbook_source)
+    frame = _read_bundled_observations(source)
     rows = frame.loc[frame[OVERLAP_SOURCE_COLUMN].eq(source)].set_index(OVERLAP_SOURCE_ROW_COLUMN)
     if not rows.index.is_unique:
         raise ValueError(f"Duplicate row identifiers in {source}")

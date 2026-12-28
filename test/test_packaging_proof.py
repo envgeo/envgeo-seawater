@@ -72,10 +72,10 @@ def test_package_declares_required_asset_families():
         "data/year_20230517.gif",
         "bathymetry/*.nc",
         "data_text/*.md",
-        "dataset/01_ECS_JAPAN_SEA_Kodam_et_al_2024.xlsx",
         "dataset/README.md",
         "dataset/README_Japanese.md",
-        "dataset/11_AROUND_JAPAN_PUB_20261228.xlsx",
+        "dataset/01_ECS_JAPAN_SEA_Kodam_et_al_2024.xlsx",
+        "dataset/11_AROUND_JAPAN_PUB_v03_20261229.xlsx",
         "dataset/71_GLOBAL_Atwood_et_al_2026_v02.xlsx",
         "dataset/71_GLOBA_NASA_20260226.xlsx",
         "dataset/72_GLOBAL_RECENT_REPORTS_20260302.xlsx",
@@ -95,6 +95,7 @@ def test_local_dataset_archives_are_excluded_from_git_and_distribution():
         assert f"prune {folder}" in manifest
         assert not any(pattern.startswith(f"{folder}/") for pattern in package_data)
     assert "dataset/11_AROUND_JAPAN_PUB_20260305.xlsx" not in package_data
+    assert "dataset/11_AROUND_JAPAN_PUB_20261228.xlsx" not in package_data
     assert "dataset/13_Kubota_2022.csv" not in package_data
 
 

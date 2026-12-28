@@ -333,52 +333,20 @@ def test_bundled_dataset_labels_preserve_source_and_counts():
     assert exported["Dataset"].value_counts().to_dict() == combined["Dataset"].value_counts().to_dict()
 
 
-def test_kubota_sites_are_shared_once_by_around_japan_and_global(monkeypatch):
-    """Check the regional workbook in both sources / 両ソースで共通ブックの地点を確認する。"""
-    monkeypatch.setenv(envgeo_utils.LOCAL_USER_DATA_DISABLE_ENV, "1")
-    label = envgeo_utils.KUBOTA_COASTAL_SOURCE
-    table_site = "Kubota_Table1_Site"
-    core = envgeo_utils.load_isotope_data(envgeo_utils.data_source_ENVGEO)
-    assert not core["Dataset"].eq(label).any()
-
-    around, global_data = [
-        envgeo_utils.load_isotope_data(source)
-        for source in (envgeo_utils.data_source_AROUND_JAPAN, envgeo_utils.data_source_GLOBAL)
-    ]
-    stations = []
-    for data in (around, global_data):
-        sites = data.loc[data["Dataset"].eq(label)].reset_index(drop=True)
-        assert len(sites) == 64
-        assert set(sites[table_site]) == set(range(1, 67)) - {20, 62}
-        assert sites["reference"].eq("Kubota et al. (2022)").all()
-        assert sites["reference_full"].str.endswith("https://doi.org/10.2343/geochemj.GJ22021").all()
-        assert sites["Vertical"].eq("Coastal shallow water").all()
-        assert sites[envgeo_utils.OVERLAP_SOURCE_COLUMN].eq(label).all()
-        assert sites[envgeo_utils.OVERLAP_SOURCE_ROW_COLUMN].eq(sites[table_site]).all()
-        stations.append(sites[[table_site, "Longitude_degE", "Latitude_degN", "Depth_m", "d18O"]])
-    pd.testing.assert_frame_equal(*stations, check_dtype=False, check_exact=True)
-
-
-# Verifies that the global dataset can be loaded successfully and is not empty.
-# グローバルデータセットが正常に読み込まれ、空でないことを確認する。
 def test_overlap_and_normal_loading_share_regional_source_ids(monkeypatch):
     """Keep cited source IDs in both entry points / 通常読込と重複チェックで原典IDを共有する。"""
     monkeypatch.setenv(envgeo_utils.LOCAL_USER_DATA_DISABLE_ENV, "1")
-    combined = envgeo_utils.load_isotope_data(envgeo_utils.data_source_AROUND_JAPAN)
     source = envgeo_utils.OVERLAP_SOURCE_COLUMN
     source_id = envgeo_utils.OVERLAP_SOURCE_ROW_COLUMN
-    for label, expected_ids in (
-        ("Around Japan", set(range(419))),
-        (envgeo_utils.KUBOTA_COASTAL_SOURCE, set(range(1, 67)) - {20, 62}),
-    ):
-        audit = envgeo_utils.read_bundled_overlap_source(label)
+    label = "Around Japan"
+    audit = envgeo_utils.read_bundled_overlap_source(label)
+    assert audit.index.tolist() == list(range(419))
+    assert audit[source].eq(label).all()
+    for scope in (envgeo_utils.data_source_AROUND_JAPAN, envgeo_utils.data_source_GLOBAL):
+        combined = envgeo_utils.load_isotope_data(scope)
         loaded = combined.loc[combined[source].eq(label)].set_index(source_id)
-        assert audit.index.is_unique and set(audit.index) == expected_ids
         assert loaded.index.tolist() == audit.index.tolist()
-        assert audit[source].eq(label).all()
-        if label == envgeo_utils.KUBOTA_COASTAL_SOURCE:
-            assert audit["Kubota_Table1_Site"].tolist() == audit.index.tolist()
-            assert audit["reference"].eq("Kubota et al. (2022)").all()
+        assert not combined["reference"].eq("Kubota et al. (2022)").any()
 
 
 def test_load_isotope_data_global_not_empty():
