@@ -73,7 +73,8 @@ def test_bundled_settings_roundtrip(monkeypatch, direct_settings_download_for_ex
     app.run(timeout=120)
     assert not app.exception
     saved = json.loads(captured['json'])
-    assert saved['app_version'] == '1.3.6'
+    import envgeo_utils
+    assert saved['app_version'] == envgeo_utils.APP_VERSION
     assert {'34_T-S_diagram.py', 'envgeo_ts_settings.py', 'envgeo_utils.py', 'envgeo_user_data.py'} == set(saved['code_sha256'])
     assert saved['display']['ts_diagram_contour_interval'] == 0.5
     assert saved['display']['ts_color_parameter'] == 'Depth_m'

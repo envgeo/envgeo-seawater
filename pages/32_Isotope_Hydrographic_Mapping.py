@@ -12,7 +12,6 @@ Last reviewed: 2026-09-30
 # =============================================================================
 # Page configuration / ページ設定
 # =============================================================================
-version = "1.3.6"
 fig_title = "envgeo-seawater-database"
 
 import io
@@ -39,8 +38,14 @@ import envgeo_user_data
 import envgeo_utils
 from envgeo_ts_settings import select_default, widget_default
 
+version = envgeo_utils.APP_VERSION
+
 UPLOAD_COLOR_COLUMN = "__mapping_upload_color"
 UPLOAD_COLOR_CHOICE = "mapping_upload_color_source"
+
+NASA_ENVIRONMENT_REASON = "NASA GISS environmental note (L)"
+CORAL_ENVIRONMENT_REASON = "CoralHydro2k environmental metadata"
+COASTAL_ENVIRONMENT_REASON = "Coastal shallow-water sampling (environmental note)"
 
 MAP_PARAMETER_LABELS = {
     "d18O": r"$\delta^{18}$O (VSMOW)",
@@ -297,6 +302,30 @@ def _load_ne50m_land_geometries():
         return []
 
 @envgeo_utils.synchronized_matplotlib_page
+def contour_environmental_notes(frame):
+    """Match environmental notes / 採水環境の注記を判定する。"""
+    missing = pd.Series(pd.NA, index=frame.index, dtype="string")
+    source = frame.get(envgeo_utils.OVERLAP_SOURCE_COLUMN, missing)
+    bundled = frame["Dataset"].ne(envgeo_utils.UPLOADED_DATA_LABEL)
+    notes = frame.get("Notes", missing).astype("string")
+    location_type = frame.get("Location type", missing).astype("string").str.strip().str.casefold()
+    description = frame.get("Location description", missing).astype("string")
+    coral_type = location_type.isin({
+        "river or estuary",
+        "estuary",
+        "estaurine or river data from near the coast, or samples heavily influenced by meltwater",
+        "estuarine or river data from near the coast, or samples heavily influenced by meltwater",
+    })
+    # Accept both spellings in the source description. / 原典説明欄の表記ゆれを扱う。
+    coral_description = description.str.contains(r"likely to be est(?:au|ua)rine or river data", case=False, na=False)
+    nasa = bundled & source.eq("NASA GISS global") & notes.str.contains("(L)", regex=False, na=False)
+    coral = bundled & source.eq("CoralHydro2k global") & (coral_type | coral_description)
+    # Use the recorded environment across sources / 出典を問わず記録された採水環境を使う。
+    environment = frame.get("Vertical", missing).astype("string").str.strip().str.casefold()
+    coastal = bundled & environment.eq("coastal shallow water")
+    return nasa.fillna(False), coral.fillna(False), coastal.fillna(False)
+
+
 def main():
     # =============================================================================
     # Page header / ページ見出し
@@ -547,6 +576,19 @@ def main():
                     ),
                 )
         
+            exclude_environmental_notes = st.checkbox(
+                "Exclude observations with coastal, freshwater or estuary notes from contour interpolation",
+                **widget_default("mapping_exclude_environmental_notes", envgeo_mapping_settings.EXCLUDE_ENVIRONMENTAL_NOTES_DEFAULT),
+                key="mapping_exclude_environmental_notes",
+                disabled=map_type != "Contour Map",
+                help=(
+                    "For open-ocean mapping, exclude NASA GISS records marked (L), "
+                    "CoralHydro2k records with corresponding river, estuary, or meltwater metadata, "
+                    "and reference observations with a coastal shallow water sampling note. "
+                    "The setting is off by default. Observation markers and CSVs retain the original measurements and notes."
+                ),
+            )
+
             lon_center = 0 if "Atlantic" in center_option else 180
 
             # Group the mapped parameter and colormap under one heading.
@@ -1036,6 +1078,38 @@ def main():
             valid &= np.isfinite(pd.to_numeric(values, errors='coerce')).fillna(False)
         return valid
 
+    if map_type == "Contour Map":
+        contour_used = _mapped_valid.copy()
+        reasons = pd.Series("", index=filtered_integrated_df.index)
+        reasons.loc[~contour_used] = "Missing or invalid coordinates or mapped value"
+        nasa_environment_count = coral_environment_count = coastal_environment_count = 0
+        if exclude_environmental_notes:
+            nasa_environment, coral_environment, coastal_environment = contour_environmental_notes(filtered_integrated_df)
+            # Count additional exclusions after coordinate, depth and quality checks.
+            # 座標・水深・品質の判定後に、環境注記で追加除外した件数を数える。
+            nasa_excluded = contour_used & nasa_environment
+            coral_excluded = contour_used & coral_environment
+            coastal_excluded = contour_used & coastal_environment & ~(nasa_environment | coral_environment)
+            reasons.loc[nasa_excluded] = NASA_ENVIRONMENT_REASON
+            reasons.loc[coral_excluded] = CORAL_ENVIRONMENT_REASON
+            reasons.loc[coastal_excluded] = COASTAL_ENVIRONMENT_REASON
+            contour_used &= ~(nasa_excluded | coral_excluded | coastal_excluded)
+            nasa_environment_count = int(nasa_excluded.sum())
+            coral_environment_count = int(coral_excluded.sum())
+            coastal_environment_count = int(coastal_excluded.sum())
+        for rows in (reference_rows, upload_rows):
+            # Align rows before assignment. / 代入前に行を揃え、空の表を維持する。
+            rows["Used in interpolation"] = contour_used.reindex(rows.index)
+            rows["Interpolation exclusion reason"] = reasons.reindex(rows.index)
+
+        st.caption(
+            f"Contour inputs: {contour_used.sum():,}. "
+            f"Environmental-note filter {'on' if exclude_environmental_notes else 'off'}. "
+            f"Excluded from interpolation: {nasa_environment_count:,} NASA GISS (L), "
+            f"{coral_environment_count:,} CoralHydro2k, "
+            f"{coastal_environment_count:,} coastal shallow-water sampling."
+        )
+
     reference_required = [] if upload_only_color else [selected_parameter]
     upload_required = [upload_value_column] if upload_needs_parameter else []
     reference_visible = visible_rows(reference_rows, reference_required)
@@ -1228,33 +1302,21 @@ def main():
         # ``linear`` interpolation needs at least three non-collinear points.
         # Uploaded-only selections can legitimately contain fewer points, so
         # fall back to nearest-neighbour interpolation rather than erroring.
-        contour_df = df1.loc[:, [
-            "Longitude_degE", "Latitude_degN", selected_parameter, "Dataset"
-        ]].copy()
-        for _column in ("Longitude_degE", "Latitude_degN", selected_parameter):
-            contour_df[_column] = pd.to_numeric(
-                contour_df[_column], errors="coerce"
-            )
-        contour_df = contour_df.loc[
-            np.isfinite(contour_df[["Longitude_degE", "Latitude_degN", selected_parameter]]).all(axis=1)
-            & contour_df["Longitude_degE"].between(-180, 180)
-            & contour_df["Latitude_degN"].between(-90, 90)
-        ]
-        if contour_df.empty:
-            st.warning(
-                f"No valid longitude, latitude, and {selected_parameter} values "
-                "are available for the contour map."
-            )
-            return
-
-        lon_original = contour_df["Longitude_degE"].values
+        # Keep the original marker inputs apart from the screened grid inputs.
+        # 補間から外した観測も、地図上の点として保持する。
+        contour_markers = pd.DataFrame({
+            "Longitude_degE": _mapped_lon, "Latitude_degN": _mapped_lat,
+            "Dataset": filtered_integrated_df["Dataset"],
+        }).loc[_mapped_valid]
+        contour_df = filtered_integrated_df.loc[contour_used]
+        lon_original = _mapped_lon.loc[contour_used].to_numpy()
         # Interpolation uses the longitude frame of the displayed window.
         # 補間計算にも表示ウィンドウと同じ経度系を用いる。
         lon_for_interp = normalize_lon_to_center(lon_original, lon_center)
         # Match grid resolution to the map extent / 補間格子を表示範囲に合わせる。
         grid_lon = np.linspace(map_lon_min, map_lon_max, 360)
-        lat_vals     = contour_df["Latitude_degN"].values
-        val          = contour_df[selected_parameter].values
+        lat_vals = _mapped_lat.loc[contour_used].to_numpy()
+        val = _mapped_values.loc[contour_used].to_numpy()
         
         # Interpolation grid / 補間グリッド
         grid_lat = np.linspace(map_lat_min, map_lat_max, 250)
@@ -1272,7 +1334,7 @@ def main():
                 # Collinear or duplicate locations are valid uploads but are
                 # not a valid Delaunay triangulation for linear interpolation.
                 Z = None
-        if Z is None:
+        if Z is None and not contour_df.empty:
             try:
                 Z = griddata(
                     (lon_for_interp, lat_vals), val, (X, Y), method="nearest"
@@ -1283,6 +1345,8 @@ def main():
                     "The selected locations could not be interpolated for the contour map."
                 )
                 return
+        if Z is None:
+            Z = np.full_like(X, np.nan)
         Z_plot = np.ma.masked_invalid(Z)
         # Contour polygons need at least three valid corners in a grid cell.
         # コンターの面には格子セルの３隅以上が有効である必要がある。
@@ -1293,6 +1357,12 @@ def main():
         contour_has_cells = bool(np.any(drawable_cells))
         narrow_contour = (not used_nearest and contour_has_cells
                           and contour_is_narrow_band(drawable_cells))
+        if not contour_has_cells:
+            for rows in (reference_rows, upload_rows):
+                candidates = rows["Used in interpolation"]
+                rows.loc[candidates, ["Used in interpolation", "Interpolation exclusion reason"]] = (
+                    False, "No contour area for linear interpolation"
+                )
         lon_plot = grid_lon
         
         fig_contour = envgeo_utils.new_matplotlib_figure(figsize=(12, 8), facecolor="white", dpi=150)
@@ -1306,18 +1376,19 @@ def main():
             [map_lon_min, map_lon_max, map_lat_min, map_lat_max],
         )
         
-        levels = np.linspace(parameter_min, parameter_max, 51)
-        ax_cntr = ax2.contourf(
-            lon_plot,
-            grid_lat,
-            Z_plot,
-            levels=levels,
-            cmap=map_matplotlib_colormap,
-            transform=ccrs.PlateCarree(),
-            alpha=0.85,
-            zorder=1
-        )
-        
+        if not contour_df.empty:
+            levels = np.linspace(parameter_min, parameter_max, 51)
+            ax_cntr = ax2.contourf(
+                lon_plot,
+                grid_lat,
+                Z_plot,
+                levels=levels,
+                cmap=map_matplotlib_colormap,
+                transform=ccrs.PlateCarree(),
+                alpha=0.85,
+                zorder=1
+            )
+
         # Draw land mask from bundled NE 50m shapefile (no network access).
         # Drawing order: contours (zorder=1) → land mask (zorder=2) →
         # coastlines (zorder=3) → gridlines (zorder=4) → data points (zorder≥5).
@@ -1339,7 +1410,7 @@ def main():
         )
         configure_map_gridlines(ax2, longitude_tick_spacing, latitude_tick_spacing, grid_tick_font_size)
         
-        reference_contour = contour_df.loc[contour_df['Dataset'].ne(envgeo_utils.UPLOADED_DATA_LABEL)]
+        reference_contour = contour_markers.loc[contour_markers['Dataset'].ne(envgeo_utils.UPLOADED_DATA_LABEL)]
         lon_wrapped = normalize_lon_to_center(reference_contour["Longitude_degE"].values, lon_center)
         ax2.scatter(
             lon_wrapped,
@@ -1355,23 +1426,24 @@ def main():
             # 散布地図と同じタイトル間隔にする。
             ax2.set_title(title_head2, fontsize=15, pad=16)
         
-        num_ticks = 6
-        raw_ticks = np.linspace(parameter_min, parameter_max, num_ticks)
-        fixed_ticks = [round(t, 1) for t in raw_ticks]
-        
-        cbar = fig_contour.colorbar(
-            ax_cntr,
-            ax=ax2,
-            orientation="horizontal",
-            pad=0.08,
-            fraction=colorbar_thickness,
-            shrink=colorbar_length,
-            ticks=fixed_ticks,
-            extend="neither"
-        )
-        cbar.ax.set_xticklabels([f"{t:.1f}" for t in fixed_ticks])
-        cbar.set_label(parameter_label, fontsize=colorbar_font_size)
-        cbar.ax.tick_params(labelsize=colorbar_font_size)
+        if not contour_df.empty:
+            num_ticks = 6
+            raw_ticks = np.linspace(parameter_min, parameter_max, num_ticks)
+            fixed_ticks = [round(t, 1) for t in raw_ticks]
+
+            cbar = fig_contour.colorbar(
+                ax_cntr,
+                ax=ax2,
+                orientation="horizontal",
+                pad=0.08,
+                fraction=colorbar_thickness,
+                shrink=colorbar_length,
+                ticks=fixed_ticks,
+                extend="neither"
+            )
+            cbar.ax.set_xticklabels([f"{t:.1f}" for t in fixed_ticks])
+            cbar.set_label(parameter_label, fontsize=colorbar_font_size)
+            cbar.ax.tick_params(labelsize=colorbar_font_size)
 
         # Uploaded overlay, drawn in the foreground / 前景に描くアップロードデータ
         if not uploaded_map_valid.empty:
@@ -1443,16 +1515,19 @@ def main():
         img_contour.seek(0)
 
         # Explain interpolation outside the exported figure / 補間の注意を図の外に表示する。
-        st.info(
-            "Contour colors are interpolated between sampling locations. "
-            "Interpret areas with sparse observations with caution."
-        )
+        if contour_df.empty:
+            st.info("No observations remain for contour interpolation. Only observation points are shown.")
+        else:
+            st.info(
+                "Contour colors are interpolated between sampling locations. "
+                "Interpret areas with sparse observations with caution."
+            )
         if used_nearest:
             st.warning(
                 "Nearest-neighbor interpolation is used because linear interpolation "
                 "is not available. Colors may extend beyond the sampled area."
             )
-        if not contour_has_cells:
+        if not contour_has_cells and not contour_df.empty:
             st.warning(
                 "No contour area could be drawn in this map extent. "
                 "The sampling locations may be too sparse or too close to a line "
@@ -1466,7 +1541,7 @@ def main():
         st.pyplot(fig_contour)
         
         st.download_button(
-            "Download Contour Map",
+            "Download Observation Map" if contour_df.empty else "Download Contour Map",
             img_contour,
             envgeo_utils.build_figure_filename(
                 f"Fig_{safe_parameter_name}_contour",
@@ -1702,6 +1777,7 @@ def main():
                    'region_preset': region_preset, 'longitude_range': list(map_lon_raw),
                    'latitude_range': list(map_lat_raw), 'colormap': selected_colormap_label,
                    'reverse_colormap': reverse_colormap, 'color_range': list(selected_color_range),
+                   'exclude_environmental_notes': exclude_environmental_notes,
                    'show_upload_missing': show_nodata_uploaded, 'show_title': show_map_title,
                    'isotope_style': isotope_style, 'colorbar_font_size': colorbar_font_size,
                    'colorbar_thickness': colorbar_thickness_value, 'colorbar_length': colorbar_length_value,

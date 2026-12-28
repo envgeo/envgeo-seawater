@@ -31,12 +31,13 @@ source records remain unchanged.
 
 For each source, **Loaded** is the row count read, **Eligible** is the count with all required comparison fields before matching years and months, and **Excluded** is the count missing one or more required fields. The expandable per-field counts can overlap. The page distinguishes no eligible rows, no shared year/month, and no candidate pairs within the selected criteria.
 
-Bundled comparisons include EnvGeo Dataset [ECS–Japan Sea], Around Japan, NASA GISS
-global, and CoralHydro2k global. The page compares one selected pair at a
-time; it does not automatically treat several pairwise candidates as a
-confirmed multi-dataset duplicate.
+The audit uses the same bundled data catalogue as the analysis pages. In the
+shared regional workbook, **Around Japan** denotes the existing regional
+records and **Kubota (North Japan coast)** is selectable separately. Kubota's
+row identifiers are the published Table 1 site numbers. The page compares one
+selected pair at a time.
 
-Only rows with the same valid Year and Month are compared. A sampling day can
+The standard screen compares rows with the same valid Year and Month. A sampling day can
 be checked in the side-by-side source-row review when available, but is not a
 matching requirement in the initial screen.
 
@@ -60,6 +61,16 @@ values, incomplete metadata, or nearby but genuinely distinct samples.
 These defaults are transparent initial screening criteria, not universal
 measurement-error thresholds; users can adjust them in the main-page audit controls and
 should report the criteria used for a scientific result.
+
+## Provenance review candidates
+
+When comparing **NASA GISS global × CoralHydro2k global**, open **Provenance review candidates** after running the screen. The app applies the same rules across both bundled workbooks. Source row indices are displayed for tracing observations back to the workbooks.
+
+- CoralHydro2k must identify the GISS Database as its source in the provenance notes. The study label, coordinates, year, depth and δ¹⁸O must match exactly after normalizing the study label and longitude.
+- A pair must have a missing month or salinity in at least one source. When both months are recorded, they must agree. A missing month on one side can be reviewed if the other side records a month. Pairs with conflicting recorded months, days or salinities, or with multiple compatible matches, are omitted.
+- Beside the source row indices, **GISS missing** and **Coral missing** show missing fields in each source, and **Match evidence** summarizes GISS origin and whether the recorded months agree or one is unknown. The full source note and observation values appear to the right.
+
+These pairs are leads for checking original sample IDs and records. The provenance table is independent of the Strong and Review results and does not change which observations are displayed in analyses.
 
 ## Current bundled-data screening snapshot
 
@@ -103,16 +114,15 @@ display modes and apply the settings:
   Strong pairs can be one-to-many, so this is a deliberately broad sensitivity
   screen and must not be reported as confirmed de-duplication.
 
-The first use calculates and caches the bundled-source audit for the current
-app session. Neither mode changes a workbook, an uploaded table, or a source
-measurement. Selecting **Show all records (default)** restores every row
-immediately.
+The display modes use the three existing pairs among Around Japan, NASA GISS
+and CoralHydro2k. This audit runs on first use and is cached. Selecting
+**Show all records (default)** restores visibility immediately.
 
 ## Outputs
 
 - Separate Strong and Review audit CSV files
 - A provisional one-to-one rounding-compatible CSV
-- The full candidate audit CSV
+- The full Strong and Review candidate audit CSV
 - English and Japanese audit-column guide CSV files
 
 Use **Inspect one Provisional one-to-one candidate pair** to view the two

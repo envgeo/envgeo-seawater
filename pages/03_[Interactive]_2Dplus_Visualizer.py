@@ -31,7 +31,7 @@ from envgeo_ts_settings import select_default, widget_default
 # =============================================================================
 # Page configuration and plot parameters / ページ設定と描画パラメータ
 # =============================================================================
-version = "1.3.6"
+version = envgeo_utils.APP_VERSION
 
 COLOR_FILTERED_OPTIONS = {
     "d18O": "d18O",

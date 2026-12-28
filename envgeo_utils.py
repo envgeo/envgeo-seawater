@@ -17,8 +17,8 @@ Maintainer: Toyoho Ishimura, Kyoto University
 # =============================================================================
 # Version metadata / バージョン情報
 # =============================================================================
-APP_VERSION = "1.3.6"
-APP_VERSION_DATE = "2026-12-22"
+APP_VERSION = "1.3.7.dev0"
+APP_VERSION_DATE = "2026-12-28"
 APP_VERSION_LABEL = APP_VERSION
 
 # Backward-compatible alias used by older pages.
@@ -657,14 +657,20 @@ refs_ENVGEO = (
 # 現在のEnvGeo中核は引用を伴うKodama et al. (2024)コレクションであり、
 # 研究室データの追加は公表と来歴記録の後に行う。Around Japanは比較用の
 # 外部地域参照データである。
-refs_AROUND_JAPAN = ':blue[Includes:] EnvGeo Dataset [ECS–Japan Sea] and cited regional reference datasets. :blue[References:] Kodama et al. (2024), Yamamoto et al. (2001), Sakamoto et al. (2019), Kodaira et al. (2016), Horikawa et al. (2023).'
+KUBOTA_COASTAL_SOURCE = "Kubota (North Japan coast)"
+refs_AROUND_JAPAN = (
+    ':blue[Includes:] EnvGeo Dataset [ECS–Japan Sea] and cited regional reference datasets. '
+    ':blue[References:] Kodama et al. (2024), Yamamoto et al. (2001), Sakamoto et al. (2019), '
+    'Kodaira et al. (2016), Horikawa et al. (2023), '
+    '[Kubota et al. (2022)](https://doi.org/10.2343/geochemj.GJ22021).'
+)
 
 # -------------------------------------------------------------------
 # Global data / 全球データ
 # -------------------------------------------------------------------
 # NASA GISS + CoralHydro2k + recent regional reports
 refs_GLOBAL = ':blue[Includes:] EnvGeo Dataset [ECS–Japan Sea], cited regional references, NASA GISS, and CoralHydro2k. :blue[References:] Kodama et al. (2024), Yamamoto et al. (2001), Sakamoto et al. (2019), Kodaira et al. (2016), Horikawa et al. (2023).\
-                Sakamoto et al. (2022).\
+                Sakamoto et al. (2022), [Kubota et al. (2022)](https://doi.org/10.2343/geochemj.GJ22021).\
                 :blue[Integrated with:] NASA GISS Global Seawater d18O Database (Jan 23, 2025)\
                 :blue[and] CoralHydro2k d18O Database (Atwood et al., 2026; v1.0.0)'
 
@@ -1570,11 +1576,52 @@ OVERLAP_DISPLAY_ALL = "Show all records (default)"
 OVERLAP_DISPLAY_ONE_TO_ONE = "Hide one-to-one rounding-compatible candidates (recommended)"
 OVERLAP_DISPLAY_STRONG = "Hide Strong candidates broadly (screening use)"
 
-OVERLAP_BUNDLED_SOURCE_FILES = {
-    "Around Japan": "dataset/11_AROUND_JAPAN_PUB_20260305.xlsx",
-    "NASA GISS global": "dataset/71_GLOBA_NASA_20260226.xlsx",
-    "CoralHydro2k global": "dataset/71_GLOBAL_Atwood_et_al_2026_v02.xlsx",
+# File, display name, and smallest scope / ファイル、表示名、最小収録範囲
+_BUNDLED_WORKBOOKS = {
+    "EnvGeo Dataset [ECS–Japan Sea]": (
+        "dataset/01_ECS_JAPAN_SEA_Kodam_et_al_2024.xlsx", "EnvGeo Dataset", data_source_ENVGEO,
+    ),
+    "Around Japan": ("dataset/11_AROUND_JAPAN_PUB_20261228.xlsx", "Around Japan", data_source_AROUND_JAPAN),
+    "NASA GISS global": ("dataset/71_GLOBA_NASA_20260226.xlsx", "Global (NASA GISS)", data_source_GLOBAL),
+    "CoralHydro2k global": ("dataset/71_GLOBAL_Atwood_et_al_2026_v02.xlsx", "Global (CoralHydro2k)", data_source_GLOBAL),
+    "Global other reports": ("dataset/72_GLOBAL_RECENT_REPORTS_20260302.xlsx", "Global (other reports)", data_source_GLOBAL),
 }
+# Published identifiers for sources sharing the regional workbook / 共通ブック内の出典別原典ID
+_REGIONAL_SOURCE_ID_COLUMNS = {
+    KUBOTA_COASTAL_SOURCE: "Kubota_Table1_Site",
+}
+BUNDLED_OVERLAP_SOURCES = tuple(_BUNDLED_WORKBOOKS) + tuple(_REGIONAL_SOURCE_ID_COLUMNS)
+
+
+def _read_bundled_observations(workbook_source):
+    """Read a workbook with source identities / 同梱ブックに出典と原典IDを付けて読み込む。"""
+    filename, display_name, _ = _BUNDLED_WORKBOOKS[workbook_source]
+    frame = pd.read_excel(envgeo_assets.asset_path(filename))
+    frame["Dataset"] = display_name
+    frame[OVERLAP_SOURCE_COLUMN] = workbook_source
+    frame[OVERLAP_SOURCE_ROW_COLUMN] = frame.index
+    if workbook_source == "Around Japan":
+        identifiers = frame[OVERLAP_SOURCE_ROW_COLUMN].astype(object)
+        for source, id_column in _REGIONAL_SOURCE_ID_COLUMNS.items():
+            ids = frame[id_column].dropna().convert_dtypes()
+            frame.loc[ids.index, ["Dataset", OVERLAP_SOURCE_COLUMN]] = source
+            identifiers.loc[ids.index] = ids.to_numpy(dtype=object)
+        frame[OVERLAP_SOURCE_ROW_COLUMN] = identifiers.infer_objects()
+    return frame
+
+
+def read_bundled_overlap_source(source):
+    """Return one cited source indexed by source ID / 1出典を原典IDで参照できる形で返す。"""
+    workbook_source = "Around Japan" if source in _REGIONAL_SOURCE_ID_COLUMNS else source
+    frame = _read_bundled_observations(workbook_source)
+    rows = frame.loc[frame[OVERLAP_SOURCE_COLUMN].eq(source)].set_index(OVERLAP_SOURCE_ROW_COLUMN)
+    if not rows.index.is_unique:
+        raise ValueError(f"Duplicate row identifiers in {source}")
+    return rows.rename_axis(None)
+
+
+# Keep existing display exclusions confined to their validated pairs.
+# 表示上の除外は検証済みの既存の組み合わせに限る。
 OVERLAP_BUNDLED_SOURCE_PAIRS = (
     ("Around Japan", "NASA GISS global"),
     ("Around Japan", "CoralHydro2k global"),
@@ -1730,6 +1777,65 @@ def overlap_input_summary(df):
     return {"total": len(work), "eligible": int(eligible.sum()), "excluded": int((~eligible).sum()),
             "missing_by_field": {field: int(missing[field].sum()) for field in OVERLAP_REQUIRED_FIELDS},
             "periods": periods}
+
+
+def screen_giss_coral_provenance(giss, coral):
+    """Find one-to-one review leads for incomplete GISS-derived Coral records.
+
+    GISS由来のCoral観測を来歴で照合し、必須項目が欠けた一対一の確認候補を返す。
+    """
+    keys = ["Study", "Latitude_degN", "Longitude_degE", "Year", "Depth_m", "d18O"]
+    giss_work = _overlap_screen_frame(giss)
+    coral_work = _overlap_screen_frame(coral)
+    coral_metadata = coral.reindex(columns=["Data provenance notes", "CoralHydro2k ID"])
+    coral_work["Provenance"] = coral_metadata["Data provenance notes"].fillna("").astype(str).to_numpy()
+    coral_work["CoralHydro2k ID"] = coral_metadata["CoralHydro2k ID"].to_numpy()
+
+    # Compare only explicit study labels and finite observation keys. / 明記された文献名と有効な観測値だけで照合する。
+    for work, source in ((giss_work, giss), (coral_work, coral)):
+        work["Study"] = work["Reference"].str.casefold().str.replace(r"[\W_]+", "", regex=True).replace("", np.nan)
+        work["Day"] = coerce_numeric_values(source.reindex(columns=["Day"])["Day"]).to_numpy(
+            dtype=float, na_value=np.nan,
+        )
+        month = coerce_numeric_values(source["Month"]).to_numpy(dtype=float, na_value=np.nan)
+        work["Invalid_Month"] = ~np.isnan(month) & ~np.isin(month, np.arange(1, 13))
+        work[keys[1:]] = work[keys[1:]].replace([np.inf, -np.inf], np.nan)
+    # A database mention alone does not establish origin. / データベース名の言及だけでは出典とみなさない。
+    giss_origin = coral_work["Provenance"].str.strip().str.match(
+        r"(?:GISS Database(?:[.,]|$)|Data (?:from|retrieved from) (?:the )?GISS Database\b)",
+        case=False,
+    )
+    coral_work = coral_work.loc[giss_origin]
+    pairs = giss_work.dropna(subset=keys).merge(coral_work.dropna(subset=keys), on=keys, suffixes=("_GISS", "_Coral"))
+
+    # Known dates must agree; an unknown month supplies no matching evidence. / 既知の日付は一致を求め、月の欠測は一致根拠にしない。
+    month_giss, month_coral = pairs["Month_GISS"], pairs["Month_Coral"]
+    compatible_month = month_giss.eq(month_coral) | month_giss.isna().ne(month_coral.isna())
+    day_conflict = pairs["Day_GISS"].notna() & pairs["Day_Coral"].notna() & pairs["Day_GISS"].ne(pairs["Day_Coral"])
+    salinity_conflict = pairs["Salinity_GISS"].notna() & pairs["Salinity_Coral"].notna() & pairs["Salinity_GISS"].ne(pairs["Salinity_Coral"])
+    pairs = pairs.loc[compatible_month & ~day_conflict & ~salinity_conflict
+                      & ~pairs["Invalid_Month_GISS"] & ~pairs["Invalid_Month_Coral"]]
+
+    # Check uniqueness before limiting to incomplete pairs. / 欠測ありに絞る前に一対一か確認する。
+    pairs = pairs.loc[~pairs["_position_GISS"].duplicated(keep=False)
+                      & ~pairs["_position_Coral"].duplicated(keep=False)].copy()
+    missing_columns = ["Month_GISS", "Salinity_GISS", "Month_Coral", "Salinity_Coral"]
+    pairs = pairs.loc[pairs[missing_columns].isna().any(axis=1)].copy()
+    for side in ("GISS", "Coral"):
+        fields = [f"Month_{side}", f"Salinity_{side}"]
+        pairs[f"Missing_{side}"] = [
+            ", ".join(field for field, missing in zip(("Month", "Salinity"), row) if missing)
+            for row in pairs[fields].isna().itertuples(index=False, name=None)
+        ]
+    pairs["Month evidence"] = np.where(
+        pairs["Month_GISS"].isna() | pairs["Month_Coral"].isna(), "Month unknown on one side", "Recorded months agree",
+    )
+    return pairs.rename(columns={"Source_Row_GISS": "GISS row", "Source_Row_Coral": "Coral row",
+                                 "Reference_GISS": "GISS study", "Reference_Coral": "Coral study"})[
+        ["GISS row", "Coral row", "CoralHydro2k ID", "GISS study", "Coral study",
+         "Year", "Month_GISS", "Month_Coral", "Month evidence", "Depth_m", "d18O",
+         "Latitude_degN", "Longitude_degE", "Missing_GISS", "Missing_Coral", "Provenance"]
+    ].reset_index(drop=True)
 
 
 def _longitude_difference_deg(left_lon, right_lon):
@@ -2053,10 +2159,8 @@ def bundled_overlap_display_candidates():
     This expensive audit is intentionally called only after a user opts into a
     duplicate-display mode.  It reads source workbooks without writing to them.
     """
-    sources = {
-        label: pd.read_excel(envgeo_assets.asset_path(filename))
-        for label, filename in OVERLAP_BUNDLED_SOURCE_FILES.items()
-    }
+    labels = dict.fromkeys(label for pair in OVERLAP_BUNDLED_SOURCE_PAIRS for label in pair)
+    sources = {label: read_bundled_overlap_source(label) for label in labels}
     audit_tables = [
         screen_dataset_pair_for_overlaps(sources[left], sources[right], left, right)
         for left, right in OVERLAP_BUNDLED_SOURCE_PAIRS
@@ -2182,20 +2286,15 @@ def _load_isotope_data_cached(
     """
 
     
-    # Select the source file by dataset / データセットに応じて読み込みファイルを選択
-    # -------------------------------------------------------------------
-    # Bundled workbook paths / 同梱workbookのパス
-    # -------------------------------------------------------------------
-    
-    # EnvGeo core dataset (ECS–Japan Sea) / EnvGeo中核データセット
-    file_01 = envgeo_assets.asset_path('dataset/01_ECS_JAPAN_SEA_Kodam_et_al_2024.xlsx')
-    # around Japan
-    file_02 = envgeo_assets.asset_path('dataset/11_AROUND_JAPAN_PUB_20260305.xlsx')
-    
-    # Global
-    file_03 = envgeo_assets.asset_path('dataset/71_GLOBA_NASA_20260226.xlsx')
-    file_04 = envgeo_assets.asset_path('dataset/71_GLOBAL_Atwood_et_al_2026_v02.xlsx')
-    file_05 = envgeo_assets.asset_path('dataset/72_GLOBAL_RECENT_REPORTS_20260302.xlsx')
+    if ref_data not in DATA_SOURCES:
+        return pd.DataFrame()
+
+    selected_scope = DATA_SOURCES.index(ref_data)
+    frames = [
+        _read_bundled_observations(source)
+        for source, (_, _, minimum_scope) in _BUNDLED_WORKBOOKS.items()
+        if DATA_SOURCES.index(minimum_scope) <= selected_scope
+    ]
 
     # Optional always-loaded user table for local operation.
     # ローカル実行時に常時読み込む任意のユーザー表
@@ -2205,39 +2304,6 @@ def _load_isotope_data_cached(
     _ = local_user_data_cache_token
     file_user_excel = resolve_local_user_data_path()
     
-    # -------------------------------------------------------------------
-    # Data ingestion and UI categorisation / データ読込とUI分類
-    # `Dataset` is a UI category and may differ from the original source.
-    # `Dataset`はUI用の分類であり、元の出典とは一致しない場合がある。
-    # -------------------------------------------------------------------
-    # Preserve bundled-source identity for the optional overlap display screen.
-    # UI Dataset labels remain separate. / 任意の重複候補表示用に元データセットと
-    # 元行を保持し、画面用のDataset分類とは分ける。
-    df1 = pd.read_excel(file_01)
-    df1['Dataset'] = 'EnvGeo Dataset'
-    df1[OVERLAP_SOURCE_COLUMN] = 'EnvGeo Dataset [ECS–Japan Sea]'
-    df1[OVERLAP_SOURCE_ROW_COLUMN] = df1.index
-    
-    df2 = pd.read_excel(file_02)
-    df2['Dataset'] = 'Around Japan'
-    df2[OVERLAP_SOURCE_COLUMN] = 'Around Japan'
-    df2[OVERLAP_SOURCE_ROW_COLUMN] = df2.index
-    
-    df3 = pd.read_excel(file_03)
-    df3['Dataset'] = 'Global (NASA GISS)'
-    df3[OVERLAP_SOURCE_COLUMN] = 'NASA GISS global'
-    df3[OVERLAP_SOURCE_ROW_COLUMN] = df3.index
-    
-    df4 = pd.read_excel(file_04)
-    df4['Dataset'] = 'Global (CoralHydro2k)'
-    df4[OVERLAP_SOURCE_COLUMN] = 'CoralHydro2k global'
-    df4[OVERLAP_SOURCE_ROW_COLUMN] = df4.index
-    
-    df5 = pd.read_excel(file_05)
-    df5['Dataset'] = 'Global (other reports)'
-    df5[OVERLAP_SOURCE_COLUMN] = 'Global other reports'
-    df5[OVERLAP_SOURCE_ROW_COLUMN] = df5.index
-
     df_user_excel = None
     if file_user_excel is not None:
         try:
@@ -2258,30 +2324,9 @@ def _load_isotope_data_cached(
             # A local configuration error must not prevent public data loading.
             st.warning(f"Local user Excel data could not be loaded: {exc}")
 
-    # Browser uploads remain session-only. The optional local user table is an
-    # always-loaded dataset, matching the former local-workbook workflow.
-    if ref_data == data_source_ENVGEO:
-        frames = [df1]
-
-    elif ref_data == data_source_AROUND_JAPAN:
-        frames = [df1, df2]
-
-
-    elif ref_data == data_source_GLOBAL:
-        frames = [df1, df2, df3, df4, df5]
-
-    else:
-        return pd.DataFrame()  # Return empty DF as fallback
-
     if df_user_excel is not None:
         frames.append(df_user_excel)
     df = pd.concat(frames, ignore_index=True)
-
-
-
-
-
-
 
     # -------------------------------------------------------------------
     # Data cleaning / データの整形

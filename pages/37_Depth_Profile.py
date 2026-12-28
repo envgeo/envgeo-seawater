@@ -40,7 +40,7 @@ from envgeo_settings_compat import app_version_status
 # =============================================================================
 # Page configuration / ページ設定
 # =============================================================================
-version = "1.3.6"
+version = envgeo_utils.APP_VERSION
 fig_title = "envgeo-seawater-database"
 
 

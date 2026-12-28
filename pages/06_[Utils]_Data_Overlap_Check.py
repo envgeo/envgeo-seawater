@@ -7,11 +7,12 @@ datasets.  It is an audit tool: neither source files nor displayed analysis
 data are changed here.
 """
 
+from itertools import combinations
+
 import numpy as np
 import pandas as pd
 import streamlit as st
 
-import envgeo_assets
 import envgeo_user_data
 import envgeo_utils
 
@@ -29,13 +30,7 @@ import envgeo_utils
 # タブ名が他ページに残らないよう、ページごとのタイトルは指定しない。
 st.set_page_config(layout="centered")
 
-# Bundled-source catalogue / 同梱データセットの監査用カタログ
-SOURCE_FILES = {
-    "EnvGeo Dataset [ECS–Japan Sea]": "dataset/01_ECS_JAPAN_SEA_Kodam_et_al_2024.xlsx",
-    "Around Japan": "dataset/11_AROUND_JAPAN_PUB_20260305.xlsx",
-    "NASA GISS global": "dataset/71_GLOBA_NASA_20260226.xlsx",
-    "CoralHydro2k global": "dataset/71_GLOBAL_Atwood_et_al_2026_v02.xlsx",
-}
+# Preserve existing pair labels and direction / 既存の組み合わせ名と照合方向を保持する。
 SOURCE_PAIRS = {
     "NASA GISS global × CoralHydro2k global": ("NASA GISS global", "CoralHydro2k global"),
     "Around Japan × NASA GISS global": ("Around Japan", "NASA GISS global"),
@@ -46,6 +41,12 @@ SOURCE_PAIRS = {
     "EnvGeo Dataset [ECS–Japan Sea] × NASA GISS global": ("EnvGeo Dataset [ECS–Japan Sea]", "NASA GISS global"),
     "EnvGeo Dataset [ECS–Japan Sea] × CoralHydro2k global": ("EnvGeo Dataset [ECS–Japan Sea]", "CoralHydro2k global"),
 }
+existing_pairs = {frozenset(pair) for pair in SOURCE_PAIRS.values()}
+SOURCE_PAIRS.update({
+    f"{left} × {right}": (left, right)
+    for left, right in combinations(envgeo_utils.BUNDLED_OVERLAP_SOURCES, 2)
+    if frozenset((left, right)) not in existing_pairs
+})
 UPLOADED_SOURCE_LABEL = "Uploaded data"
 
 # Audit-table and source-row display fields / 監査表・元行表示の項目
@@ -76,7 +77,7 @@ REVIEW_DECISION_COLUMNS = [
 # Keep this dictionary beside the displayed-column list so every exported field
 # has an explanation visible in the app.
 AUDIT_COLUMN_GUIDE = [
-    ("Candidate_ID", "Unique identifier for the candidate pair, built from the left/right source names and source-row positions.", "候補対の一意な識別子。左・右のデータセット名と元表の行位置から作成します。"),
+    ("Candidate_ID", "Unique identifier for the candidate pair, built from the left/right source names and row identifiers.", "候補対の一意な識別子。左・右の出典名と行識別子から作成します。"),
     ("Candidate_Class", "Strong candidate: all strict thresholds are met. Review candidate: the broader review thresholds are met but one or more strict thresholds are exceeded. Neither confirms a duplicate.", "Strong candidate は全ての厳しい閾値内、Review candidate は広い確認用閾値内だが厳しい閾値を一部超えた候補です。いずれも重複の確定ではありません。"),
     ("Review_Difference_Category", "For Review candidates, the primary strict-threshold difference: coordinate/depth only, salinity, δ18O, or both salinity and δ18O. Coordinate/depth exceedance is also retained separately.", "Review候補で主に何が厳しい閾値を超えたか。座標・深度のみ／塩分／δ18O／塩分とδ18Oの両方、の4分類です。座標・深度の超過は別列にも示します。"),
     ("Difference_Fields", "All fields exceeding their strict Strong threshold, for example `Latitude; Salinity`.", "厳しい Strong 閾値を超えた全項目の一覧。例：Latitude; Salinity。"),
@@ -121,8 +122,7 @@ AUDIT_COLUMN_GUIDE = [
 @st.cache_data(show_spinner=False)
 def load_overlap_source(source_name: str) -> pd.DataFrame:
     """Load a cited source into a numeric working copy for overlap screening."""
-    path = envgeo_assets.asset_path(SOURCE_FILES[source_name])
-    source = pd.read_excel(path).mask(lambda frame: frame.eq("**"), np.nan)
+    source = envgeo_utils.read_bundled_overlap_source(source_name).mask(lambda frame: frame.eq("**"), np.nan)
     source["Dataset"] = source_name
     for column in ("Latitude_degN", "Longitude_degE", "Year", "Month", "Depth_m", "Salinity", "d18O"):
         if column in source.columns:
@@ -167,7 +167,7 @@ def build_criteria_controls() -> dict:
     defaults = envgeo_utils.OVERLAP_DEFAULT_CRITERIA
     with st.container(border=True):
         st.subheader("Overlap criteria")
-        st.caption("Only rows with the same valid Year and Month are compared.")
+        st.caption("The standard screen compares rows with the same valid Year and Month.")
         st.caption("The review envelope must be equal to or broader than the strong criteria.")
         strong_column, review_column = st.columns(2)
         with strong_column:
@@ -482,7 +482,7 @@ render_audit_guide()
 
 pair_options = dict(SOURCE_PAIRS)
 if not uploaded_df.empty:
-    for reference_source in SOURCE_FILES:
+    for reference_source in envgeo_utils.BUNDLED_OVERLAP_SOURCES:
         pair_options[f"Uploaded data × {reference_source}"] = (
             UPLOADED_SOURCE_LABEL,
             reference_source,
@@ -495,6 +495,7 @@ if not uploaded_df.empty:
 
 pair_label = st.selectbox("Dataset pair", list(pair_options), index=0)
 left_source, right_source = pair_options[pair_label]
+supports_provenance_review = (left_source, right_source) == ("NASA GISS global", "CoralHydro2k global")
 criteria = build_criteria_controls()
 try:
     criteria_note = envgeo_utils.overlap_criteria_text(criteria)
@@ -515,7 +516,12 @@ if st.button("Run overlap screen", type="primary"):
                 envgeo_utils.overlap_input_summary(left_frame),
                 envgeo_utils.overlap_input_summary(right_frame),
             )
+            provenance_audit = (
+                envgeo_utils.screen_giss_coral_provenance(left_frame, right_frame)
+                if supports_provenance_review else None
+            )
         st.session_state["overlap_audit"] = audit
+        st.session_state["overlap_provenance_audit"] = provenance_audit
         st.session_state["overlap_audit_pair"] = pair_label
         st.session_state["overlap_audit_criteria"] = criteria
         st.session_state["overlap_audit_upload_signature"] = current_upload_signature
@@ -553,6 +559,53 @@ def render_overlap_input_summaries(summaries, left_name, right_name):
                      hide_index=True, **envgeo_utils.stretch_width_kwargs(st.dataframe))
 
 
+def render_provenance_review():
+    """Show the separate provenance review table. / 来歴による確認候補を別表で示す。"""
+    candidates = st.session_state.get("overlap_provenance_audit")
+    if not isinstance(candidates, pd.DataFrame):
+        return
+    with st.expander(f"Provenance review candidates ({len(candidates):,})"):
+        st.caption(
+            "For NASA GISS and CoralHydro2k records with missing month or salinity. "
+            "CoralHydro2k must identify the GISS Database as its data source in the provenance notes. "
+            "The study, coordinates, year, depth and δ¹⁸O must match exactly after normalizing "
+            "the study label and longitude. Different recorded months, days or salinities "
+            "rule out a pair. Pairs with both months unknown or with multiple compatible "
+            "matches are omitted."
+        )
+        st.caption(
+            "The left columns show source row indices (starting at zero), missing fields and a "
+            "summary of the evidence. The full provenance note and observation values follow. "
+            "Original sample identity requires source review. "
+            "These candidates do not affect the standard screen or hide observations."
+        )
+        # Keep the review evidence beside the row IDs. / 照合根拠と欠測項目を元行番号の隣に置く。
+        display = candidates.assign(**{
+            "Match evidence": candidates["Month evidence"].map({
+                "Recorded months agree": "GISS origin · months agree",
+                "Month unknown on one side": "GISS origin · one month unknown",
+            }),
+        })
+        first_columns = ["GISS row", "Coral row", "Missing_GISS", "Missing_Coral", "Match evidence", "Provenance"]
+        st.dataframe(
+            display,
+            column_order=first_columns + [column for column in candidates.columns if column not in first_columns],
+            column_config={
+                "GISS row": st.column_config.NumberColumn(width=76),
+                "Coral row": st.column_config.NumberColumn(width=76),
+                "Missing_GISS": st.column_config.TextColumn("GISS missing", width=106),
+                "Missing_Coral": st.column_config.TextColumn("Coral missing", width=106),
+                "Match evidence": st.column_config.TextColumn(
+                    width=232,
+                    help="GISS origin is stated in the CoralHydro2k notes. Study, coordinates, year, depth and δ¹⁸O agree.",
+                ),
+                "Provenance": st.column_config.TextColumn("Source note"),
+            },
+            hide_index=True,
+            **envgeo_utils.stretch_width_kwargs(st.dataframe),
+        )
+
+
 audit = st.session_state.get("overlap_audit")
 if isinstance(audit, pd.DataFrame):
     if st.session_state.get("overlap_audit_pair") != pair_label:
@@ -567,11 +620,12 @@ if isinstance(audit, pd.DataFrame):
         if summaries is None:
             pass
         elif not all(summary["eligible"] for summary in summaries):
-            st.warning("No comparison was possible: at least one source has no eligible rows. Check the required fields and column assignments.")
+            st.warning("The standard screen could not compare these sources because at least one has no eligible rows. Check the required fields and column assignments.")
         elif not (summaries[0]["periods"] & summaries[1]["periods"]):
-            st.info("No comparison was possible: eligible rows have no matching year and month between sources.")
+            st.info("The standard screen found no matching year and month among eligible rows.")
         else:
             st.success("No candidate pairs were found within the current review criteria among eligible rows with matching year and month.")
+        render_provenance_review()
     else:
         render_overlap_input_summaries(st.session_state.get("overlap_input_summaries"), left_source, right_source)
         strong_count = int((audit["Candidate_Class"] == "Strong candidate").sum())
@@ -674,8 +728,9 @@ if isinstance(audit, pd.DataFrame):
             mime="text/csv",
         )
         st.caption(
-            "Rows without usable Year or Month are not compared. Review candidates are not "
+            "The standard screen requires usable Year and Month. Review candidates are not "
             "duplicates by definition; retain both records until provenance review is complete."
         )
+        render_provenance_review()
 else:
     st.info("Choose a dataset pair and run the screen. The result is kept only in this session.")

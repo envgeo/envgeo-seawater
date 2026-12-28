@@ -36,7 +36,7 @@ from envgeo_ts_settings import widget_default, select_default
 # =============================================================================
 # Page configuration / ページ設定
 # =============================================================================
-version = "1.3.6"
+version = envgeo_utils.APP_VERSION
 fig_title = "envgeo-seawater-database"
 
 # =============================================================================

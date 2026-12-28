@@ -61,6 +61,8 @@ The contour grid and image are not stored in JSON. A restored Contour Map is rec
 
 ## Notes And Limitations
 
+In **Static map controls**, the optional coastal, freshwater and estuary note filter starts off. An explicit `Coastal shallow water` note in `Vertical` excludes a reference observation from interpolation regardless of source. The filter also recognises NASA GISS `(L)` and the documented CoralHydro2k river, estuary and meltwater notes. Observation markers and CSV retain the original values and notes, and the contour CSV reports interpolation decisions and reasons. The choice is saved in Mapping JSON. An older file without the key restores it as off.
+
 - For interpolation inputs, methods, and limitations, see the [Mapping contour calculation notes](../Mapping_Contour_Method.md).
 - Contour maps are exploratory visual aids, not independently validated fields.
   Interpret them only together with the plotted observations, data coverage,

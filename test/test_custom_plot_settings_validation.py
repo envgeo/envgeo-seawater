@@ -485,7 +485,7 @@ def test_page_saves_current_settings(snapshot, monkeypatch, direct_settings_down
     app.run(timeout=120)
     assert not app.exception
     saved = json.loads(captured['json'])
-    assert saved['app_version'] == '1.3.6'
+    assert saved['app_version'] == envgeo_utils.APP_VERSION
     assert saved['code_sha256'] == settings.code_fingerprints()
     assert saved['display']['marker_size'] == 120
     assert saved['display']['x'] == 'Salinity'

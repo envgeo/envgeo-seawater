@@ -13,6 +13,10 @@ Thumbs.db
 /Claude outputs/
 /screenshots/
 
+# Local source inputs and retired workbooks / ローカルの原資料と旧版データ
+/dataset/original/
+/dataset/old/
+
 # Bundled zero-value sample for the always-loaded User Excel data workflow.
 # Researcher-owned measurements must be stored outside this repository and
 # selected with ENVGEO_LOCAL_USER_DATA_PATH.

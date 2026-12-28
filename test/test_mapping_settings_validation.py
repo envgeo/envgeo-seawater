@@ -340,7 +340,7 @@ def test_page_prepares_mapping_settings(monkeypatch, direct_settings_download_fo
     assert saved['display']['reverse_colormap'] is True
     assert saved['filters']['selected_dataset']
     assert saved['fingerprint'] == mapping.fingerprint(envgeo_utils.load_isotope_data(saved['source']))
-    assert saved['app_version'] == '1.3.6' and saved['code_sha256'] == mapping.code_fingerprints()
+    assert saved['app_version'] == envgeo_utils.APP_VERSION and saved['code_sha256'] == mapping.code_fingerprints()
     assert captured['filename'].startswith('mapping_settings_') and captured['filename'].endswith('Z.json')
     assert (saved['upload'] is not None) == with_upload
     if with_upload:
@@ -609,6 +609,7 @@ def test_mapping_all_display_and_upload_fields_roundtrip(monkeypatch, direct_set
                          ('Uploaded column for color mapping', 'tracer')]:
         next(w for w in app.selectbox if w.label == label).set_value(value)
     next(w for w in app.radio if w.label == 'Map type').set_value('Contour Map')
+    assert not app.checkbox(key='mapping_exclude_environmental_notes').value
     next(w for w in app.checkbox if w.label == 'Reverse colormap').set_value(True)
     next(w for w in app.checkbox if w.label == 'Show data source legend').set_value(True)
     next(w for w in app.checkbox if w.label == 'Show figure title').set_value(False)
@@ -616,6 +617,7 @@ def test_mapping_all_display_and_upload_fields_roundtrip(monkeypatch, direct_set
     next(w for w in app.radio if w.label == 'Map style').set_value('Coastline (offline)')
     app.run(timeout=120)
     assert not app.exception
+    app.checkbox(key='mapping_exclude_environmental_notes').set_value(True)
     next(w for w in app.selectbox if w.label == 'Colormap').set_value('Viridis')
     next(w for w in app.slider if w.label == 'Map Longitude').set_value((125, 150))
     next(w for w in app.slider if w.label == 'Map Latitude').set_value((25, 40))
@@ -629,10 +631,12 @@ def test_mapping_all_display_and_upload_fields_roundtrip(monkeypatch, direct_set
     app.run(timeout=120)
     assert not app.exception
     saved = json.loads(captured['json'])
+    assert saved['display']['exclude_environmental_notes'] is True
     assert saved['display']['colorbar_length'] == 75
     assert saved['display']['legend_position'] == 'Lower left'
     assert saved['upload']['marker']['size'] == 160
     saved_bytes = captured['json']
+    app.checkbox(key='mapping_exclude_environmental_notes').set_value(False)
     next(w for w in app.radio if w.label == 'Map type').set_value('Scatter Map')
     next(w for w in app.checkbox if w.label == 'Reverse colormap').set_value(False)
     next(w for w in app.number_input if w.label == 'Marker size').set_value(80)
@@ -644,3 +648,9 @@ def test_mapping_all_display_and_upload_fields_roundtrip(monkeypatch, direct_set
     assert restored['display'] == saved['display']
     assert restored['filters'] == saved['filters']
     assert restored['upload'] == saved['upload']
+
+    del saved['display']['exclude_environmental_notes']
+    selected['json'] = json.dumps(saved).encode()
+    app.run(timeout=120)
+    assert not app.exception
+    assert not app.checkbox(key='mapping_exclude_environmental_notes').value

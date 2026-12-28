@@ -12,7 +12,6 @@ Last reviewed: 2026-09-30
 # =============================================================================
 # Page configuration / ページ設定
 # =============================================================================
-version = "1.3.6"
 fig_title = "envgeo-seawater-database"
 
 import io
@@ -34,6 +33,8 @@ import envgeo_user_data
 import envgeo_utils
 import envgeo_ts_settings as ts_settings
 import envgeo_settings_compat
+
+version = envgeo_utils.APP_VERSION
 
 UPLOAD_COLOR_CHOICE = "ts_upload_color_source"
 

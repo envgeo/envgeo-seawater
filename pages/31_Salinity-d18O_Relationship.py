@@ -12,7 +12,6 @@ Last reviewed: 2026-09-30
 # =============================================================================
 # Page configuration / ページ設定
 # =============================================================================
-version = "1.3.6"
 fig_title = "envgeo-seawater-database"
 
 import io
@@ -35,6 +34,8 @@ import envgeo_user_data
 import envgeo_utils
 import envgeo_salinity_settings as sal_settings
 import envgeo_settings_compat
+
+version = envgeo_utils.APP_VERSION
 
 UPLOAD_COLOR_COLUMN = "__sal_d18o_upload_color"
 UPLOAD_COLOR_CHOICE = "sal_d18o_upload_color_source"

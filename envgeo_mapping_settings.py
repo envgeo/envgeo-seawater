@@ -22,6 +22,7 @@ from envgeo_ts_settings import FILTER_KEYS, fingerprint
 # Versioned settings format / バージョン付き設定形式
 FORMAT = 'envgeo-mapping-settings'
 VERSION = 1
+EXCLUDE_ENVIRONMENTAL_NOTES_DEFAULT = False
 FILTER_REQUIRED = frozenset({'selected_dataset', 'selected_references', 'selected_cruise',
     'selected_months', 'year_range', 'longitude_range', 'latitude_range', 'depth_range',
     'salinity_range', 'd18o_range', 'temperature_range'})
@@ -138,8 +139,10 @@ def validate(settings):
             raise ValueError('Invalid uploaded marker setting.')
 
     display = settings['display']
-    if not isinstance(display, dict) or set(display) != DISPLAY_KEYS:
+    if not isinstance(display, dict) or not DISPLAY_KEYS <= display.keys() <= DISPLAY_KEYS | {'exclude_environmental_notes'}:
         raise ValueError('Saved map settings are incomplete or unsupported.')
+    if type(display.get('exclude_environmental_notes', EXCLUDE_ENVIRONMENTAL_NOTES_DEFAULT)) is not bool:
+        raise ValueError('Invalid exclude_environmental_notes.')
     if not _choice(display['map_type'], ('Scatter Map', 'Contour Map')) or not _choice(display['map_center'], ('Atlantic (0°)', 'Pacific (180°)')):
         raise ValueError('Invalid map type or center.')
     parameter = display['mapped_parameter']
@@ -342,6 +345,9 @@ def apply_pending():
             'map_style': 'map_style_32_auto'}
     for field, key in keys.items():
         st.session_state[key] = display[field]
+    st.session_state['mapping_exclude_environmental_notes'] = display.get(
+        'exclude_environmental_notes', EXCLUDE_ENVIRONMENTAL_NOTES_DEFAULT,
+    )
     center = 0 if display['map_center'] == 'Atlantic (0°)' else 180
     map_key = f"map_display::{saved['source']}::{center}::{display['region_preset']}"
     st.session_state[f'{map_key}::longitude'] = tuple(display['longitude_range'])

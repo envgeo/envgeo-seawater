@@ -19,5 +19,5 @@ def test_release_version_metadata_is_current():
 
     公開moduleの版情報が開発版と一致することを確認する。
     """
-    assert envgeo_utils.APP_VERSION == "1.3.6"
+    assert envgeo_utils.APP_VERSION == "1.3.7.dev0"
     assert envgeo_utils.version == envgeo_utils.APP_VERSION

@@ -9,6 +9,7 @@ commands, and exclusions for development-only or generated files.
 from __future__ import annotations
 
 from pathlib import Path
+from runpy import run_path
 
 try:
     import tomllib
@@ -19,6 +20,7 @@ except ModuleNotFoundError:  # Python 3.10
 ROOT = Path(__file__).resolve().parents[1]
 import envgeo_launcher
 import envgeo_diagnostic_launcher
+import envgeo_utils
 
 
 def _pyproject():
@@ -39,6 +41,7 @@ def test_package_derives_wheel_dependencies_from_requirements():
     dynamic = _pyproject()["tool"]["setuptools"]["dynamic"]
 
     assert project["name"] == "envgeo-seawater"
+    assert project["version"] == run_path(str(ROOT / "__init__.py"))["__version__"] == envgeo_utils.APP_VERSION
     assert "dependencies" not in project
     assert "dependencies" in project["dynamic"]
     assert dynamic["dependencies"] == {"file": ["requirements.txt"]}
@@ -70,7 +73,9 @@ def test_package_declares_required_asset_families():
         "bathymetry/*.nc",
         "data_text/*.md",
         "dataset/01_ECS_JAPAN_SEA_Kodam_et_al_2024.xlsx",
-        "dataset/11_AROUND_JAPAN_PUB_20260305.xlsx",
+        "dataset/README.md",
+        "dataset/README_Japanese.md",
+        "dataset/11_AROUND_JAPAN_PUB_20261228.xlsx",
         "dataset/71_GLOBAL_Atwood_et_al_2026_v02.xlsx",
         "dataset/71_GLOBA_NASA_20260226.xlsx",
         "dataset/72_GLOBAL_RECENT_REPORTS_20260302.xlsx",
@@ -78,6 +83,19 @@ def test_package_declares_required_asset_families():
         "local_data/user_data.xlsx",
         "tools/*.py",
     } <= patterns
+
+
+def test_local_dataset_archives_are_excluded_from_git_and_distribution():
+    """Keep local dataset inputs and old versions private / 原資料と旧版を配布対象から外す。"""
+    package_data = _pyproject()["tool"]["setuptools"]["package-data"]["envgeo_seawater"]
+    ignored = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    manifest = (ROOT / "MANIFEST.in").read_text(encoding="utf-8").splitlines()
+    for folder in ("dataset/original", "dataset/old"):
+        assert f"/{folder}/" in ignored
+        assert f"prune {folder}" in manifest
+        assert not any(pattern.startswith(f"{folder}/") for pattern in package_data)
+    assert "dataset/11_AROUND_JAPAN_PUB_20260305.xlsx" not in package_data
+    assert "dataset/13_Kubota_2022.csv" not in package_data
 
 
 def test_package_excludes_local_and_generated_files():

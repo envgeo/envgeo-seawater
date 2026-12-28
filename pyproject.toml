@@ -11,7 +11,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "envgeo-seawater"
-version = "1.3.6"
+version = "1.3.7.dev0"
 description = "Interactive seawater isotope and hydrographic data visualization"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -50,7 +50,9 @@ envgeo_seawater = [
   # List bundled workbooks explicitly so untracked local files are never packaged.
   # 未追跡のローカルファイルを含めないよう、同梱workbookを明示的に列挙する。
   "dataset/01_ECS_JAPAN_SEA_Kodam_et_al_2024.xlsx",
-  "dataset/11_AROUND_JAPAN_PUB_20260305.xlsx",
+  "dataset/README.md",
+  "dataset/README_Japanese.md",
+  "dataset/11_AROUND_JAPAN_PUB_20261228.xlsx",
   "dataset/71_GLOBAL_Atwood_et_al_2026_v02.xlsx",
   "dataset/71_GLOBA_NASA_20260226.xlsx",
   "dataset/72_GLOBAL_RECENT_REPORTS_20260302.xlsx",

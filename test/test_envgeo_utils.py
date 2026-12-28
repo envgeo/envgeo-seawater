@@ -62,8 +62,8 @@ REQUIRED_COLUMNS = {
 # Verifies that app version metadata is kept in one reusable place.
 # アプリのバージョン情報が、使い回せる共通定数として管理されていることを確認する。
 def test_app_version_metadata_is_available():
-    assert envgeo_utils.APP_VERSION == "1.3.6"
-    assert envgeo_utils.APP_VERSION_DATE == "2026-12-22"
+    assert envgeo_utils.APP_VERSION == "1.3.7.dev0"
+    assert envgeo_utils.APP_VERSION_DATE == "2026-12-28"
     assert envgeo_utils.APP_VERSION in envgeo_utils.APP_VERSION_LABEL
     assert envgeo_utils.APP_VERSION_LABEL == envgeo_utils.APP_VERSION
     assert envgeo_utils.version == envgeo_utils.APP_VERSION
@@ -333,8 +333,54 @@ def test_bundled_dataset_labels_preserve_source_and_counts():
     assert exported["Dataset"].value_counts().to_dict() == combined["Dataset"].value_counts().to_dict()
 
 
+def test_kubota_sites_are_shared_once_by_around_japan_and_global(monkeypatch):
+    """Check the regional workbook in both sources / 両ソースで共通ブックの地点を確認する。"""
+    monkeypatch.setenv(envgeo_utils.LOCAL_USER_DATA_DISABLE_ENV, "1")
+    label = envgeo_utils.KUBOTA_COASTAL_SOURCE
+    table_site = "Kubota_Table1_Site"
+    core = envgeo_utils.load_isotope_data(envgeo_utils.data_source_ENVGEO)
+    assert not core["Dataset"].eq(label).any()
+
+    around, global_data = [
+        envgeo_utils.load_isotope_data(source)
+        for source in (envgeo_utils.data_source_AROUND_JAPAN, envgeo_utils.data_source_GLOBAL)
+    ]
+    stations = []
+    for data in (around, global_data):
+        sites = data.loc[data["Dataset"].eq(label)].reset_index(drop=True)
+        assert len(sites) == 64
+        assert set(sites[table_site]) == set(range(1, 67)) - {20, 62}
+        assert sites["reference"].eq("Kubota et al. (2022)").all()
+        assert sites["reference_full"].str.endswith("https://doi.org/10.2343/geochemj.GJ22021").all()
+        assert sites["Vertical"].eq("Coastal shallow water").all()
+        assert sites[envgeo_utils.OVERLAP_SOURCE_COLUMN].eq(label).all()
+        assert sites[envgeo_utils.OVERLAP_SOURCE_ROW_COLUMN].eq(sites[table_site]).all()
+        stations.append(sites[[table_site, "Longitude_degE", "Latitude_degN", "Depth_m", "d18O"]])
+    pd.testing.assert_frame_equal(*stations, check_dtype=False, check_exact=True)
+
+
 # Verifies that the global dataset can be loaded successfully and is not empty.
 # グローバルデータセットが正常に読み込まれ、空でないことを確認する。
+def test_overlap_and_normal_loading_share_regional_source_ids(monkeypatch):
+    """Keep cited source IDs in both entry points / 通常読込と重複チェックで原典IDを共有する。"""
+    monkeypatch.setenv(envgeo_utils.LOCAL_USER_DATA_DISABLE_ENV, "1")
+    combined = envgeo_utils.load_isotope_data(envgeo_utils.data_source_AROUND_JAPAN)
+    source = envgeo_utils.OVERLAP_SOURCE_COLUMN
+    source_id = envgeo_utils.OVERLAP_SOURCE_ROW_COLUMN
+    for label, expected_ids in (
+        ("Around Japan", set(range(419))),
+        (envgeo_utils.KUBOTA_COASTAL_SOURCE, set(range(1, 67)) - {20, 62}),
+    ):
+        audit = envgeo_utils.read_bundled_overlap_source(label)
+        loaded = combined.loc[combined[source].eq(label)].set_index(source_id)
+        assert audit.index.is_unique and set(audit.index) == expected_ids
+        assert loaded.index.tolist() == audit.index.tolist()
+        assert audit[source].eq(label).all()
+        if label == envgeo_utils.KUBOTA_COASTAL_SOURCE:
+            assert audit["Kubota_Table1_Site"].tolist() == audit.index.tolist()
+            assert audit["reference"].eq("Kubota et al. (2022)").all()
+
+
 def test_load_isotope_data_global_not_empty():
     df = envgeo_utils.load_isotope_data(envgeo_utils.data_source_GLOBAL)
     assert isinstance(df, pd.DataFrame)
@@ -1176,6 +1222,43 @@ def test_load_isotope_data_includes_d_excess_column():
     df = envgeo_utils.load_isotope_data(envgeo_utils.data_source_GLOBAL)
 
     assert "d-excess" in df.columns
+
+
+def test_overlap_provenance_requires_evidence_and_preserves_ambiguous_records():
+    base = {
+        "Latitude_degN": 35.0, "Longitude_degE": 140.0, "Year": 2000,
+        "Month": 4, "Day": 12, "Depth_m": 0.0, "Salinity": None,
+        "d18O": -2.0, "reference": "Example (2000)",
+    }
+    giss = pd.DataFrame([
+        base,
+        {**base, "Latitude_degN": 36.0, "Month": None},
+        {**base, "Latitude_degN": 37.0},
+        {**base, "Latitude_degN": 38.0},
+        {**base, "Latitude_degN": 39.0},
+        {**base, "Latitude_degN": 40.0},
+        {**base, "Latitude_degN": 41.0},
+    ])
+    coral = giss.copy()
+    coral["reference"] = "Example. (2000)"
+    coral["Data provenance notes"] = "Data retrieved from GISS Database."
+    coral.loc[1, "Month"] = 5
+    coral.loc[2, "Month"] = 5
+    coral.loc[3, "Day"] = 13
+    coral.loc[4, "Data provenance notes"] = "From original publication. Also available in GISS Database."
+    coral.loc[6, "Month"] = 0
+    coral = pd.concat([coral, coral.loc[[5]]], ignore_index=True)
+    original_giss, original_coral = giss.copy(), coral.copy()
+
+    review = envgeo_utils.screen_giss_coral_provenance(giss, coral)
+
+    assert list(zip(review["GISS row"], review["Coral row"])) == [(0, 0), (1, 1)]
+    assert review["Missing_GISS"].tolist() == ["Salinity", "Month, Salinity"]
+    assert review["Missing_Coral"].tolist() == ["Salinity", "Salinity"]
+    assert review["Month evidence"].tolist() == ["Recorded months agree", "Month unknown on one side"]
+    assert envgeo_utils.screen_dataset_pair_for_overlaps(giss, coral, "GISS", "Coral").empty
+    pd.testing.assert_frame_equal(giss, original_giss)
+    pd.testing.assert_frame_equal(coral, original_coral)
 
 
 def test_overlap_screening_flags_strong_and_review_candidates_without_mutating_sources():
