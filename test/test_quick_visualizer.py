@@ -46,6 +46,7 @@ def _make_streamlit_stub():
 
 def _make_envgeo_utils_stub():
     eu = types.ModuleType("envgeo_utils")
+    eu.APP_VERSION = "0.0.0"
     eu.QUALITY_FLAG_COLUMN = "_QualityFlag"
     eu.QUALITY_ORIGINAL_VALUE_COLUMN = "_QualityOriginalValue"
     eu.LIGHT_FIGURE_INK = "#262730"
@@ -113,31 +114,27 @@ def p05():
     # Also save the p05 module name itself in case it was already imported
     saved["p05_quick_viz"] = sys.modules.get("p05_quick_viz", None)
 
-    # Install named stubs
-    sys.modules["streamlit"] = _make_streamlit_stub()
-    sys.modules["envgeo_utils"] = _make_envgeo_utils_stub()
-    for name in _STUB_NAMES:
-        if name not in ("streamlit", "envgeo_utils"):
-            sys.modules[name] = MagicMock()
+    try:
+        sys.modules["streamlit"] = _make_streamlit_stub()
+        sys.modules["envgeo_utils"] = _make_envgeo_utils_stub()
+        for name in _STUB_NAMES:
+            if name not in ("streamlit", "envgeo_utils"):
+                sys.modules[name] = MagicMock()
 
-    # Locate and load the actual page file
-    page_path = (
-        Path(__file__).parent.parent / "pages" / "05_[Utils]_User_Data_Check_Quick_Visualizer.py"
-    )
-    if not page_path.exists():
-        # Restore before skipping so other tests aren't affected
+        page_path = (
+            Path(__file__).parent.parent / "pages" / "05_[Utils]_User_Data_Check_Quick_Visualizer.py"
+        )
+        if not page_path.exists():
+            pytest.skip(f"Page file not found: {page_path}")
+
+        spec = importlib.util.spec_from_file_location("p05_quick_viz", page_path)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["p05_quick_viz"] = mod
+        spec.loader.exec_module(mod)
+        yield mod
+    finally:
+        # Restore even if setup fails. / 準備に失敗しても元に戻す。
         _restore(saved)
-        pytest.skip(f"Page file not found: {page_path}")
-
-    spec = importlib.util.spec_from_file_location("p05_quick_viz", page_path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["p05_quick_viz"] = mod
-    spec.loader.exec_module(mod)
-
-    yield mod  # tests run here
-
-    # ---- Teardown: restore sys.modules to pre-stub state ----
-    _restore(saved)
 
 
 def _restore(saved: dict):
