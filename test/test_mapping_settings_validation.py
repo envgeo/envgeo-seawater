@@ -76,17 +76,60 @@ def test_required_fields_are_not_optional(snapshot, field):
         mapping.validate(snapshot)
 
 
+def test_separate_upload_ranges_are_optional_and_validate_bounds(snapshot, uploaded):
+    snapshot["upload"] = uploaded
+    assert "upload_spatial_ranges" not in mapping.validate(snapshot)["filters"]
+    ranges = {"longitude_range": [-70, 140], "latitude_range": [20, 65], "depth_range": [0, 30]}
+    snapshot["filters"]["upload_spatial_ranges"] = ranges
+    assert mapping.validate(snapshot)["filters"]["upload_spatial_ranges"] == ranges
+    for key, bad in (("longitude_range", [-181, 140]), ("latitude_range", [65, 20]),
+                     ("depth_range", [0, float("inf")])):
+        invalid = copy.deepcopy(snapshot)
+        invalid["filters"]["upload_spatial_ranges"][key] = bad
+        with pytest.raises(ValueError, match="uploaded"):
+            mapping.validate(invalid)
+
+
+def test_separate_upload_ranges_override_shared_spatial_limits_only():
+    frame = pd.DataFrame({
+        "Longitude_degE": [135., 295., 295., 135., None],
+        "Latitude_degN": [35., 40., 65., 35., None],
+        "Depth_m": [5., 30., 5., 40., None],
+    })
+    filters = {
+        "area_filter_preset": "Japan and surrounding area",
+        "apply_upload_geography": True,
+        "longitude_range": [120, 145], "latitude_range": [20, 45], "depth_range": [0, 10],
+        "upload_spatial_ranges": {
+            "longitude_range": [-70, 140], "latitude_range": [20, 50], "depth_range": [0, 30],
+        },
+    }
+    assert envgeo_utils.upload_spatial_filter_reasons(frame, filters).tolist() == [
+        "", "", "Outside uploaded latitude range", "Outside uploaded depth range", "",
+    ]
+
+
 @pytest.mark.parametrize('group,key,value', [
     ('root', 'version', True), ('root', 'version', 2), ('root', 'fingerprint', 'xyz'),
     ('root', 'source', []), ('root', 'unknown', 1), ('root', 'code_sha256', {'page': 'z' * 64}),
     ('filters', 'selected_months', [13]), ('filters', 'depth_range', [10, 0]),
     ('filters', 'year_range', [float('nan'), 1]), ('filters', 'extra', True),
     ('filters', 'depth_range', [0, 10 ** 1000]),
+    ('filters', 'missing_value_policy', 'unknown'),
+    ('filters', 'missing_value_fields', ['Temperature_degC', 'Temperature_degC']),
+    ('filters', 'missing_value_fields', ['Salinity']),
     ('display', 'map_type', 'Other'), ('display', 'map_center', []),
     ('display', 'longitude_range', [-180, 180]), ('display', 'latitude_range', [20, 20]),
     ('display', 'color_range', [0, float('inf')]), ('display', 'reverse_colormap', 1),
     ('display', 'colormap', 'not-a-colormap'), ('display', 'longitude_tick_spacing', 0.01),
-    ('display', 'colorbar_length', 101), ('display', 'extra', 1),
+    ('display', 'colorbar_length', 101), ('display', 'extra', 1), ('display', 'exclude_nasa_x', 'false'),
+    ('display', 'exclude_environmental_notes', 'false'), ('display', 'exclude_land_crossings', 0),
+    ('display', 'show_contour_upload_markers', 'false'),
+    ('display', 'show_contour_reference_markers', 'false'),
+    ('display', 'contour_color_bands', 300), ('display', 'contour_color_bands', 50.0),
+    ('display', 'contour_color_bands', '100'),
+    ('root', 'uploaded_filename', '/private/observations.csv'),
+    ('root', 'uploaded_filename', 12),
 ])
 def test_invalid_values_are_rejected(snapshot, group, key, value):
     """Reject invalid types, ranges, choices and unknown fields.
@@ -223,7 +266,7 @@ def test_preview_matches_mapping_sidebar(snapshot, uploaded, monkeypatch, with_u
     class Upload(io.BytesIO):
         name = 'synthetic.csv'
 
-    data = b'east,north,Depth,Salinity,d18O,tracer,Year,Month\n130,30,10,32,-1,2,2020,6\n131,31,300,33,0,4,2020,6\n'
+    data = b'east,north,source_depth,Salinity,d18O,tracer,Year,Month\n130,30,10,32,-1,2,2020,6\n131,31,300,33,0,4,2020,6\n'
     captured = {}
     original_upload = st.file_uploader
     original_columns = envgeo_user_data.render_column_controls
@@ -252,6 +295,7 @@ def test_preview_matches_mapping_sidebar(snapshot, uploaded, monkeypatch, with_u
     if with_upload:
         next(w for w in app.selectbox if w.label == 'Longitude column').set_value('east')
         next(w for w in app.selectbox if w.label == 'Latitude column').set_value('north')
+        next(w for w in app.selectbox if w.label == 'Depth (Depth_m)').set_value('source_depth')
         next(w for w in app.selectbox if w.label == 'Uploaded column for color mapping').set_value('tracer')
         app.run(timeout=120)
         assert not app.exception
@@ -261,7 +305,7 @@ def test_preview_matches_mapping_sidebar(snapshot, uploaded, monkeypatch, with_u
     raw = captured.get('raw') if with_upload else None
     if with_upload:
         uploaded['fingerprint'] = mapping.fingerprint(raw)
-        uploaded['mapping'] = {'Longitude_degE': 'east', 'Latitude_degN': 'north'}
+        uploaded['mapping'] = {'Longitude_degE': 'east', 'Latitude_degN': 'north', 'Depth_m': 'source_depth'}
         snapshot['upload'] = uploaded
 
     def compare():
@@ -296,7 +340,7 @@ def test_page_prepares_mapping_settings(monkeypatch, direct_settings_download_fo
     from streamlit.testing.v1 import AppTest
 
     class Upload(io.BytesIO):
-        name = 'synthetic.csv'
+        name = r'C:\private\航海.csv'
 
     data = b'east,north,Depth,Salinity,d18O,tracer,Year,Month\n130,30,10,32,-1,2,2020,6\n131,31,300,33,0,4,2020,6\n'
     captured = {}
@@ -312,6 +356,10 @@ def test_page_prepares_mapping_settings(monkeypatch, direct_settings_download_fo
         if label == 'Download mapping settings (JSON)':
             captured['json'] = bytes(data)
             captured['filename'] = kwargs.get('file_name', args[0] if args else '')
+        if label == 'Download settings (TXT)':
+            captured['text'] = bytes(data)
+            captured['text_filename'] = kwargs['file_name']
+            assert kwargs['mime'] == 'text/plain'
         return old_download(label, data, *args, **kwargs)
 
     def columns(frame, *args, **kwargs):
@@ -334,6 +382,11 @@ def test_page_prepares_mapping_settings(monkeypatch, direct_settings_download_fo
     app.run(timeout=120)
     assert not app.exception
     assert 'json' in captured, [w.value for w in app.warning]
+    panel = next(panel for panel in app.expander if panel.label == 'Current settings (text)')
+    assert not panel.proto.expanded
+    assert panel.get('code')[0].value.encode('utf-8') == captured['text'] == captured['json']
+    assert Path(captured['text_filename']).stem == Path(captured['filename']).stem
+    assert Path(captured['text_filename']).suffix == '.txt'
     saved = json.loads(captured['json'])
     assert mapping.validate(saved) == saved
     assert saved['display']['map_type'] == 'Contour Map'
@@ -343,6 +396,7 @@ def test_page_prepares_mapping_settings(monkeypatch, direct_settings_download_fo
     assert saved['app_version'] == envgeo_utils.APP_VERSION and saved['code_sha256'] == mapping.code_fingerprints()
     assert captured['filename'].startswith('mapping_settings_') and captured['filename'].endswith('Z.json')
     assert (saved['upload'] is not None) == with_upload
+    assert saved.get('uploaded_filename') == ('航海.csv' if with_upload else None)
     if with_upload:
         assert saved['upload']['fingerprint'] == mapping.fingerprint(captured['raw'])
         assert saved['upload']['mapping'] == {'Longitude_degE': 'east', 'Latitude_degN': 'north'}
@@ -517,9 +571,9 @@ def test_restored_filter_preset_preserves_map_outputs(monkeypatch, source, prese
         if label == 'Saved mapping settings':
             return io.BytesIO(selected['json']) if selected['json'] is not None else None
         return old_upload(label, *args, **kwargs)
-    def download(label, data, filename, *, key):
+    def download(label, data, filename, *, key, include_text=False):
         captured['json'] = bytes(data)
-        st.button('Prepare settings JSON', key=f'{key}_prepare')
+        st.button('Export current settings as JSON', key=f'{key}_prepare')
     def sidebar(*args, **kwargs):
         result = old_sidebar(*args, **kwargs)
         captured['rows'] = result[0].copy(deep=True)
@@ -539,7 +593,9 @@ def test_restored_filter_preset_preserves_map_outputs(monkeypatch, source, prese
     monkeypatch.setattr(envgeo_utils, 'sidebar_filter_and_display', sidebar)
     monkeypatch.setattr(envgeo_settings_compat, 'render_settings_download', download)
     page = Path(__file__).resolve().parents[1] / 'pages/32_Isotope_Hydrographic_Mapping.py'
-    app = AppTest.from_file(str(page), default_timeout=180).run(timeout=180)
+    app = AppTest.from_file(str(page), default_timeout=180)
+    app.session_state["mapping_sampling_location_panel"] = True
+    app.run(timeout=180)
     if source == 'global':
         next(w for w in app.radio if w.label == 'Data source (see Home > About):').set_value(envgeo_utils.data_source_GLOBAL)
         app.run(timeout=180)
@@ -584,13 +640,16 @@ def test_mapping_all_display_and_upload_fields_roundtrip(monkeypatch, direct_set
     class Upload(io.BytesIO):
         name = 'synthetic.csv'
 
-    content = b'east,north,Depth,Salinity,d18O,tracer,Year,Month\n130,30,10,32,-1,2,2020,6\n131,31,300,33,0,4,2020,6\n'
-    selected, captured = {'json': None}, {}
+    content = (b'east,north,Depth,Salinity,d18O,tracer,Year,Month,Temperature_degC\n'
+               b'130,30,10,32,-1,2,2020,6,22\n131,31,300,33,0,4,2020,6,\n')
+    selected, captured = {'json': None, 'filename': 'synthetic.csv'}, {}
     original_uploader, original_download = st.file_uploader, st.download_button
 
     def uploader(label, *args, **kwargs):
         if label == 'Upload user data':
-            return Upload(content)
+            file = Upload(content)
+            file.name = selected['filename']
+            return file
         if label == 'Saved mapping settings':
             return io.BytesIO(selected['json']) if selected['json'] is not None else None
         return original_uploader(label, *args, **kwargs)
@@ -598,6 +657,8 @@ def test_mapping_all_display_and_upload_fields_roundtrip(monkeypatch, direct_set
     def download(label, data, *args, **kwargs):
         if label == 'Download mapping settings (JSON)':
             captured['json'] = bytes(data)
+        if label == 'Download missing-value decisions (CSV)':
+            captured['decisions'] = pd.read_csv(io.BytesIO(data()))
         return original_download(label, data, *args, **kwargs)
 
     monkeypatch.setattr(st, 'file_uploader', uploader)
@@ -605,19 +666,28 @@ def test_mapping_all_display_and_upload_fields_roundtrip(monkeypatch, direct_set
     page = Path(__file__).resolve().parents[1] / 'pages/32_Isotope_Hydrographic_Mapping.py'
     app = AppTest.from_file(str(page), default_timeout=120).run(timeout=120)
     assert not app.exception
+    missing_panel = next(panel for panel in app.expander if panel.label == 'Missing-value handling')
+    assert not missing_panel.proto.expanded
+    assert missing_panel.radio[0].value == envgeo_utils.MISSING_FILTER_INCLUDE
     for label, value in [('Longitude column', 'east'), ('Latitude column', 'north'),
                          ('Uploaded column for color mapping', 'tracer')]:
         next(w for w in app.selectbox if w.label == label).set_value(value)
     next(w for w in app.radio if w.label == 'Map type').set_value('Contour Map')
-    assert not app.checkbox(key='mapping_exclude_environmental_notes').value
     next(w for w in app.checkbox if w.label == 'Reverse colormap').set_value(True)
     next(w for w in app.checkbox if w.label == 'Show data source legend').set_value(True)
     next(w for w in app.checkbox if w.label == 'Show figure title').set_value(False)
     next(w for w in app.radio if w.label == '**Map center**').set_value('Pacific (180°)')
     next(w for w in app.radio if w.label == 'Map style').set_value('Coastline (offline)')
+    next(w for w in app.radio if w.label == 'Unknown filter values').set_value(envgeo_utils.MISSING_FILTER_REQUIRE)
+    next(w for w in app.multiselect if w.label == 'Fields for the missing-value policy').set_value(['Temperature_degC'])
     app.run(timeout=120)
     assert not app.exception
-    app.checkbox(key='mapping_exclude_environmental_notes').set_value(True)
+    app.checkbox(key="mapping_exclude_nasa_x").set_value(False)
+    app.checkbox(key="mapping_exclude_environmental_notes").set_value(True)
+    assert app.checkbox(key="mapping_exclude_land_crossings").value
+    app.checkbox(key="mapping_exclude_land_crossings").set_value(False)
+    # Keep the deeper row in the missing-temperature check. / 深い試料も水温欠測の判定に含める。
+    next(w for w in app.sidebar.slider if w.label == 'Water Depth (m)').set_value((0, 300))
     next(w for w in app.selectbox if w.label == 'Colormap').set_value('Viridis')
     next(w for w in app.slider if w.label == 'Map Longitude').set_value((125, 150))
     next(w for w in app.slider if w.label == 'Map Latitude').set_value((25, 40))
@@ -631,16 +701,31 @@ def test_mapping_all_display_and_upload_fields_roundtrip(monkeypatch, direct_set
     app.run(timeout=120)
     assert not app.exception
     saved = json.loads(captured['json'])
-    assert saved['display']['exclude_environmental_notes'] is True
     assert saved['display']['colorbar_length'] == 75
     assert saved['display']['legend_position'] == 'Lower left'
+    assert saved['display']['exclude_nasa_x'] is False
+    assert saved['display']['exclude_environmental_notes'] is True
+    assert saved['display']['exclude_land_crossings'] is False
+    assert any("Land-crossing exclusion is off." in item.value for item in app.warning)
     assert saved['upload']['marker']['size'] == 160
+    assert saved['uploaded_filename'] == 'synthetic.csv'
+    assert saved['filters']['missing_value_policy'] == envgeo_utils.MISSING_FILTER_REQUIRE
+    assert saved['filters']['missing_value_fields'] == ['Temperature_degC']
+    upload_decisions = captured['decisions'].loc[lambda df: df['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL)]
+    assert upload_decisions['Accepted by data filters'].tolist() == [True, False]
+    assert upload_decisions['Filter decision reason'].tolist() == [
+        'Matches filter conditions', 'Excluded: unknown Temperature_degC',
+    ]
     saved_bytes = captured['json']
-    app.checkbox(key='mapping_exclude_environmental_notes').set_value(False)
     next(w for w in app.radio if w.label == 'Map type').set_value('Scatter Map')
     next(w for w in app.checkbox if w.label == 'Reverse colormap').set_value(False)
+    app.checkbox(key="mapping_exclude_nasa_x").set_value(True)
+    app.checkbox(key="mapping_exclude_environmental_notes").set_value(False)
+    app.checkbox(key="mapping_exclude_land_crossings").set_value(True)
+    next(w for w in app.radio if w.label == 'Unknown filter values').set_value(envgeo_utils.MISSING_FILTER_INCLUDE)
     next(w for w in app.number_input if w.label == 'Marker size').set_value(80)
     app.run(timeout=120)
+    selected['filename'] = 'same-data-renamed.csv'
     selected['json'] = saved_bytes
     app.run(timeout=120)
     assert not app.exception
@@ -648,9 +733,29 @@ def test_mapping_all_display_and_upload_fields_roundtrip(monkeypatch, direct_set
     assert restored['display'] == saved['display']
     assert restored['filters'] == saved['filters']
     assert restored['upload'] == saved['upload']
+    assert restored['uploaded_filename'] == 'same-data-renamed.csv'
+    assert not app.checkbox(key="mapping_exclude_land_crossings").value
+    assert any("Land-crossing exclusion is off." in item.value for item in app.warning)
+    assert not any("predates the NASA GISS (X) exclusion setting" in item.value for item in app.info)
 
+    # Legacy snapshots use the default. / 旧設定では既定値を使う。
+    del saved['uploaded_filename']
+    del saved['display']['exclude_nasa_x']
     del saved['display']['exclude_environmental_notes']
+    del saved['display']['exclude_land_crossings']
+    del saved['filters']['missing_value_policy']
+    del saved['filters']['missing_value_fields']
     selected['json'] = json.dumps(saved).encode()
     app.run(timeout=120)
     assert not app.exception
-    assert not app.checkbox(key='mapping_exclude_environmental_notes').value
+    assert app.checkbox(key="mapping_exclude_nasa_x").value
+    assert json.loads(captured['json'])['display']['exclude_nasa_x'] is True
+    assert not app.checkbox(key="mapping_exclude_environmental_notes").value
+    assert json.loads(captured['json'])['display']['exclude_environmental_notes'] is False
+    assert app.checkbox(key="mapping_exclude_land_crossings").value
+    assert json.loads(captured['json'])['display']['exclude_land_crossings'] is True
+    assert any("predates the land-crossing exclusion setting" in item.value for item in app.info)
+    assert not any("Land-crossing exclusion is off." in item.value for item in app.warning)
+    assert any("The default (On) was applied for contour interpolation." in item.value for item in app.info)
+    assert json.loads(captured['json'])['filters']['missing_value_policy'] == envgeo_utils.MISSING_FILTER_INCLUDE
+    assert any("Older settings use the default" in item.value for item in app.caption)

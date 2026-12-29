@@ -18,6 +18,8 @@ DATA = {'Longitude_degE': [135., 136., 137., 138.], 'Latitude_degN': [35., 36., 
 def make_app(page, monkeypatch):
     monkeypatch.setattr(envgeo_utils, 'check_online_connectivity', lambda mode='Standard': True)
     app = AppTest.from_file(str(ROOT / 'pages' / page), default_timeout=120)
+    if page.startswith("32_"):
+        app.session_state["mapping_sampling_location_panel"] = True
     app.session_state[envgeo_utils.UPLOAD_SESSION_DATA_KEY] = envgeo_utils.prepare_uploaded_data(pd.DataFrame(DATA))
     app.session_state[envgeo_utils.UPLOAD_SESSION_FILENAME_KEY] = 'synthetic.csv'
     app.run(timeout=120)

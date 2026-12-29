@@ -31,7 +31,10 @@ def map_styles(app):
 @pytest.mark.parametrize('page', PAGES)
 def test_unavailable_tiles_show_warning_and_effective_style(page, monkeypatch):
     monkeypatch.setattr(envgeo_utils, 'check_online_connectivity', lambda *_: False)
-    app = AppTest.from_file(str(ROOT / 'pages' / page), default_timeout=180).run()
+    app = AppTest.from_file(str(ROOT / 'pages' / page), default_timeout=180)
+    if page.startswith('32_'):
+        app.session_state["mapping_sampling_location_panel"] = True
+    app.run()
     assert not app.exception
     assert any('Online map tiles are unavailable' in str(w.value) for w in app.warning)
     assert any('Map style: Coastline (offline)' in str(c.value) for c in app.caption)

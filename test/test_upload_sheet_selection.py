@@ -1,7 +1,9 @@
 """Exercise shared browser uploads, Excel sheet choice, and failure messages."""
 from io import BytesIO
 import base64
+import csv
 import gzip
+from io import StringIO
 from pathlib import Path
 import pandas as pd
 import pytest
@@ -43,6 +45,122 @@ class Upload(BytesIO):
     def __init__(self, value, name):
         super().__init__(value)
         self.name = name
+
+
+def test_upload_quality_values_and_year_filter(monkeypatch):
+    """Keep invalid source values before filtering / 絞り込み前に不正値の原値を残す。"""
+    content = (
+        "SampleID,Longitude_degE,Latitude_degN,Depth_m,Year,Month,Salinity,d18O,dD\n"
+        "normal,138,35,10,2026,6,34,-0.4,-2\n"
+        "d18o_pos,138,35,10,2020,6,34,+inf,-2\n"
+        "d18o_neg,138,35,10,2020,6,34,-inf,-2\n"
+        "dd_pos,138,35,10,2020,6,34,-0.4,+inf\n"
+        "dd_neg,138,35,10,2020,6,34,-0.4,-inf\n"
+        "year_2026_1,138,35,10,2026.1,6,34,-0.4,-2\n"
+        "year_2020_1,138,35,10,2020.1,6,34,-0.4,-2\n"
+        "year_negative,138,35,10,−1,6,34,-0.4,-2\n"
+        "blank_control,138,35,10,2020,6,34,,-2\n"
+    ).encode()
+    exports = {}
+    download = st.download_button
+
+    def capture_download(label, data, *args, **kwargs):
+        if label == "Download upload quality report (CSV)":
+            exports["quality"] = data
+        if label == "Download missing-value decisions (CSV)":
+            exports["decisions"] = data
+        return download(label, data, *args, **kwargs)
+
+    def csv_rows(key):
+        return list(csv.DictReader(StringIO(exports[key]().decode("utf-8-sig"))))
+
+    monkeypatch.setattr(st, "file_uploader", lambda label, **kwargs: Upload(content, "quality.csv")
+                        if label == "Upload user data" else None)
+    monkeypatch.setattr(st, "download_button", capture_download)
+    page = ROOT / "pages" / "32_Isotope_Hydrographic_Mapping.py"
+    app = AppTest.from_file(str(page), default_timeout=120).run()
+    next(w for w in app.sidebar.multiselect if w.label == "Choose datasets").set_value(["Uploaded data"])
+    next(b for b in app.button if b.label == "Apply settings!").click()
+    app.session_state["iso_map_upload_quality_panel"] = True
+    app.run()
+    assert not app.exception
+    assert next(slider for slider in app.slider if slider.label == "Year").value == (2020, 2026)
+    quality_panel = next(
+        panel for panel in app.expander
+        if panel.label == "Uploaded data quality (before filtering) — 7 flagged"
+    )
+    assert any(item.value == "Quality-flagged rows: 7 / 9." for item in quality_panel.caption)
+    quality = {row["SampleID"]: row for row in csv_rows("quality")}
+    assert len(quality) == 7
+    for sample, column, raw in (
+        ("d18o_pos", "d18O", "inf"), ("d18o_neg", "d18O", "-inf"),
+        ("dd_pos", "dD", "inf"), ("dd_neg", "dD", "-inf"),
+        ("year_2026_1", "Year", "2026.1"), ("year_2020_1", "Year", "2020.1"),
+        ("year_negative", "Year", "−1"),
+    ):
+        row = quality[sample]
+        assert row[column] == ""
+        assert row["Quality_Flags"].startswith(column + " ")
+        assert f"original={raw}" in row["Quality_Original_Values"]
+        if column != "Year":
+            assert row["d-excess"] == ""
+    assert [row["Accepted by data filters"] for row in csv_rows("decisions")] == ["True"] * 9
+
+    next(w for w in app.radio if w.label == "Unknown filter values").set_value(envgeo_utils.MISSING_FILTER_REQUIRE)
+    next(w for w in app.multiselect if w.label == "Fields for the missing-value policy").set_value(["Year"])
+    next(b for b in app.button if b.label == "Apply settings!").click()
+    app.session_state["iso_map_upload_quality_panel"] = True
+    app.run()
+    assert not app.exception
+    decisions = csv_rows("decisions")
+    assert len(decisions) == 9
+    assert [row["Filter decision reason"] for row in decisions if row["Accepted by data filters"] == "False"] == [
+        "Excluded: unknown Year"
+    ] * 3
+    assert len(csv_rows("quality")) == 7
+
+
+@pytest.mark.parametrize(("content", "automatic", "manual_source", "manual_value", "notice"), [
+    (b"lon,longitude\n135,140\n", None, "longitude", 140, "Automatic assignment is on hold"),
+    (b"Longitude_degE,lon,longitude\n138,135,140\n", 138, "lon", 135,
+     "Automatic assignment uses the standard column Longitude_degE"),
+    (b"lon\n135\n", 135, None, None, None),
+])
+def test_upload_longitude_column_resolution(monkeypatch, content, automatic, manual_source, manual_value, notice):
+    """Check automatic and explicit assignments / 自動・手動の列割り当てを確認する。"""
+    def upload_file(label, *args, **kwargs):
+        return Upload(content, "coordinates.csv") if label == "Upload user data" else None
+
+    monkeypatch.setattr(st, "file_uploader", upload_file)
+    app = AppTest.from_string("""
+import streamlit as st
+from envgeo_user_data import render_column_controls, render_upload_panel
+
+data = render_upload_panel("alias_test", "Upload coordinates.", clear_with_callback=True)
+mapped = render_column_controls(data, {}, "alias_test", {"Longitude column": "Longitude_degE"})
+if "Longitude_degE" in mapped:
+    st.write(f"Active longitude: {mapped['Longitude_degE'].iloc[0]}")
+""").run()
+    assert not app.exception
+    choice = next(widget for widget in app.selectbox if widget.label == "Longitude column")
+    if automatic is None:
+        assert choice.value == envgeo_user_data.COLUMN_NOT_ASSIGNED
+        assert not any(item.value.startswith("Active longitude:") for item in app.markdown)
+    else:
+        assert choice.value == "Longitude_degE"
+        assert any(item.value == f"Active longitude: {automatic}" for item in app.markdown)
+        source = "Longitude_degE" if notice else "lon"
+        assert any(f"Source column: {source}." in item.value for item in app.caption)
+    if notice:
+        assert any("Conflicting values in " in item.value and notice in item.value for item in app.warning)
+        assert {"lon", "longitude"} <= set(choice.options)
+        choice.set_value(manual_source)
+        app.run()
+        assert not app.exception
+        assert any(item.value == f"Active longitude: {manual_value}" for item in app.markdown)
+        assert any(f"Manually selected. Source column: {manual_source}." in item.value for item in app.caption)
+    else:
+        assert not app.warning
 
 
 @pytest.mark.parametrize(('content', 'expected'), [

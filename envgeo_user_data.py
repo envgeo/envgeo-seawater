@@ -244,14 +244,24 @@ def possibly_semicolon_delimited(file_bytes):
 # =============================================================================
 # Upload and column controls / アップロードと列対応の操作
 # =============================================================================
-def render_upload_panel(page_key, requirement_text, *, clear_with_callback=False):
+def sidebar_uploaded_data(page_key, *, embedded=False):
+    """Group standalone upload controls. / 単独ページのアップロード欄をまとめる。"""
+    if embedded:
+        return st.sidebar
+    container = st.sidebar.container(border=True, key=f"{page_key}_uploaded_data")
+    container.subheader("Uploaded data")
+    return container
+
+
+def render_upload_panel(page_key, requirement_text, *, clear_with_callback=False, container=None):
     """Load or reuse shared session data without changing reference filters.
 
     参照データの絞り込みを変えず、session内のアップロードデータを扱う。
     """
     uploaded_df = envgeo_utils.get_uploaded_data()
 
-    with st.sidebar.expander("Uploaded data overlay", expanded=False):
+    sidebar = st.sidebar if container is None else container
+    with sidebar.expander("Uploaded data overlay", expanded=False):
         st.markdown(envgeo_utils.AUTO_APPLY_NOTE)
         st.caption(BROWSER_UPLOAD_NOTE)
         st.download_button(
@@ -368,15 +378,23 @@ def render_upload_panel(page_key, requirement_text, *, clear_with_callback=False
                 st.caption("No uploaded data are currently in use.")
                 return pd.DataFrame()
 
-            renamed_columns = uploaded_df.attrs.get("standardized_column_renames", {})
-            if renamed_columns:
-                rename_text = ", ".join(
-                    f"{source} -> {target}"
-                    for source, target in renamed_columns.items()
-                )
-                st.caption(f"Standardized column names: {rename_text}")
             sheet_note = f" from sheet ‘{sheet_name}’" if suffix in {".xlsx", ".xls"} else ""
             st.success(f"Loaded {len(uploaded_df):,} uploaded rows{sheet_note}.")
+
+        renamed_columns = uploaded_df.attrs.get("standardized_column_renames", {})
+        if renamed_columns:
+            rename_text = ", ".join(
+                f"{source} -> {target}" for source, target in renamed_columns.items()
+            )
+            st.caption(f"Standardized column names: {rename_text}")
+        for target, ambiguity in uploaded_df.attrs.get("uploaded_column_ambiguities", {}).items():
+            sources = ", ".join(str(column) for column in ambiguity["columns"])
+            kind = "Conflicting values" if ambiguity["values_differ"] else "Multiple matching columns"
+            if target in uploaded_df.columns:
+                resolution = f"Automatic assignment uses the standard column {target}."
+            else:
+                resolution = "Automatic assignment is on hold. Select a source in Uploaded data columns where available."
+            st.warning(f"{target}: {kind} in {sources}. {resolution}")
 
     return uploaded_df
 
@@ -389,6 +407,9 @@ def render_column_controls(
     color_column_key=None,
     color_controls_label="Figure controls",
     numeric_columns_hint=False,
+    *,
+    container=None,
+    on_demand_quality=False,
 ):
     """Render editable assignments for required and optional plot roles.
 
@@ -398,14 +419,15 @@ def render_column_controls(
     missing_roles = [
         target for target in required_roles.values() if target not in uploaded_df.columns
     ]
-    with st.sidebar.expander(
+    sidebar = st.sidebar if container is None else container
+    with sidebar.expander(
         "Uploaded data columns",
-        expanded=bool(not uploaded_df.empty and missing_roles),
+        expanded=bool(not uploaded_df.empty and (missing_roles or uploaded_df.attrs.get("uploaded_column_ambiguities"))),
     ):
         st.markdown(envgeo_utils.AUTO_APPLY_NOTE)
         st.caption(
-            "Recognized labels are selected automatically. Choose the source "
-            "column manually when a label is unknown."
+            "A standard column or a single recognized alias is selected automatically. "
+            "Choose a source column to override the assignment or resolve a conflict."
         )
         if numeric_columns_hint:
             # Custom plots expose numeric upload columns directly in figure controls.
@@ -424,6 +446,9 @@ def render_column_controls(
         ]
         options = [COLUMN_NOT_ASSIGNED] + source_columns
         selected_mapping = {}
+        original_names = {
+            target: source for source, target in uploaded_df.attrs.get("standardized_column_renames", {}).items()
+        }
 
         role_items = [
             (label, target_column, True)
@@ -455,12 +480,13 @@ def render_column_controls(
                 st.caption(f"{target_column}: not assigned ({requirement})")
             else:
                 selected_mapping[target_column] = selected_source
+                original_source = original_names.get(selected_source, selected_source)
                 status = (
                     "Automatically detected"
                     if selected_source == target_column
                     else "Manually selected"
                 )
-                st.caption(f"{target_column}: {status}")
+                st.caption(f"{target_column}: {status}. Source column: {original_source}.")
 
         if color_column_key is not None:
             # This is a separate upload-only color choice, not a mapped role.
@@ -479,17 +505,56 @@ def render_column_controls(
             st.caption(f"Select a column from your uploaded data, then choose it in {color_controls_label} to color the points.")
 
         selected_sources = list(selected_mapping.values())
-        if len(selected_sources) != len(set(selected_sources)):
-            st.error("Each assigned role must use a different source column.")
-            return _without_required_roles(uploaded_df, required_roles.values())
         assigned_required = {
             target for target in required_roles.values() if target in selected_mapping
         }
-        if len(assigned_required) != len(required_roles):
+        if len(selected_sources) != len(set(selected_sources)):
+            st.error("Each assigned role must use a different source column.")
+            mapped = _without_required_roles(uploaded_df, required_roles.values())
+        elif len(assigned_required) != len(required_roles):
             st.warning("Assign all required columns to enable the uploaded overlay.")
-            return _without_required_roles(uploaded_df, required_roles.values())
+            mapped = _without_required_roles(uploaded_df, required_roles.values())
+        else:
+            mapped = envgeo_utils.apply_uploaded_column_mapping(uploaded_df, selected_mapping)
 
-        return envgeo_utils.apply_uploaded_column_mapping(uploaded_df, selected_mapping)
+    # Report quality after column assignment, before data filtering.
+    # 列割り当て後、絞り込み前の品質判定を表示する。
+    quality = envgeo_utils.get_quality_rows(mapped.reset_index(drop=True))
+    quality_label = f"Uploaded data quality (before filtering) — {len(quality):,} flagged"
+    def render_quality_contents(quality):
+        st.caption(f"Quality-flagged rows: {len(quality):,} / {len(mapped):,}.")
+        if not quality.empty:
+            row_label = "Upload data row"
+            while row_label in quality.columns:
+                row_label += " (quality report)"
+            quality.insert(0, row_label, quality.index + 1)
+            details = [row_label, envgeo_utils.QUALITY_FLAG_COLUMN, envgeo_utils.QUALITY_ORIGINAL_VALUE_COLUMN]
+            quality = quality[details + [column for column in quality if column not in details]]
+            st.caption("Upload data row counts from the first row after the header.")
+            st.dataframe(envgeo_utils.arrow_display_dataframe(quality), **envgeo_utils.stretch_width_kwargs(st.dataframe))
+            st.download_button(
+                "Download upload quality report (CSV)",
+                (lambda: quality.to_csv(index=False).encode("utf-8-sig")) if on_demand_quality
+                else quality.to_csv(index=False).encode("utf-8-sig"),
+                file_name="envgeo_upload_quality_before_filtering.csv",
+                mime="text/csv",
+                key=f"{page_key}_upload_quality_csv",
+                **({"on_click": "ignore"} if on_demand_quality else {}),
+            )
+    if on_demand_quality:
+        @st.fragment
+        def render_quality_panel():
+            panel = st.expander(quality_label, key=f"{page_key}_upload_quality_panel", on_change="rerun")
+            if panel.open:
+                with panel:
+                    render_quality_contents(quality)
+
+        with sidebar:
+            render_quality_panel()
+    else:
+        with sidebar.expander(quality_label, expanded=False):
+            render_quality_contents(quality)
+    return mapped
 
 
 def _without_required_roles(uploaded_df, required_columns):
@@ -561,6 +626,8 @@ def render_marker_style_controls(
     outline_width_step=0.1,
     marker_shape_default=None,
     marker_opacity_default=0.95,
+    *,
+    container=None,
 ):
     """Render common uploaded-marker controls and optional line controls.
 
@@ -582,7 +649,8 @@ def render_marker_style_controls(
         key = f"{page_key}_uploaded_{suffix}"
         if key not in st.session_state:
             st.session_state[key] = default
-    with st.sidebar.expander("Uploaded marker style", expanded=False):
+    sidebar = st.sidebar if container is None else container
+    with sidebar.expander("Uploaded marker style", expanded=False):
         st.markdown(envgeo_utils.AUTO_APPLY_NOTE)
         if controls_disabled:
             st.caption("Upload or reuse session data to enable these controls.")

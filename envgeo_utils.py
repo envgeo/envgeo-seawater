@@ -59,23 +59,30 @@ SAFARI_PNG_NOTICE = (
 )
 
 
-def hide_direct_table_csv_downloads():
-    """Keep the table tools available while requiring Prepare for CSV exports."""
+def hide_direct_table_csv_downloads(table_key_prefix=None):
+    """Require Prepare for CSV exports. / 表の操作を残し、CSV保存には準備を求める。"""
+    scope = f'[class*="st-key-{table_key_prefix}"] ' if table_key_prefix else ""
     st.markdown(
-        '<style>[data-testid="stElementToolbar"] button[aria-label="Download as CSV"] '
+        f'<style>{scope}[data-testid="stElementToolbar"] button[aria-label="Download as CSV"] '
         '{ display: none !important; }</style>',
         unsafe_allow_html=True,
     )
 
 
-def render_prepared_export(label, data, file_name, mime, *, key, help=None):
+def render_prepared_export(label, data, file_name, mime, *, key, help=None,
+                           preparation_key=None, ready=True, is_current=None):
     """Prepare an export after current widget changes have reached the server.
 
     The modal prevents changing settings between preparing and downloading.
     """
-    if st.button(label.replace("Download", "Prepare", 1), key=key, help=help):
+    prepare = st.button(label.replace("Download", "Prepare", 1), key=preparation_key or key,
+                        help=help, disabled=not ready)
+    if prepare and ready and (is_current is None or is_current()):
         @st.dialog("Download prepared file")
         def show_prepared_export():
+            if is_current is not None and not is_current():
+                st.info("Close this dialog and prepare a CSV for the updated table.")
+                return
             st.caption("The file reflects the current settings. Close this dialog before changing settings.")
             st.download_button(label, data, file_name, mime, key=f"{key}_prepared", on_click="ignore")
         show_prepared_export()
@@ -831,24 +838,36 @@ def standardize_uploaded_column_names(df):
     自動的に変換します。既に標準列がある場合は、その列を優先します。
     """
     df = df.copy()
-    normalized_to_original = {
-        _normalize_column_label(column): column for column in df.columns
-    }
     rename_map = {}
+    previous_renames = df.attrs.get("standardized_column_renames", {})
+    ambiguous_columns = df.attrs.get("uploaded_column_ambiguities", {}).copy()
+    normalized_columns = [(column, _normalize_column_label(column)) for column in df.columns]
+    claimed_columns = set()
 
     for standard_column, aliases in UPLOAD_COLUMN_ALIASES.items():
-        if standard_column in df.columns:
-            continue
         normalized_aliases = {_normalize_column_label(standard_column)}
         normalized_aliases.update(_normalize_column_label(alias) for alias in aliases)
-        for normalized_alias in normalized_aliases:
-            original_column = normalized_to_original.get(normalized_alias)
-            if original_column is not None and original_column not in rename_map:
-                rename_map[original_column] = standard_column
-                break
+        candidates = [
+            column for column, normalized in normalized_columns
+            if normalized in normalized_aliases and column not in claimed_columns
+        ]
+        if len(candidates) > 1 and standard_column not in ambiguous_columns:
+            # Preserve the original candidates through later revalidation.
+            # 再検証でも元の候補列を残す。
+            first = df[candidates[0]].astype(object)
+            ambiguous_columns[standard_column] = {
+                "columns": candidates,
+                "values_differ": any(not first.equals(df[column].astype(object)) for column in candidates[1:]),
+            }
+        if standard_column in df.columns or len(candidates) != 1:
+            continue
+        source = candidates[0]
+        rename_map[source] = standard_column
+        claimed_columns.add(source)
 
     df = df.rename(columns=rename_map)
-    df.attrs["standardized_column_renames"] = rename_map
+    df.attrs["standardized_column_renames"] = {**previous_renames, **rename_map}
+    df.attrs["uploaded_column_ambiguities"] = ambiguous_columns
     return df
 
 
@@ -1264,7 +1283,8 @@ def quality_flag_criteria_text():
         "Quality flags: invalid values are converted to NaN "
         "(Depth_m < 0, Temperature_degC outside -5 to 45, Salinity outside 0 to 50). "
         "Out-of-range or non-finite coordinates are retained and flagged; unreadable "
-        "numeric values are recorded in quality details. Invalid month or day numbers are flagged."
+        "numeric values are recorded in quality details. For uploads, infinite isotope values "
+        "and invalid years are treated as missing. Invalid month or day numbers are flagged."
     )
 
 
@@ -1423,13 +1443,29 @@ def prepare_uploaded_data(df, dataset_label=UPLOADED_DATA_LABEL):
     # NA tokens and the intentional ** placeholder are already missing here.
     # 空欄と既存の欠損コードを除き、数値化できない元値を記録する。
     unreadable_numeric = {}
+    invalid_numeric = {}
     for column in ("Year", "Month", "Day", *UPLOAD_NUMERIC_COLUMNS, "d-excess"):
         if column in prepared.columns:
             source = prepared[column].copy()
             nonempty = source.notna() & source.astype("string").str.strip().ne("").fillna(False)
-            unreadable = nonempty & coerce_numeric_values(source).isna()
+            numeric = coerce_numeric_values(source)
+            unreadable = nonempty & numeric.isna()
             if unreadable.any():
                 unreadable_numeric[column] = (unreadable, source)
+            if column in ("d18O", "dD"):
+                invalid = numeric.notna() & ~np.isfinite(numeric)
+                reason = f"{column} is non-finite; treated as missing"
+            elif column == "Year":
+                in_range = numeric.between(1, 9999)
+                invalid = numeric.notna() & (~in_range | (numeric.where(in_range) % 1 != 0))
+                reason = "Year must be a whole number from 1 to 9999; treated as missing"
+            else:
+                continue
+            if invalid.any():
+                invalid_numeric[column] = (invalid, reason, source)
+                # Mask invalid input before converting types or deriving values.
+                # 型変換や派生値の計算前に不正値を欠測にする。
+                prepared[column] = source.mask(invalid)
 
     # Convert Year and Month to nullable integers to prevent Arrow serialization errors
     # Year・Month を nullable 整数型に変換してArrowシリアライズエラーを防ぐ
@@ -1473,6 +1509,8 @@ def prepare_uploaded_data(df, dataset_label=UPLOADED_DATA_LABEL):
 
     for column, (mask, originals) in unreadable_numeric.items():
         record_quality(mask, f"{column} could not be read as a number", originals)
+    for mask, reason, originals in invalid_numeric.values():
+        record_quality(mask, reason, originals)
     for column, lower, upper in (("Month", 1, 12), ("Day", 1, 31)):
         if column in prepared.columns:
             numeric = coerce_numeric_values(prepared[column])
@@ -3369,6 +3407,7 @@ def render_filtered_report_download(
     selected_counts=None,
     key_prefix="filtered_data",
     prepared=False,
+    on_demand=False,
 ):
     """
     Render a CSV download button for sidebar-filtered data.
@@ -3376,14 +3415,18 @@ def render_filtered_report_download(
     各ページで再利用できる、フィルタ済みデータ概要CSVのダウンロードボタンです。
     """
     timestamp = datetime.now().strftime("%Y-%m-%dT%H-%M")
-    download = render_prepared_export if prepared else st.download_button
+    def build_csv():
+        return build_filtered_report_csv(df, filter_conditions, selected_counts)
+
+    download = render_prepared_export if prepared and not on_demand else st.download_button
     download(
         "Download filtered-data summary CSV",
-        data=build_filtered_report_csv(df, filter_conditions, selected_counts),
+        data=build_csv if on_demand else build_csv(),
         file_name=f"envgeo_filtered_data_summary_{timestamp}.csv",
         mime="text/csv",
         key=f"{key_prefix}_download_filtered_summary_csv",
         help="Export filter conditions, row counts, quality-flag counts, and summary statistics as CSV.",
+        **({"on_click": "ignore"} if on_demand else {}),
     )
 
 
@@ -3405,20 +3448,21 @@ def display_separate_filtered_tables(reference_df, uploaded_df, required_columns
                                      uploaded_required_columns=None, require_finite=False,
                                      uploaded_condition_reason=None, plot_description=None,
                                      dataframe_keys=False, widget_key_prefix=None,
-                                     prepared_downloads=False):
+                                     prepared_downloads=False, on_demand=False, revision_key=None):
     """Display filtered rows separately, marking invalid plot inputs.
 
     必要に応じて無限大も無効な入力として記録する。
     ``widget_key_prefix`` can distinguish UI generations without changing filenames.
     """
-    render_csv_download_guidance()
     widget_key_prefix = widget_key_prefix or plot_name
-    for label, frame, suffix, extra in (
-        ('Filtered reference dataset (CSV)', reference_df, 'reference', ()),
-        ('Filtered uploaded dataset (CSV)', uploaded_df, 'uploaded', uploaded_extra_required),
-    ):
-        if suffix == 'uploaded' and frame.empty:
-            continue
+    if revision_key is None:
+        render_csv_download_guidance()
+    else:
+        hide_direct_table_csv_downloads(f'{widget_key_prefix}_filtered_')
+        st.caption("Open a table, then prepare its CSV. The download opens in a separate dialog.")
+    revision = st.session_state[revision_key] if revision_key is not None else None
+
+    def build_table(frame, suffix, extra):
         table = frame.copy()
         reasons = pd.Series('', index=table.index, dtype=object)
         base_columns = uploaded_required_columns if suffix == 'uploaded' and uploaded_required_columns is not None else required_columns
@@ -3455,22 +3499,68 @@ def display_separate_filtered_tables(reference_df, uploaded_df, required_columns
         # ページ内だけで使うグループ識別子は表・CSVに含めない。
         if plot_name == 'depth_profile':
             table = table.drop(columns=['_envgeo_depth_profile_group', '_envgeo_depth_profile_method', '_envgeo_depth_profile_row'], errors='ignore')
-        with st.expander(label, expanded=False):
+        return table
+
+    def render_dataset(label, frame, suffix, extra):
+        key = f"{widget_key_prefix}_filtered_{suffix}"
+
+        def render_table(table):
             plot_label = plot_description or {'ts_diagram': 'the T–S diagram',
                           'custom_parameter_plot': 'the custom parameter plot',
                           'depth_profile': 'the depth profile',
                           'isotope_hydrographic_map': 'the static map'}.get(plot_name, plot_name)
             st.caption(f'Plotted refers to {plot_label}; all filtered rows are included.')
-            table_display = table.astype(str).replace(['<NA>', 'nan', 'NaT', 'None'], '')
-            if dataframe_keys:
-                with st.container(key=f'{widget_key_prefix}_filtered_{suffix}_table'):
-                    st.dataframe(table_display, **stretch_width_kwargs(st.dataframe))
+            display = table.astype(str).replace(['<NA>', 'nan', 'NaT', 'None'], '')
+            if dataframe_keys or revision_key is not None:
+                with st.container(key=f'{key}_table'):
+                    st.dataframe(display, **stretch_width_kwargs(st.dataframe))
             else:
-                st.dataframe(table_display, **stretch_width_kwargs(st.dataframe))
-            download = render_prepared_export if prepared_downloads else st.download_button
-            download(f'Download filtered {suffix} data (CSV)', table.to_csv(index=False).encode('utf-8-sig'),
-                               file_name=f'{plot_name}_{suffix}.csv', mime='text/csv',
-                               key=f'{widget_key_prefix}_filtered_{suffix}_csv')
+                st.dataframe(display, **stretch_width_kwargs(st.dataframe))
+
+        download_label = f'Download filtered {suffix} data (CSV)'
+        file_name = f'{plot_name}_{suffix}.csv'
+        if on_demand:
+            # Opening the table reruns only this panel. / 表を開いたときはこの欄だけを再実行する。
+            @st.fragment
+            def render_table_panel():
+                table = None
+                panel = st.expander(label, key=f'{key}_panel', on_change="rerun")
+                if panel.open:
+                    with panel:
+                        table = build_table(frame, suffix, extra)
+                        render_table(table)
+                if revision_key is not None:
+                    # A previous run's button cannot prepare this run's CSV.
+                    # 前回の描画で表示されたボタンからは、今回のCSVを作れない。
+                    def build_csv():
+                        current_table = table if table is not None else build_table(frame, suffix, extra)
+                        return current_table.to_csv(index=False).encode('utf-8-sig')
+
+                    render_prepared_export(
+                        download_label, build_csv, file_name, 'text/csv', key=f'{key}_csv',
+                        preparation_key=f'{key}_prepare_{revision}', ready=table is not None,
+                        is_current=lambda: st.session_state.get(revision_key) == revision,
+                    )
+
+            render_table_panel()
+            if revision_key is None:
+                st.download_button(
+                    download_label,
+                    lambda: build_table(frame, suffix, extra).to_csv(index=False).encode('utf-8-sig'),
+                    file_name=file_name, mime='text/csv', key=f'{key}_csv', on_click="ignore",
+                )
+        else:
+            table = build_table(frame, suffix, extra)
+            with st.expander(label, expanded=False):
+                render_table(table)
+                download = render_prepared_export if prepared_downloads else st.download_button
+                download(download_label, table.to_csv(index=False).encode('utf-8-sig'),
+                         file_name=file_name, mime='text/csv', key=f'{key}_csv')
+
+    render_dataset('Filtered reference dataset (CSV)', reference_df, 'reference', ())
+    if not uploaded_df.empty:
+        render_dataset('Filtered uploaded dataset (CSV)', uploaded_df, 'uploaded', uploaded_extra_required)
+
 
 
 def display_isotope_table(df, title="Filtered dataset (CSV)"):
@@ -3588,6 +3678,45 @@ def split_uploaded_rows(filtered_df, dataset_label=UPLOADED_DATA_LABEL):
     )
 
 
+MISSING_FILTER_FIELDS = {
+    "Year": "Sampling year",
+    "Month": "Sampling month",
+    "Depth_m": "Water depth",
+    "Temperature_degC": "Water temperature",
+}
+MISSING_FILTER_INCLUDE = "include_unknown"
+MISSING_FILTER_REQUIRE = "require_known"
+MISSING_FILTER_POLICIES = {
+    MISSING_FILTER_INCLUDE: "Include unknown values",
+    MISSING_FILTER_REQUIRE: "Require known values for selected fields",
+}
+
+
+def validate_missing_filter_settings(filters):
+    """Validate optional policy settings. / 任意の欠測設定を検証する。"""
+    policy = filters.get("missing_value_policy", MISSING_FILTER_INCLUDE)
+    fields = filters.get("missing_value_fields", list(MISSING_FILTER_FIELDS))
+    if not isinstance(policy, str) or policy not in MISSING_FILTER_POLICIES:
+        raise ValueError("Invalid filter missing_value_policy.")
+    if (not isinstance(fields, list)
+            or any(not isinstance(field, str) or field not in MISSING_FILTER_FIELDS for field in fields)
+            or len(fields) != len(set(fields))):
+        raise ValueError("Invalid filter missing_value_fields.")
+
+
+def missing_filter_flags(frame, fields):
+    """Identify unknown filter values. / 絞り込み項目の不明値を判定する。"""
+    return pd.DataFrame(
+        {
+            field: ~np.isfinite(pd.to_numeric(
+                frame.get(field, pd.Series(np.nan, index=frame.index)), errors="coerce"
+            ).to_numpy(dtype=float, na_value=np.nan))
+            for field in fields
+        },
+        index=frame.index,
+    )
+
+
 def filter_uploaded_data_for_sidebar(
     uploaded_df, filter_key, state=None, respect_visibility=True
 ):
@@ -3639,7 +3768,61 @@ def filter_uploaded_data_for_sidebar(
             continue
         values = pd.to_numeric(result[column], errors="coerce")
         result = result[values.between(value_range[0], value_range[1])].copy()
+    if settings.get("missing_value_policy") == MISSING_FILTER_REQUIRE:
+        fields = settings.get("missing_value_fields", MISSING_FILTER_FIELDS)
+        result = result.loc[~missing_filter_flags(result, fields).any(axis=1)].copy()
     return result
+
+
+def render_missing_filter_decisions(frame, flags, excluded, policy, prepared, *, on_demand=False):
+    """Show and export missing-value decisions. / 欠測行の採否を表示・保存する。"""
+    unknown = flags.any(axis=1)
+    label = MISSING_FILTER_POLICIES[policy]
+    with st.expander("Missing-value decisions", expanded=False):
+        st.caption(
+            "These decisions cover rows that passed the other data filters. "
+            "A row can have more than one unknown field. Plot and interpolation "
+            "eligibility are reported separately."
+        )
+        st.write(
+            f"{label}. Accepted: {(~excluded).sum():,} · "
+            f"Accepted with unknown values: {(unknown & ~excluded).sum():,} · "
+            f"Excluded for unknown values: {excluded.sum():,}"
+        )
+        if not flags.empty:
+            st.caption("Unknown by field: " + " · ".join(
+                f"{MISSING_FILTER_FIELDS[field]}: {count:,}"
+                for field, count in flags.sum().items()
+            ))
+
+        def build_csv():
+            identifiers = [
+                "Dataset", "Uploaded source Dataset", "reference", "Cruise", "Station",
+                "Bottle", "Source_row", "Longitude_degE", "Latitude_degN", *MISSING_FILTER_FIELDS,
+            ]
+            decisions = frame.reindex(columns=identifiers).copy()
+            decisions.insert(0, "Row before missing-value policy", np.arange(1, len(frame) + 1))
+            decisions["Missing value policy"] = label
+            decisions["Accepted by data filters"] = ~excluded
+            unknown_fields = pd.Series("", index=frame.index)
+            for field in flags:
+                unknown_fields += np.where(flags[field], f"{field}; ", "")
+            decisions["Filter decision reason"] = np.where(
+                excluded, "Excluded: unknown " + unknown_fields.str.rstrip("; "),
+                np.where(unknown, "Accepted with unknown " + unknown_fields.str.rstrip("; "),
+                         "Matches filter conditions"),
+            )
+            return decisions.to_csv(index=False).encode("utf-8-sig")
+
+        download = render_prepared_export if prepared and not on_demand else st.download_button
+        download(
+            "Download missing-value decisions (CSV)",
+            build_csv if on_demand else build_csv(),
+            file_name="envgeo_missing_value_decisions.csv",
+            mime="text/csv",
+            key="sidebar_missing_value_decisions_csv",
+            **({"on_click": "ignore"} if on_demand else {}),
+        )
 
 
 # -------------------------------------------------------------------
@@ -3669,6 +3852,58 @@ def invalid_month_exclusion_table(rows):
     return table.loc[:, first + [c for c in table.columns if c not in first]]
 
 
+def water_depth_slider_limits(values, initial_range=None):
+    """Share depth slider limits with settings preview / 水深の入力範囲を設定の試算と共有する。"""
+    low, high = (0, 0) if values.empty else (math.floor(values.min()), math.ceil(values.max()))
+    maximum = high + 1 if low == high else high
+    default = (low, maximum) if low == high else (max(0, low), high)
+    if initial_range is not None:
+        low = min(low, initial_range[0])
+        maximum = max(maximum, initial_range[1])
+        default = initial_range
+    return default, low, maximum
+
+
+def upload_spatial_filter_reasons(frame, filters):
+    """Report failed upload bounds without discarding missing values.
+
+    欠測を保持し、アップロード観測が外れた範囲を示す。
+    """
+    lon, lat, depth = (
+        pd.to_numeric(values, errors="coerce").replace([np.inf, -np.inf], np.nan)
+        for _, values in frame.reindex(columns=["Longitude_degE", "Latitude_degN", "Depth_m"]).items()
+    )
+    lon = lon.where(~lon.between(-360, 360), normalize_longitude_deg(lon))
+    invalid = (lon.notna() & ~lon.between(-180, 180)) | (lat.notna() & ~lat.between(-90, 90))
+    custom = filters.get("upload_spatial_ranges")
+    ranges = custom or filters
+    prefix = "uploaded" if custom else "shared"
+    preset = AREA_FILTER_MANUAL if custom else filters.get("area_filter_preset", AREA_FILTER_MANUAL)
+    outside_lon = pd.Series(False, index=frame.index)
+    outside_lat = outside_lon.copy()
+    if custom or filters.get("apply_upload_geography", True):
+        if "longitude_range" in ranges and not region_preset_crosses_dateline(preset):
+            outside_lon = ~lon.between(*ranges["longitude_range"])
+        if "latitude_range" in ranges:
+            outside_lat = ~lat.between(*ranges["latitude_range"])
+        if preset != AREA_FILTER_MANUAL:
+            _, _, south, north = MAP_REGION_PRESETS[preset]["bounds"]
+            outside_lon |= ~region_preset_longitude_mask(lon, preset)
+            outside_lat |= ~lat.between(south, north)
+    outside_depth = pd.Series(False, index=frame.index)
+    if "depth_range" in ranges:
+        outside_depth = ~depth.between(*ranges["depth_range"]) & depth.notna()
+    reasons = pd.Series("", index=frame.index, dtype=object)
+    for mask, label in (
+        (outside_lon & lon.notna() & ~invalid, "longitude"),
+        (outside_lat & lat.notna() & ~invalid, "latitude"),
+        (outside_depth, "depth"),
+    ):
+        current = reasons.loc[mask]
+        reasons.loc[mask] = current.where(current.eq(""), current + "; ") + f"Outside {prefix} {label} range"
+    return reasons
+
+
 def sidebar_filter_and_display(
     df1,
     ref_data,
@@ -3686,6 +3921,12 @@ def sidebar_filter_and_display(
     show_survey_area_map=True,
     record_filter_key=None,
     prepared_downloads=False,
+    initial_depth_range=None,
+    depth_widget_key=None,
+    enable_upload_spatial_ranges=False,
+    on_empty_upload_filters=None,
+    on_demand_reports=False,
+    enable_missing_value_policy=False,
 ):
     """Render shared sidebar filters and return filtered data plus UI settings.
 
@@ -3711,6 +3952,17 @@ def sidebar_filter_and_display(
     # Isolate restored widget state to this page and restoration generation.
     # 復元した入力状態を対象ページと復元回ごとに分離する。
     saved = restored_filters or {}
+    effective_upload_filters = {}
+
+    def stop_for_empty_data(message="⚠️ no data found."):
+        if on_empty_upload_filters is not None:
+            # Leave the audit accessible when every observation is rejected.
+            # 全観測が除外された場合も採否表を確認できるようにする。
+            with empty_upload_audit_box.container():
+                on_empty_upload_filters(effective_upload_filters)
+        st.warning(message)
+        st.stop()
+
     def restore_key(name):
         return f"{restore_prefix}::{name}" if restore_prefix else None
     def restored_options(name, options, default):
@@ -3750,6 +4002,7 @@ def sidebar_filter_and_display(
     # A sibling of the form allows a functional download button even when
     # the month filter removes every row and stops the rest of the page.
     month_exclusion_box = st.sidebar.empty()
+    empty_upload_audit_box = st.empty() if on_empty_upload_filters is not None else None
     with st.sidebar.form("parameter", clear_on_submit=False):
         
         
@@ -3844,8 +4097,7 @@ def sidebar_filter_and_display(
                    | df1['Dataset'].isna()]
         
         if df1.empty:
-            st.warning("⚠️ no data found.")
-            st.stop()
+            stop_for_empty_data()
             
         
         # -------------------------------------------------------------------
@@ -3877,8 +4129,7 @@ def sidebar_filter_and_display(
         df1 = df1[df1["reference"].isin(selected_references)]
 
         if df1.empty:
-            st.warning("⚠️ no data found.")
-            st.stop()
+            stop_for_empty_data()
 
 
         # -------------------------------------------------------------------
@@ -3895,8 +4146,7 @@ def sidebar_filter_and_display(
                    | df1['Transect'].isna()]
     
         if df1.empty:
-            st.warning("⚠️ no data found.")
-            st.stop()
+            stop_for_empty_data()
             
     
   
@@ -3951,8 +4201,7 @@ def sidebar_filter_and_display(
         ]
     
         if df1.empty:
-            st.warning("⚠️ no data found.")
-            st.stop()
+            stop_for_empty_data()
 
         # -------------------------------------------------------------------
         # Month filtering / 月の絞り込み
@@ -3974,25 +4223,44 @@ def sidebar_filter_and_display(
         month_values = finite_numeric('Month')
         invalid_months = month_values.notna() & (~month_values.between(1, 12) | (month_values % 1 != 0))
         if invalid_months.any():
-            rejected = invalid_month_exclusion_table(df1.loc[invalid_months])
+            rejected_rows = df1.loc[invalid_months]
             with month_exclusion_box.container():
                 st.warning(
-                    f"Excluded by month filter: {len(rejected):,} rows with invalid month values. "
+                    f"Excluded by month filter: {len(rejected_rows):,} rows with invalid month values. "
                     "Open the details below to inspect them."
                 )
-                with st.expander("Rows excluded for invalid month", expanded=False):
-                    st.caption(
-                        "Rows are shown after dataset, reference, transect and year filters, "
-                        "before the month and later filters. Quality details may be empty for reference data."
+
+                def render_month_details():
+                    panel = st.expander(
+                        "Rows excluded for invalid month", expanded=False,
+                        **({"key": "mapping_invalid_month_panel", "on_change": "rerun"} if on_demand_reports else {}),
                     )
-                    st.dataframe(arrow_display_dataframe(rejected), **stretch_width_kwargs(st.dataframe))
-                    download = render_prepared_export if prepared_downloads else st.download_button
-                    download(
-                        "Download excluded rows (CSV)",
-                        rejected.to_csv(index=False).encode("utf-8-sig"),
-                        file_name="invalid_month_excluded_rows.csv", mime="text/csv",
-                        **({"key": "invalid_month_excluded_rows_csv"} if prepared_downloads else {}),
-                    )
+                    if on_demand_reports and not panel.open:
+                        return
+                    with panel:
+                        rejected = invalid_month_exclusion_table(rejected_rows)
+                        st.caption(
+                            "Rows are shown after dataset, reference, transect and year filters, "
+                            "before the month and later filters. Quality details may be empty for reference data."
+                        )
+                        st.dataframe(arrow_display_dataframe(rejected), **stretch_width_kwargs(st.dataframe))
+                        download = render_prepared_export if prepared_downloads and not on_demand_reports else st.download_button
+
+                        def build_csv():
+                            return rejected.to_csv(index=False).encode("utf-8-sig")
+
+                        download(
+                            "Download excluded rows (CSV)",
+                            build_csv if on_demand_reports else build_csv(),
+                            file_name="invalid_month_excluded_rows.csv", mime="text/csv",
+                            **({"key": "invalid_month_excluded_rows_csv", "on_click": "ignore"} if on_demand_reports
+                               else {"key": "invalid_month_excluded_rows_csv"} if prepared_downloads else {}),
+                        )
+
+                if on_demand_reports:
+                    st.fragment(render_month_details)()
+                else:
+                    render_month_details()
 
         # Apply selected months and retain missing values / 選択月を適用し、欠損値を保持する
         if selected_months:
@@ -4004,8 +4272,7 @@ def sidebar_filter_and_display(
             df1 = df1[finite_numeric('Month').isna()]
             
         if df1.empty:
-            st.warning("⚠️ no data found.")
-            st.stop()
+            stop_for_empty_data()
     
     
 
@@ -4058,16 +4325,53 @@ def sidebar_filter_and_display(
             help=AREA_FILTER_HELP_TEXT,
         )
         apply_upload_geography = True
+        upload_spatial_ranges = None
+        if enable_upload_spatial_ranges and uploaded_df is not None and not uploaded_df.empty:
+            with st.expander("Uploaded observation ranges", expanded=False):
+                saved_ranges = saved.get("upload_spatial_ranges")
+                separate_ranges = st.checkbox(
+                    "Use separate latitude, longitude and depth ranges for uploaded data",
+                    value=saved_ranges is not None,
+                    key=restore_key("separate_upload_spatial_ranges") or f"{uploaded_filter_key}::separate_spatial_ranges",
+                )
+                st.caption(
+                    "These ranges affect which uploaded observations enter the analysis. "
+                    "They do not set the map extent. Select Apply settings to switch to separate ranges."
+                )
+                if separate_ranges:
+                    saved_ranges = saved_ranges or {}
+                    upload_depth = pd.to_numeric(uploaded_df.get("Depth_m", pd.Series(dtype=float)), errors="coerce")
+                    known_depth = upload_depth[np.isfinite(upload_depth)]
+                    default_depth = initial_depth_range or (0, 10)
+                    depth_range = saved_ranges.get("depth_range", default_depth)
+                    max_depth = max(float(depth_range[1]), float(default_depth[1]),
+                                    float(math.ceil(known_depth.max())) if not known_depth.empty else 0.0)
+                    upload_spatial_ranges = {}
+                    for field, label, extent, default, step in (
+                        ("longitude_range", "Uploaded longitude (°)", (-180.0, 180.0), (-180.0, 180.0), 0.01),
+                        ("latitude_range", "Uploaded latitude (°)", (-90.0, 90.0), (-90.0, 90.0), 0.01),
+                        ("depth_range", "Uploaded water depth (m)", (0.0, max_depth), depth_range, 0.1),
+                    ):
+                        upload_spatial_ranges[field] = list(st.slider(
+                            label, *extent, value=tuple(map(float, saved_ranges.get(field, default))), step=step,
+                            key=restore_key(f"upload::{field}") or f"{uploaded_filter_key}::upload::{field}",
+                        ))
         if allow_upload_geographic_bypass and uploaded_dataset_label is not None:
             apply_upload_geography = st.checkbox(
                 "Apply geographic filters to uploaded data",
                 value=bool(saved.get('apply_upload_geography', True)),
                 key=restore_key('apply_upload_geography') or f"{uploaded_filter_key}::apply_upload_geography",
+                disabled=upload_spatial_ranges is not None,
                 help=("When off, uploaded data remain subject to the other filters, "
                       "but not the region preset or longitude and latitude ranges."),
             )
-            if not apply_upload_geography and uploaded_dataset_label in selected_dataset:
+            if not apply_upload_geography and upload_spatial_ranges is None and uploaded_dataset_label in selected_dataset:
                 st.caption("Geographic filters do not apply to uploaded data; other filters still apply. Displayed uploads may contribute to statistics and regression.")
+        bypass_upload_geography = not apply_upload_geography or upload_spatial_ranges is not None
+        effective_upload_filters.update(area_filter_preset=area_filter_preset,
+                                        apply_upload_geography=apply_upload_geography)
+        if upload_spatial_ranges is not None:
+            effective_upload_filters["upload_spatial_ranges"] = upload_spatial_ranges
         (
             default_lon_min,
             default_lon_max,
@@ -4096,6 +4400,7 @@ def sidebar_filter_and_display(
             disabled=region_preset_crosses_dateline(area_filter_preset),
             # formatは指定しないことでエラーを回避
         )
+        effective_upload_filters["longitude_range"] = (sld_lon_min, sld_lon_max)
 
         # Apply longitude range and retain missing values / 経度範囲を適用し、欠損値を保持する
         if region_preset_crosses_dateline(area_filter_preset):
@@ -4118,7 +4423,7 @@ def sidebar_filter_and_display(
                 ((df1['Longitude_degE'] >= sld_lon_min) & (df1['Longitude_degE'] <= sld_lon_max))
                 | finite_numeric('Longitude_degE').isna()
                 | invalid_coordinate_row(df1)
-                | (df1['Dataset'].eq(uploaded_dataset_label) if not apply_upload_geography else False)
+                | (df1['Dataset'].eq(uploaded_dataset_label) if bypass_upload_geography else False)
             ]
         if area_filter_preset != AREA_FILTER_MANUAL:
             # Apply the preset even if its bounds do not overlap the data range.
@@ -4127,13 +4432,12 @@ def sidebar_filter_and_display(
                 region_preset_longitude_mask(df1['Longitude_degE'], area_filter_preset)
                 | finite_numeric('Longitude_degE').isna()
                 | invalid_coordinate_row(df1)
-                | (df1['Dataset'].eq(uploaded_dataset_label) if not apply_upload_geography else False)
+                | (df1['Dataset'].eq(uploaded_dataset_label) if bypass_upload_geography else False)
             ]
     
 
         if df1.empty:
-            st.warning("⚠️ no data found.")
-            st.stop()
+            stop_for_empty_data()
 
 
         # -------------------------------------------------------------------
@@ -4149,6 +4453,7 @@ def sidebar_filter_and_display(
             step=1,
             key=restore_key(f'latitude::{area_filter_preset}') or f"filter_latitude::{area_filter_preset}",
         )
+        effective_upload_filters["latitude_range"] = (sld_lat_min, sld_lat_max)
         
 
         # Apply latitude range and retain missing values / 緯度範囲を適用し、欠損値を保持する
@@ -4159,11 +4464,10 @@ def sidebar_filter_and_display(
             _, _, preset_lat_min, preset_lat_max = MAP_REGION_PRESETS[area_filter_preset]["bounds"]
             latitude_mask &= df1['Latitude_degN'].between(preset_lat_min, preset_lat_max)
         df1 = df1[latitude_mask | finite_numeric('Latitude_degN').isna() | invalid_coordinate_row(df1)
-                  | (df1['Dataset'].eq(uploaded_dataset_label) if not apply_upload_geography else False)]
+                  | (df1['Dataset'].eq(uploaded_dataset_label) if bypass_upload_geography else False)]
 
         if df1.empty:
-            st.warning("⚠️ no data found.")
-            st.stop()
+            stop_for_empty_data()
         
 
         # -------------------------------------------------------------------
@@ -4172,44 +4476,33 @@ def sidebar_filter_and_display(
 
         # Use floor/ceiling bounds and integer steps for broad depth ranges.
         # 広い水深範囲を扱いやすくするため、切り下げ・切り上げした整数刻みを使う。
-        depth_values = finite_numeric('Depth_m').dropna()
-        if depth_values.empty:
-            min_depth, max_depth = 0, 0
-        else:
-            min_depth = int(math.floor(depth_values.min()))
-            max_depth = int(math.ceil(depth_values.max()))
-        
-        # Slider configuration / スライダー設定
-        if min_depth == max_depth:
-            slider_max = max_depth + 1
-        else:
-            slider_max = max_depth
-        
-        if min_depth == max_depth:
-            default_value = (min_depth, slider_max)
-        elif min_depth > 0:
-            default_value = (min_depth, max_depth)
-        else:
-            default_value = (0, max_depth)
-        
+        default_value, min_depth, slider_max = water_depth_slider_limits(
+            finite_numeric('Depth_m').dropna(), initial_depth_range
+        )
+        depth_initial = restored_range("depth_range", default_value, min_depth, slider_max)
         sld_depth_min, sld_depth_max = st.slider(
             label='Water Depth (m)',
             min_value=min_depth,
             max_value=slider_max,
-            value=restored_range("depth_range", default_value, min_depth, slider_max),
-            key=restore_key("depth_range"),
+            value=depth_initial,
+            key=depth_widget_key or restore_key("depth_range"),
             step=10,
         )
+        effective_upload_filters["depth_range"] = (sld_depth_min, sld_depth_max)
                 
         df1 = df1[
             ((df1['Depth_m'] >= sld_depth_min) & (df1['Depth_m'] <= sld_depth_max))
             | finite_numeric('Depth_m').isna()
+            | (df1['Dataset'].eq(uploaded_dataset_label) if upload_spatial_ranges is not None else False)
         ]
+        if upload_spatial_ranges is not None:
+            uploads = df1.loc[df1["Dataset"].eq(uploaded_dataset_label)]
+            reasons = upload_spatial_filter_reasons(uploads, effective_upload_filters)
+            df1 = df1.drop(index=reasons.index[reasons.ne("")])
         
         
         if df1.empty:
-            st.warning("⚠️ no data found.")
-            st.stop()
+            stop_for_empty_data()
 
 
 
@@ -4257,8 +4550,7 @@ def sidebar_filter_and_display(
 
 
         if df1.empty:
-            st.warning("⚠️ no data found.")
-            st.stop()
+            stop_for_empty_data()
 
         
         # -------------------------------------------------------------------
@@ -4298,8 +4590,7 @@ def sidebar_filter_and_display(
         df1 = df1[mask_d18O]
         
         if df1.empty:
-            st.warning("⚠️ no data found.")
-            st.stop()
+            stop_for_empty_data()
 
         # -------------------------------------------------------------------
         # Temperature filtering / 水温の絞り込み
@@ -4348,8 +4639,43 @@ def sidebar_filter_and_display(
             
         
         if df1.empty:
-            st.warning("⚠️ no data found.")
-            st.stop()
+            stop_for_empty_data()
+
+        if enable_missing_value_policy:
+            # Update visibility in the browser while keeping both settings in the submit form.
+            # 送信前にブラウザで表示を切り替え、欠測方針と対象項目は同じフォームに保持する。
+            st.markdown("""
+                <style>
+                .st-key-missing_filter_controls:has(input[type="radio"][value="0"]:checked)
+                  .st-key-missing_filter_fields {
+                    display: none;
+                }
+                </style>
+            """, unsafe_allow_html=True)
+            with st.expander("Missing-value handling", expanded=False):
+                with st.container(key="missing_filter_controls"):
+                    missing_policy = st.radio(
+                        "Unknown filter values",
+                        list(MISSING_FILTER_POLICIES),
+                        index=list(MISSING_FILTER_POLICIES).index(
+                            saved.get("missing_value_policy", MISSING_FILTER_INCLUDE)
+                        ),
+                        format_func=MISSING_FILTER_POLICIES.__getitem__,
+                        key=restore_key("missing_value_policy"),
+                    )
+                    with st.container(key="missing_filter_fields"):
+                        missing_fields = st.multiselect(
+                            "Fields for the missing-value policy",
+                            list(MISSING_FILTER_FIELDS),
+                            default=restored_options("missing_value_fields", list(MISSING_FILTER_FIELDS),
+                                                     list(MISSING_FILTER_FIELDS)),
+                            format_func=MISSING_FILTER_FIELDS.__getitem__,
+                            key=restore_key("missing_value_fields"),
+                            help="Applies after the other filters. Select the fields that must be known in strict mode.",
+                        )
+            if restored_filters is not None and "missing_value_policy" not in saved:
+                st.caption("Older settings use the default: Include unknown values.")
+
 
         # The upload is never merged into df1.  It can nevertheless follow the
         # same filter choices for display, which keeps large uploads from
@@ -4410,6 +4736,9 @@ def sidebar_filter_and_display(
                 "salinity_range": (sld_sal_min, sld_sal_max),
                 "d18o_range": (sld_d18O_min, sld_d18O_max),
                 "temperature_range": (sld_temp_min, sld_temp_max),
+                **({"missing_value_policy": missing_policy, "missing_value_fields": list(missing_fields)}
+                   if enable_missing_value_policy else {}),
+                **({"upload_spatial_ranges": upload_spatial_ranges} if upload_spatial_ranges is not None else {}),
             }
 
  
@@ -4433,6 +4762,15 @@ def sidebar_filter_and_display(
     # Data-selection status / 選択データの状態
     # -------------------------------------------------------------------
     # Validate the filtered result / 絞り込み結果を検証する
+    if enable_missing_value_policy:
+        missing_flags = missing_filter_flags(df1, missing_fields)
+        unknown_rows = missing_flags.any(axis=1)
+        excluded_unknown = unknown_rows & (missing_policy == MISSING_FILTER_REQUIRE)
+        effective_upload_filters.update(missing_value_policy=missing_policy, missing_value_fields=list(missing_fields))
+        render_missing_filter_decisions(
+            df1, missing_flags, excluded_unknown, missing_policy, prepared_downloads, on_demand=on_demand_reports
+        )
+        df1 = df1.loc[~excluded_unknown].copy()
     df_empty = df1.empty
 
     data_found_num = str(len(df1["Dataset"]))
@@ -4444,8 +4782,7 @@ def sidebar_filter_and_display(
 
     
     if df_empty:
-        st.warning('no data found')
-        st.stop()
+        stop_for_empty_data("no data found")
     elif show_result_count:
         if uploaded_dataset_label is not None:
             st.write(
@@ -4464,18 +4801,21 @@ def sidebar_filter_and_display(
     # Filtered-data report / 絞り込みデータのレポート
     # -------------------------------------------------------------------
 
-    selected_row = "Transect"
-
-    # Count rows by transect for the report / レポート用にTransect別の行数を数える
-    d_select_add2 = df1[selected_row].value_counts().to_dict()
-                        
-    with st.expander(details_expander_label, expanded=False):
+    def render_details_contents():
+        # Count rows by transect only when needed. / 必要時のみTransect別に集計する。
+        d_select_add2 = df1["Transect"].value_counts().to_dict()
         # 月を複数選択した場合は、表示・レポート・図タイトルで使いやすい文字列へ整形する
         # Format selected months for display, reporting, and figure titles.
         month_display = ", ".join(map(str, sorted(selected_months))) if selected_months else "None"
         selected_cruise_indicate =str(list(selected_cruise[:]))
 
         filter_conditions = {
+            **({
+                "Unknown filter values": MISSING_FILTER_POLICIES[missing_policy],
+                "Fields for the missing-value policy": ", ".join(missing_fields),
+                "Accepted with unknown values": str((unknown_rows & ~excluded_unknown).sum()),
+                "Excluded for unknown values": str(excluded_unknown.sum()),
+            } if enable_missing_value_policy else {}),
             "Year": format_year_filter_range(sld_year_min, sld_year_max),
             "Month": f"[{month_display}]",
             "Longitude_degE": f"{sld_lon_min}-{sld_lon_max}",
@@ -4486,6 +4826,12 @@ def sidebar_filter_and_display(
             "Temperature_degC": f"{sld_temp_min}-{sld_temp_max}",
             "Filtered data (Cruise, papers)": selected_cruise_indicate,
         }
+        if upload_spatial_ranges is not None:
+            for field, label in (("longitude_range", "Uploaded longitude (°)"),
+                                 ("latitude_range", "Uploaded latitude (°)"),
+                                 ("depth_range", "Uploaded water depth (m)")):
+                low, high = upload_spatial_ranges[field]
+                filter_conditions[label] = f"{low:g} to {high:g}"
         summary = summarize_filtered_data(df1)
         metric_cols = st.columns(2)
         metric_cols[0].metric("Rows", f"{summary['row_count']:,}")
@@ -4521,9 +4867,22 @@ def sidebar_filter_and_display(
             df1,
             filter_conditions,
             selected_counts=d_select_add2,
-            key_prefix="sidebar_filtered_data", prepared=prepared_downloads,
+            key_prefix="sidebar_filtered_data", prepared=prepared_downloads, on_demand=on_demand_reports,
         )
-                
+
+    if on_demand_reports:
+        @st.fragment
+        def render_details_panel():
+            panel = st.expander(details_expander_label, key="mapping_filter_summary_panel", on_change="rerun")
+            if panel.open:
+                with panel:
+                    render_details_contents()
+
+        render_details_panel()
+    else:
+        with st.expander(details_expander_label, expanded=False):
+            render_details_contents()
+
     # -------------------------------------------------------------------
     # Returned filter settings / 返却するフィルター設定
     # -------------------------------------------------------------------

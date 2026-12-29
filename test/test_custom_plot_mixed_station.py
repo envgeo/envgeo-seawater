@@ -64,6 +64,10 @@ def test_geographic_bypass_with_mixed_station_and_missing_coordinates(monkeypatc
         'd18O': [-1., -.5], 'dD': [-7., -3.], 'Year': [2020, 2020], 'Month': [6, 6]})
     app.session_state[envgeo_utils.UPLOAD_SESSION_DATA_KEY] = envgeo_utils.prepare_uploaded_data(frame)
     app.session_state[envgeo_utils.UPLOAD_SESSION_FILENAME_KEY] = 'synthetic.xlsx'
+    if page_name.startswith('32_'):
+        # Open both deferred panels. / 遅延生成する品質欄と観測表を開く。
+        app.session_state['iso_map_upload_quality_panel'] = True
+        app.session_state['isotope_hydrographic_map_filtered_uploaded_panel'] = True
     app.run(timeout=120)
     assert not app.exception
     geographic = [w for w in app.checkbox if w.label == 'Apply geographic filters to uploaded data']
@@ -72,6 +76,11 @@ def test_geographic_bypass_with_mixed_station_and_missing_coordinates(monkeypatc
         next(w for w in app.button if w.label == 'Apply settings').click()
         app.run(timeout=120)
     assert not app.exception
+    if page_name.startswith('32_'):
+        quality = next(panel for panel in app.expander if panel.label.startswith('Uploaded data quality (before filtering)'))
+        observations = next(panel for panel in app.expander if panel.label == 'Filtered uploaded dataset (CSV)')
+        for panel in (quality, observations):
+            assert '14_5' in panel.dataframe[0].value['Station'].astype(str).tolist()
     assert not arrow_errors, arrow_errors
     assert '14_5' in displayed_stations
     assert checked_originals

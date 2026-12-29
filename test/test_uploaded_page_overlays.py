@@ -52,8 +52,10 @@ def _app_test():
     return pytest.importorskip("streamlit.testing.v1").AppTest
 
 
-def _run_page(page_name, data):
+def _run_page(page_name, data, *, open_sampling_map=False):
     app = _app_test().from_file(str(ROOT / "pages" / page_name))
+    if open_sampling_map and page_name.startswith("32_"):
+        app.session_state["mapping_sampling_location_panel"] = True
     app.session_state[envgeo_utils.UPLOAD_SESSION_DATA_KEY] = (
         envgeo_utils.prepare_uploaded_data(pd.DataFrame(data))
     )
@@ -93,7 +95,7 @@ def test_uploaded_geographic_filter_switch_preserves_map(page_name):
         'Temperature_degC':[10.,11.,12.,13.], 'd18O':[-.3,-.2,-.4,-.1],
         'dD':[-2.,-1.,-3.,0.],
     }
-    app = _run_page(page_name, data)
+    app = _run_page(page_name, data, open_sampling_map=True)
     if page_name.startswith('31_'):
         assert any(item.label.startswith('Area map: EnvGeo Dataset') for item in app.sidebar.expander)
     select = next(x for x in app.sidebar.selectbox if x.label == 'Area filter preset')
@@ -200,6 +202,8 @@ def test_bundled_missing_color_locations_remain_on_map(page_name, selector):
     if page_name.startswith('32_'):
         pytest.importorskip('cartopy')
     app = _app_test().from_file(str(ROOT / 'pages' / page_name))
+    if page_name.startswith("32_"):
+        app.session_state["mapping_sampling_location_panel"] = True
     app.run(timeout=120)
     next(item for item in app.radio if item.label.startswith('Data source')).set_value('EnvGeo + Global')
     next(item for item in app.selectbox if item.label == selector).set_value('dD')
@@ -266,6 +270,7 @@ def test_individual_map_respects_dateline_region_preset(page_name):
     ('31_Salinity-d18O_Relationship.py', 'Color parameter', 'Depth_m'),
     ('32_Isotope_Hydrographic_Mapping.py', 'Mapped parameter', 'Temperature_degC'),
 ])
+@pytest.mark.usefixtures("direct_mapping_observation_csv_for_data_tests")
 def test_location_map_upload_missing_independent_of_figure(page_name, selector, parameter, monkeypatch):
     import io
     import streamlit as st
@@ -273,7 +278,7 @@ def test_location_map_upload_missing_independent_of_figure(page_name, selector, 
     original_download = st.download_button
     def capture(label, data, *args, **kwargs):
         if kwargs.get('key') in ('sal_d18o_download_uploaded', 'isotope_hydrographic_map_filtered_uploaded_csv'):
-            exports['uploaded'] = pd.read_csv(io.BytesIO(data))
+            exports['uploaded'] = pd.read_csv(io.BytesIO(data() if callable(data) else data))
         return original_download(label, data, *args, **kwargs)
     monkeypatch.setattr(st, 'download_button', capture)
     if page_name.startswith('32_'):
@@ -282,7 +287,7 @@ def test_location_map_upload_missing_independent_of_figure(page_name, selector, 
         'Longitude_degE': [135., 136., None], 'Latitude_degN': [35., 36., 37.],
         'Salinity': [34., 34.2, 34.4], 'd18O': [-0.3, -0.2, -0.1],
         'Depth_m': [10., None, 20.], 'Temperature_degC': [10., None, 12.],
-    })
+    }, open_sampling_map=True)
     next(item for item in app.selectbox if item.label == selector).set_value(parameter)
     app.run(timeout=90)
     plotted_when_shown = int(exports['uploaded']['Plotted'].sum())
@@ -1227,9 +1232,10 @@ def test_uploaded_only_map_has_no_duplicate_reference_points(page_name, monkeypa
     monkeypatch.setattr(st, 'plotly_chart', capture)
     app = _run_page(page_name, {
         'Longitude_degE': [134.123456, 135.234567], 'Latitude_degN': [34.123456, 35.234567],
-        'Depth_m': [10., 20.], 'Salinity': [34., 33.],
+        # Both points pass the default Mapping depth filter. / 両地点をMappingの既定水深範囲に収める。
+        'Depth_m': [5., 10.], 'Salinity': [34., 33.],
         'Temperature_degC': [15., 12.], 'd18O': [-0.3, -0.2],
-    })
+    }, open_sampling_map=True)
     next(item for item in app.sidebar.multiselect if item.label == 'Choose datasets').set_value(['Uploaded data'])
     if page_name == '37_Depth_Profile.py':
         next(item for item in app.checkbox if item.label == 'Show points without connecting lines').set_value(True)
@@ -1330,6 +1336,7 @@ def test_mapping_warns_when_linear_contour_has_no_drawable_cells():
             # 非常に細い三角形で、描画可能な格子セルがない場合を確認する。
             "Longitude_degE": [130.0, 140.0, 130.000001],
             "Latitude_degN": [30.0, 35.0, 30.000001],
+            "Depth_m": [5.0, 5.0, 5.0],
             "d18O": [0.1, 0.2, 0.3],
         },
     )
@@ -1337,7 +1344,12 @@ def test_mapping_warns_when_linear_contour_has_no_drawable_cells():
     next(item for item in app.radio if item.label == "Map type").set_value("Contour Map")
     app.run(timeout=60)
     assert not app.exception
-    assert any("No contour area could be drawn" in str(item.value) for item in app.warning)
+    assert any("3 observations at 3 unique locations" in item.value
+               and "Excluded for unknown water depth: 0." in item.value
+               for item in app.caption)
+    assert any("Only observation points are shown" in item.value
+               and "a drawable area" in item.value for item in app.warning)
+    assert any(item.label == "Download Observation Map" for item in app.get("download_button"))
     assert not any("Nearest-neighbor interpolation is used" in str(item.value) for item in app.warning)
 
 
@@ -1346,9 +1358,10 @@ def test_mapping_warns_for_narrow_linear_contour():
     app = _run_page(
         "32_Isotope_Hydrographic_Mapping.py",
         {
-            # Narrow triangle spanning a map / 地図を横断する細い三角形。
-            "Longitude_degE": [123.0, 123.4, 139.0],
-            "Latitude_degN": [25.0, 25.0, 35.0],
+            # Narrow triangle offshore / 陸をまたがない沖合の細い三角形。
+            "Longitude_degE": [130.0, 130.0, 140.0],
+            "Latitude_degN": [23.5, 23.9, 23.5],
+            "Depth_m": [5.0, 5.0, 5.0],
             "d18O": [0.1, 0.2, 0.3],
         },
     )
@@ -1356,7 +1369,11 @@ def test_mapping_warns_for_narrow_linear_contour():
     next(item for item in app.radio if item.label == "Map type").set_value("Contour Map")
     app.run(timeout=60)
     assert not app.exception
+    assert any("3 observations at 3 unique locations" in item.value
+               and "Excluded for unknown water depth: 0." in item.value
+               for item in app.caption)
     assert any("interpolated area is a narrow band" in str(item.value) for item in app.warning)
+    assert any(item.label == "Download Contour Map" for item in app.get("download_button"))
     assert not any("Nearest-neighbor interpolation is used" in str(item.value) for item in app.warning)
 
 
@@ -3130,6 +3147,7 @@ def test_map_renders_when_one_valid_row_exists(page_name):
     assert len(app.get("plotly_chart")) >= 1, "Expected at least one plotly_chart"
 
 
+@pytest.mark.usefixtures("direct_mapping_observation_csv_for_data_tests")
 def test_mapping_upload_only_color_preserves_reference_and_csv(monkeypatch):
     """Use uploaded values for color while keeping reference points / 独自列の色分けでも同梱地点を保持する。"""
     import io
@@ -3144,17 +3162,17 @@ def test_mapping_upload_only_color_preserves_reference_and_csv(monkeypatch):
 
     def capture_download(label, data, *args, **kwargs):
         if str(kwargs.get('key', '')).startswith('isotope_hydrographic_map_filtered_'):
-            exports[kwargs['key']] = pd.read_csv(io.BytesIO(data))
+            exports[kwargs['key']] = pd.read_csv(io.BytesIO(data()))
         return old_download(label, data, *args, **kwargs)
 
     monkeypatch.setattr(st, 'plotly_chart', capture_chart)
     monkeypatch.setattr(st, 'download_button', capture_download)
     app = _run_page('32_Isotope_Hydrographic_Mapping.py', {
         'Longitude_degE': [135., 136., 137.], 'Latitude_degN': [35., 36., 37.],
-        'Depth_m': [10., 20., 30.], 'Salinity': [33., 34., 34.5],
+        'Depth_m': [0., 5., 10.], 'Salinity': [33., 34., 34.5],
         'd18O': [-0.5, -0.2, -0.1], 'Year': [2020] * 3, 'Month': [6] * 3,
         '独自値': [0.2, 1.3, None], 'Label': ['a', 'b', 'c'],
-    })
+    }, open_sampling_map=True)
     selector = next(x for x in app.sidebar.selectbox if x.label == 'Uploaded column for color mapping')
     assert '独自値' in selector.options and 'Label' not in selector.options
     selector.set_value('独自値')
@@ -3274,7 +3292,7 @@ def test_mapping_filter_dateline_initial_view_and_manual_override(monkeypatch):
         'Longitude_degE': [170., -170., -150.], 'Latitude_degN': [55., 55.1, 55.2],
         'Depth_m': [10., 20., 30.], 'Salinity': [33., 34., 34.5],
         'd18O': [-0.5, -0.2, -0.1], 'Year': [2020] * 3, 'Month': [6] * 3,
-    })
+    }, open_sampling_map=True)
     next(x for x in app.sidebar.selectbox if x.label == 'Area filter preset').set_value('Bering Sea')
     app.run(timeout=90)
     assert not app.exception
@@ -3298,7 +3316,7 @@ def test_mapping_location_view_fits_reference_and_upload_across_dateline():
     pytest.importorskip('cartopy')
     app = _run_page('32_Isotope_Hydrographic_Mapping.py', {
         'Longitude_degE': [-170.], 'Latitude_degN': [40.], 'd18O': [-0.2],
-    })
+    }, open_sampling_map=True)
     assert not app.exception
     fig = json.loads(app.get('plotly_chart')[-1].proto.spec)
     traces = [trace for trace in fig['data'] if trace.get('name') in ('Reference data', 'Uploaded data')]

@@ -322,7 +322,7 @@ def preview_saved_filter_rows(snapshot, bundled, uploaded):
     return check_selected_columns(snapshot, reference, upload), reference, upload
 
 
-def preview_filter_rows(filters, bundled, mapped, effective_ranges=None):
+def preview_filter_rows(filters, bundled, mapped, effective_ranges=None, *, initial_depth_range=None):
     """Preview shared sidebar filters on prepared inputs without changing them.
 
     整形済みデータで共通フィルターを試算し、入力は変更しない。
@@ -359,10 +359,10 @@ def preview_filter_rows(filters, bundled, mapped, effective_ranges=None):
             return default
         return (type(minimum)(low), type(maximum)(high))
 
-    def apply_range(column, value_range):
+    def apply_range(column, value_range, bypass=False):
         nonlocal frame
         values = numeric(column)
-        frame = frame.loc[values.between(*value_range) | values.isna()].copy()
+        frame = frame.loc[values.between(*value_range) | values.isna() | bypass].copy()
     years = numeric('Year').dropna()
     if years.empty:
         year_range = (0, 0)
@@ -386,7 +386,9 @@ def preview_filter_rows(filters, bundled, mapped, effective_ranges=None):
     if lat_min == lat_max:
         lat_max, lat_min = (lat_max + 1, lat_min) if lat_max < 90 else (lat_max, lat_min - 1)
     invalid = (lon.notna() & ~lon.between(-180, 180)) | (lat.notna() & ~lat.between(-90, 90))
-    bypass = frame['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL) if not filters.get('apply_upload_geography', True) else False
+    upload_ranges = filters.get('upload_spatial_ranges')
+    bypass = (frame['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL)
+              if upload_ranges is not None or not filters.get('apply_upload_geography', True) else False)
     preset = filters.get('area_filter_preset', envgeo_utils.AREA_FILTER_MANUAL)
     defaults = envgeo_utils.area_filter_bounds(preset, lon_min, lon_max, lat_min, lat_max)
     default_lon = (math.floor(defaults[0]), math.ceil(defaults[1]))
@@ -409,7 +411,10 @@ def preview_filter_rows(filters, bundled, mapped, effective_ranges=None):
         if frame.empty:
             return 'The saved filters select no data. Settings were not applied.', frame, frame.copy()
         values = numeric(column).dropna()
-        if key in ('depth_range', 'salinity_range'):
+        if key == 'depth_range':
+            default, low, maximum = envgeo_utils.water_depth_slider_limits(values, initial_depth_range)
+            bounds = (low, maximum)
+        elif key == 'salinity_range':
             low, high = (0, 0) if values.empty else (math.floor(values.min()), math.ceil(values.max()))
             maximum = high + 1 if low == high else high
             default = (low, maximum) if low == high else ((low, high) if low > 0 else (0, high))
@@ -425,7 +430,18 @@ def preview_filter_rows(filters, bundled, mapped, effective_ranges=None):
         selected_range = restored_range(key, default, *bounds)
         if effective_ranges is not None:
             effective_ranges[key] = selected_range
-        apply_range(column, selected_range)
+        if key == 'depth_range' and upload_ranges is not None:
+            upload_mask = frame['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL)
+            apply_range(column, selected_range, bypass=upload_mask)
+            reasons = envgeo_utils.upload_spatial_filter_reasons(frame.loc[upload_mask.loc[frame.index]], filters)
+            frame = frame.drop(index=reasons.index[reasons.ne("")])
+        else:
+            apply_range(column, selected_range)
+    if filters.get('missing_value_policy') == envgeo_utils.MISSING_FILTER_REQUIRE:
+        fields = filters.get('missing_value_fields', envgeo_utils.MISSING_FILTER_FIELDS)
+        frame = frame.loc[~envgeo_utils.missing_filter_flags(frame, fields).any(axis=1)].copy()
+        if frame.empty:
+            return 'The saved filters select no data. Settings were not applied.', frame, frame.copy()
     reference, upload = envgeo_utils.split_uploaded_rows(frame, envgeo_utils.UPLOADED_DATA_LABEL)
     return None, reference, upload
 

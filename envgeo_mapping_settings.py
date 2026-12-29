@@ -15,14 +15,21 @@ import streamlit as st
 
 import envgeo_user_data
 import envgeo_utils
-from envgeo_settings_compat import app_version_status
+from envgeo_settings_compat import app_version_status, validate_uploaded_filename
 from envgeo_ts_settings import FILTER_KEYS, fingerprint
 
 
 # Versioned settings format / バージョン付き設定形式
 FORMAT = 'envgeo-mapping-settings'
 VERSION = 1
+EXCLUDE_NASA_X_DEFAULT = True
 EXCLUDE_ENVIRONMENTAL_NOTES_DEFAULT = False
+EXCLUDE_LAND_CROSSINGS_DEFAULT = True
+SHOW_CONTOUR_UPLOAD_MARKERS_DEFAULT = True
+SHOW_CONTOUR_REFERENCE_MARKERS_DEFAULT = True
+CONTOUR_COLOR_BAND_OPTIONS = (50, 100)
+DEFAULT_CONTOUR_COLOR_BANDS = CONTOUR_COLOR_BAND_OPTIONS[0]
+INITIAL_DEPTH_RANGE = (0, 10)
 FILTER_REQUIRED = frozenset({'selected_dataset', 'selected_references', 'selected_cruise',
     'selected_months', 'year_range', 'longitude_range', 'latitude_range', 'depth_range',
     'salinity_range', 'd18o_range', 'temperature_range'})
@@ -35,6 +42,8 @@ MARKER_KEYS = frozenset({'match_reference', 'color_mode', 'color', 'shape', 'siz
     'outline_width', 'opacity', 'outline_color'})
 PARAMETERS = frozenset({'d18O', 'dD', 'd-excess', 'Salinity', 'Temperature_degC'})
 UNASSIGNED = envgeo_user_data.COLUMN_NOT_ASSIGNED
+REQUIRED_UPLOAD_ROLES = ('Longitude_degE', 'Latitude_degN')
+OPTIONAL_UPLOAD_ROLE = 'Depth_m'
 
 
 # Value checks / 値の検証
@@ -78,7 +87,7 @@ def validate(settings):
     設定を変更せず返し、不正な場合は適用前にValueErrorを送出する。
     """
     required = {'format', 'version', 'source', 'fingerprint', 'upload', 'filters', 'display'}
-    optional = {'app_version', 'code_sha256', 'settings_prepared_at_utc'}
+    optional = {'app_version', 'code_sha256', 'settings_prepared_at_utc', 'uploaded_filename'}
     if not isinstance(settings, dict) or not required <= settings.keys() or set(settings) - required - optional:
         raise ValueError('Settings contain missing or unsupported fields.')
     if settings['format'] != FORMAT or type(settings['version']) is not int or settings['version'] != VERSION:
@@ -88,6 +97,7 @@ def validate(settings):
         raise ValueError('Invalid data source.')
     if not _hash(settings['fingerprint']):
         raise ValueError('Invalid bundled-data fingerprint.')
+    validate_uploaded_filename(settings)
     app_version_status(settings.get('app_version'), '')
     code = settings.get('code_sha256')
     if code is not None and (not isinstance(code, dict) or any(not _name(k) or not _hash(v) for k, v in code.items())):
@@ -96,8 +106,9 @@ def validate(settings):
         raise ValueError('Invalid preparation time.')
 
     filters = settings['filters']
-    if not isinstance(filters, dict) or not FILTER_REQUIRED <= filters.keys() or set(filters) - FILTER_KEYS:
+    if not isinstance(filters, dict) or not FILTER_REQUIRED <= filters.keys() or set(filters) - FILTER_KEYS - {'upload_spatial_ranges', 'missing_value_policy', 'missing_value_fields'}:
         raise ValueError('Saved filters are incomplete or unsupported.')
+    envgeo_utils.validate_missing_filter_settings(filters)
     for key in ('show', 'apply_reference_filters', 'uploaded_dataset_mode', 'include_uploaded_dataset', 'apply_upload_geography'):
         if key in filters and type(filters[key]) is not bool:
             raise ValueError(f'Invalid filter {key}.')
@@ -115,13 +126,24 @@ def validate(settings):
         raise ValueError('Invalid filter area preset.')
     if 'overlap_display_mode' in filters and not _choice(filters['overlap_display_mode'], (envgeo_utils.OVERLAP_DISPLAY_ALL, envgeo_utils.OVERLAP_DISPLAY_ONE_TO_ONE, envgeo_utils.OVERLAP_DISPLAY_STRONG)):
         raise ValueError('Invalid overlap display mode.')
+    if 'upload_spatial_ranges' in filters:
+        ranges = filters['upload_spatial_ranges']
+        if (settings['upload'] is None or not isinstance(ranges, dict)
+                or set(ranges) != {'longitude_range', 'latitude_range', 'depth_range'}):
+            raise ValueError('Invalid separate upload ranges.')
+        _range(ranges['longitude_range'], 'uploaded longitude', -180, 180, equal=True)
+        _range(ranges['latitude_range'], 'uploaded latitude', -90, 90, equal=True)
+        _range(ranges['depth_range'], 'uploaded water depth', 0, 1e9, equal=True)
 
     upload = settings['upload']
     if upload is not None:
         if not isinstance(upload, dict) or set(upload) != {'fingerprint', 'mapping', 'color_source', 'marker'} or not _hash(upload['fingerprint']):
             raise ValueError('Invalid uploaded-data information.')
         mapping = upload['mapping']
-        if not isinstance(mapping, dict) or set(mapping) != {'Longitude_degE', 'Latitude_degN'} or any(not _name(v) for v in mapping.values()):
+        required_roles = set(REQUIRED_UPLOAD_ROLES)
+        if (not isinstance(mapping, dict) or not required_roles <= mapping.keys()
+                or mapping.keys() - required_roles - {OPTIONAL_UPLOAD_ROLE}
+                or any(not _name(v) for v in mapping.values())):
             raise ValueError('Invalid uploaded-data column assignments.')
         assigned = [v for v in mapping.values() if v != UNASSIGNED]
         if len(set(assigned)) != len(assigned) or not _name(upload['color_source']):
@@ -139,10 +161,25 @@ def validate(settings):
             raise ValueError('Invalid uploaded marker setting.')
 
     display = settings['display']
-    if not isinstance(display, dict) or not DISPLAY_KEYS <= display.keys() <= DISPLAY_KEYS | {'exclude_environmental_notes'}:
+    if (not isinstance(display, dict) or not DISPLAY_KEYS <= display.keys()
+            or set(display) - DISPLAY_KEYS - {
+                'exclude_nasa_x', 'exclude_environmental_notes', 'exclude_land_crossings',
+                'show_contour_upload_markers', 'show_contour_reference_markers', 'contour_color_bands',
+            }):
         raise ValueError('Saved map settings are incomplete or unsupported.')
+    if type(display.get('exclude_nasa_x', EXCLUDE_NASA_X_DEFAULT)) is not bool:
+        raise ValueError('Invalid NASA GISS (X) exclusion setting.')
     if type(display.get('exclude_environmental_notes', EXCLUDE_ENVIRONMENTAL_NOTES_DEFAULT)) is not bool:
-        raise ValueError('Invalid exclude_environmental_notes.')
+        raise ValueError('Invalid environmental-note exclusion setting.')
+    if type(display.get('exclude_land_crossings', EXCLUDE_LAND_CROSSINGS_DEFAULT)) is not bool:
+        raise ValueError('Invalid land-crossing exclusion setting.')
+    if type(display.get('show_contour_upload_markers', SHOW_CONTOUR_UPLOAD_MARKERS_DEFAULT)) is not bool:
+        raise ValueError('Invalid contour upload marker setting.')
+    if type(display.get('show_contour_reference_markers', SHOW_CONTOUR_REFERENCE_MARKERS_DEFAULT)) is not bool:
+        raise ValueError('Invalid contour reference marker setting.')
+    bands = display.get('contour_color_bands', DEFAULT_CONTOUR_COLOR_BANDS)
+    if type(bands) is not int or bands not in CONTOUR_COLOR_BAND_OPTIONS:
+        raise ValueError('Invalid contour color band count.')
     if not _choice(display['map_type'], ('Scatter Map', 'Contour Map')) or not _choice(display['map_center'], ('Atlantic (0°)', 'Pacific (180°)')):
         raise ValueError('Invalid map type or center.')
     parameter = display['mapped_parameter']
@@ -262,10 +299,10 @@ def preview_saved_filter_rows(settings, bundled, uploaded):
     if saved_upload is not None:
         assignments = {role: source for role, source in saved_upload['mapping'].items()
                        if source != UNASSIGNED}
-        if len(assignments) != 2:
+        if not all(role in assignments for role in REQUIRED_UPLOAD_ROLES):
             # Match the upload control when either required coordinate is unassigned.
             # 必須座標のいずれかが未割当の場合は、アップロード部品と同様に両座標を外す。
-            mapped = uploaded.drop(columns=['Longitude_degE', 'Latitude_degN'], errors='ignore').copy()
+            mapped = uploaded.drop(columns=list(REQUIRED_UPLOAD_ROLES), errors='ignore').copy()
         else:
             mapped = envgeo_utils.apply_uploaded_column_mapping(uploaded.copy(), assignments)
         color_source = saved_upload['color_source']
@@ -274,7 +311,9 @@ def preview_saved_filter_rows(settings, bundled, uploaded):
     # Reuse the previously checked shared-sidebar preview; do not write widget state.
     # 検証済みの共通サイドバー試算を再利用し、入力部品の状態は変更しない。
     from envgeo_custom_plot_settings import preview_filter_rows
-    reason, reference, upload = preview_filter_rows(settings['filters'], bundled, mapped)
+    reason, reference, upload = preview_filter_rows(
+        settings['filters'], bundled, mapped, initial_depth_range=INITIAL_DEPTH_RANGE
+    )
     if reason:
         return reason, reference, upload
     filtered = pd.concat([reference, upload], ignore_index=True, sort=False)
@@ -305,11 +344,16 @@ def make_snapshot(source, bundled, uploaded, filters, display, state, app_versio
                        'outline_color': 'outline_color'}
         try:
             columns = {role: state[f'iso_map_uploaded_column_{role}']
-                       for role in ('Longitude_degE', 'Latitude_degN')}
+                       for role in REQUIRED_UPLOAD_ROLES}
             marker = {name: state[f'iso_map_uploaded_{suffix}'] for name, suffix in marker_keys.items()}
             color_source = state['mapping_upload_color_source']
         except KeyError as exc:
             raise ValueError('Uploaded-data settings are incomplete.') from exc
+        # Save depth overrides only. / 水深列の既定値からの変更だけを保存する。
+        default_depth = OPTIONAL_UPLOAD_ROLE if OPTIONAL_UPLOAD_ROLE in uploaded.columns else UNASSIGNED
+        depth_source = state.get(f'iso_map_uploaded_column_{OPTIONAL_UPLOAD_ROLE}', default_depth)
+        if depth_source != default_depth:
+            columns[OPTIONAL_UPLOAD_ROLE] = depth_source
         upload = {'fingerprint': fingerprint(uploaded), 'mapping': columns,
                   'color_source': color_source, 'marker': marker}
     snapshot = {'format': FORMAT, 'version': VERSION, 'source': source,
@@ -345,8 +389,23 @@ def apply_pending():
             'map_style': 'map_style_32_auto'}
     for field, key in keys.items():
         st.session_state[key] = display[field]
+    st.session_state['mapping_exclude_nasa_x'] = display.get(
+        'exclude_nasa_x', EXCLUDE_NASA_X_DEFAULT
+    )
     st.session_state['mapping_exclude_environmental_notes'] = display.get(
-        'exclude_environmental_notes', EXCLUDE_ENVIRONMENTAL_NOTES_DEFAULT,
+        'exclude_environmental_notes', EXCLUDE_ENVIRONMENTAL_NOTES_DEFAULT
+    )
+    st.session_state['mapping_exclude_land_crossings'] = display.get(
+        'exclude_land_crossings', EXCLUDE_LAND_CROSSINGS_DEFAULT
+    )
+    st.session_state['mapping_show_contour_upload_markers'] = display.get(
+        'show_contour_upload_markers', SHOW_CONTOUR_UPLOAD_MARKERS_DEFAULT
+    )
+    st.session_state['mapping_show_contour_reference_markers'] = display.get(
+        'show_contour_reference_markers', SHOW_CONTOUR_REFERENCE_MARKERS_DEFAULT
+    )
+    st.session_state['mapping_contour_color_bands'] = display.get(
+        'contour_color_bands', DEFAULT_CONTOUR_COLOR_BANDS
     )
     center = 0 if display['map_center'] == 'Atlantic (0°)' else 180
     map_key = f"map_display::{saved['source']}::{center}::{display['region_preset']}"
@@ -360,6 +419,8 @@ def apply_pending():
     for field in ('colorbar_font_size', 'colorbar_thickness', 'colorbar_length'):
         st.session_state[f'{map_key}::{field}'] = display[field]
     if saved['upload'] is not None:
+        # Older files restore automatic depth detection. / 旧形式では水深列の自動認識に戻す。
+        st.session_state.pop(f'iso_map_uploaded_column_{OPTIONAL_UPLOAD_ROLE}', None)
         for role, source in saved['upload']['mapping'].items():
             st.session_state[f'iso_map_uploaded_column_{role}'] = source
         st.session_state['mapping_upload_color_source'] = saved['upload']['color_source']
@@ -435,6 +496,14 @@ def render_settings_inspection(uploaded, app_version):
                     st.rerun()
                 else:
                     st.success('The saved input data match. Settings were applied once; current filters and map settings are not compared.')
+                    if 'exclude_nasa_x' not in snapshot['display']:
+                        st.info('This JSON predates the NASA GISS (X) exclusion setting. '
+                                'The default (On) was applied for contour interpolation. '
+                                'You can change it in Static map controls.')
+                    if 'exclude_land_crossings' not in snapshot['display']:
+                        st.info('This JSON predates the land-crossing exclusion setting. '
+                                'The default (On) was applied for contour interpolation. '
+                                'You can change it in Static map controls.')
             except (ValueError, TypeError, UnicodeError, OverflowError, RecursionError, KeyError) as exc:
                 if token is not None:
                     st.session_state['mapping_blocked_json'] = token
