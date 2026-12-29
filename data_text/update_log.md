@@ -23,6 +23,8 @@ These updates were made in the source after the 1.3.6 release. The Streamlit req
 - **Interactive 2D+.** Custom scatter plots show the X, Y and color choices above the drawing area. PNG exports leave room for the colorbar label and for cropping the heading. The standard scatter plots omit an empty title.
 - **Salinity–δ¹⁸O and T–S.** Salinity–δ¹⁸O reports the number of observations used in the fit and explains how missing colors affect the filtered fit. Representative T–S checks compare plotted coordinates and CSV eligibility with the underlying observations.
 - **Data Overlap Check.** Provenance-based candidates are shown separately from the existing candidates. The table shows the matching evidence and missing fields. Candidate display leaves the original observations available.
+- **Dataset additions.** Added Wakita et al. (2023) ship-based observations from the Tsugaru Strait to Around Japan and Global, and CISE-LOCEAN V6 to Global. Primary citation for the Tsugaru Strait dataset follows. Wakita, M., Sasaki, K., Abe, H., and Okunishi, T. (2023). *Ship-based Time-series Data at the Tsugaru Strait*. JAMSTEC. [DOI 10.17596/0002745](https://doi.org/10.17596/0002745)
+
 
 ## 1.3.6
 

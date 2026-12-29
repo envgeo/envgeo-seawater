@@ -793,13 +793,18 @@ def test_mapping_contour_draws_only_points_without_linear_coverage(
 
 @pytest.mark.usefixtures("direct_mapping_observation_csv_for_data_tests")
 def test_mapping_contour_north_pacific_retains_values_and_marks_color_overflow(
-    monkeypatch, mapping_contour_grids
+    monkeypatch, mapping_contour_grids, request
 ):
     """Check the filter toggle and color limits. / 除外設定と色範囲外の表示を確認する。"""
     import io
     import cartopy.crs as ccrs
     import streamlit as st
     from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    # Preserve the Wakita-era acceptance inputs / Wakita追加時点の受入試験入力を再現する。
+    monkeypatch.delitem(envgeo_utils._BUNDLED_FILES, "CISE-LOCEAN V6 global")
+    envgeo_utils.load_isotope_data.clear()
+    request.addfinalizer(envgeo_utils.load_isotope_data.clear)
 
     # Sample the gap away from markers. / 観測点を避けて白抜け跡の色を調べる。
     probe_lon, probe_lat = 147.408928, 16.967394
@@ -848,20 +853,25 @@ def test_mapping_contour_north_pacific_retains_values_and_marks_color_overflow(
     assert excluded[region].max() == pytest.approx(0.462678, abs=1e-6)
     assert np.count_nonzero(excluded[region] > 2) == 0
     assert rendered_pixels[-1] != (255, 255, 255)
+    # Include the Wakita observations in the Global totals / Globalの件数にWakita観測を含める。
     assert any(
-        "28,464 observations at 11,544 unique locations" in item.value
+        "29,538 observations at 11,715 unique locations" in item.value
         and "Excluded by NASA GISS (X) source note: 35 (filter on)." in item.value
-        and "Excluded for unknown water depth: 5." in item.value
+        and "Excluded for unknown water depth: 8." in item.value
         for item in app.caption
     )
     csv = pd.read_csv(io.BytesIO(exports["reference"]), low_memory=False)
     flagged = csv["Interpolation exclusion reason"].eq("NASA GISS source note (X)")
     assert flagged.sum() == 35
     assert not csv.loc[flagged, "Used in interpolation"].any()
-    assert csv["Used in interpolation"].sum() == 28_464
+    assert csv["Used in interpolation"].sum() == 29_538
+    wakita = csv["reference"].eq("Wakita et al. (2023)")
+    assert csv.loc[wakita, "Dataset"].eq("Around Japan").all()
+    assert csv.loc[wakita, "Used in interpolation"].sum() == 1_074
     assert not csv["reference"].eq("Kubota et al. (2022)").any()
     unknown_depth = csv["Depth_m"].isna()
-    assert unknown_depth.sum() == 5
+    assert unknown_depth.sum() == 8
+    assert (wakita & unknown_depth).sum() == 3
     assert csv.loc[unknown_depth, "Interpolation exclusion reason"].eq("Missing or invalid water depth").all()
     culprit = csv["Longitude_degE"].eq(146) & csv["Latitude_degN"].eq(15) & csv["d18O"].eq(2.8)
     assert csv.loc[culprit, "Notes"].tolist() == ["(A)(X)(D)"]
@@ -878,7 +888,7 @@ def test_mapping_contour_north_pacific_retains_values_and_marks_color_overflow(
     # Compare the surviving water grid after land screening. / 陸横断の除外後に残る水域格子を確認する。
     assert original[region].max() == pytest.approx(2.716180, abs=1e-6)
     assert np.count_nonzero(original[region] > 2) == 188
-    assert any("28,499 observations at 11,552 unique locations" in item.value
+    assert any("29,573 observations at 11,723 unique locations" in item.value
                and "Excluded by NASA GISS (X) source note: 0 (filter off)." in item.value
                for item in app.caption)
     probe_row = np.abs(lat - probe_lat).argmin()

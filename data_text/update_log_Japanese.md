@@ -21,6 +21,8 @@
 - **Interactive 2D+。** カスタム散布図の上部にX軸・Y軸・色分けを表示します。PNGではカラーバーラベルの右と、見出しをトリミングできる上部に余白を設けました。標準の散布図では空のタイトルを表示しません。
 - **Salinity–δ¹⁸OとT–S。** Salinity–δ¹⁸Oでは回帰に使った件数と、色分け値の欠測が絞り込み後の回帰にどう影響するかを表示します。T–Sは代表条件で描画座標・CSVの採否を元観測と照合しました。
 - **Data Overlap Check。** 来歴に基づく補助候補を既存候補と分け、表に照合根拠と欠測項目を表示します。原観測は候補表示後も利用できます。
+- **データセットの追加。** Wakita et al. (2023) の津軽海峡の船舶観測をAround JapanとGlobalに、CISE-LOCEAN V6をGlobalに収録しました。津軽海峡データの一次出典は以下のとおりです。 Wakita, M., Sasaki, K., Abe, H., and Okunishi, T. (2023). *Ship-based Time-series Data at the Tsugaru Strait*. JAMSTEC. [DOI 10.17596/0002745](https://doi.org/10.17596/0002745)
+
 
 ## 1.3.6
 

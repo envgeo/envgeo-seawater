@@ -237,6 +237,10 @@ def render_update_history() -> None:
         """
 ### Changes after the 1.3.6 release
 
+- **Expanded the bundled datasets.** Added **1,604** Wakita et al. (2023) ship-based observations from the Tsugaru Strait to Around Japan and Global, and **15,566** [CISE-LOCEAN V6 records](https://doi.org/10.17882/71186) to Global. [Wakita et al. (2023), JAMSTEC, DOI 10.17596/0002745](https://doi.org/10.17596/0002745)
+- **Mapping performance and CSV export.** Observation tables, CSV preparation, and the sampling-location map run on demand. CSV exports reflect the current data source and filters.
+- **Contour maps and vertical sections.** Horizontal contours start at 0–10 m, exclude land-crossing interpolation by default, and offer separate marker controls. Vertical-section smoothing preserves the valid interpolation area, and available seafloor depths mask cells below the seabed.
+- **Plots, filters, and settings.** Interactive 2D+ lists the selected axes and color above custom scatter plots and leaves room for the colorbar label in PNGs. Supported pages group the missing-value controls and offer JSON and TXT settings exports. Data Overlap Check lists provenance-based candidates separately with their matching evidence.
 - Use **Prepare** to export CSV, HTML, and PNG with the current settings on supported pages. Vertical Section PNGs retain the figure’s aspect ratio, and image filenames include a timestamp.
 - The interactive 2D and 3D pages include a note about points or lines that may be missing from PNGs saved in macOS Safari. Try Chrome if this occurs.
 - **Report a bug** opens GitHub Issues. The citation information includes the version-specific DOI for 1.3.6.
@@ -257,6 +261,10 @@ def render_update_history() -> None:
         st.markdown("""
 ### 1.3.6公開後の変更
 
+- **同梱データを大幅に拡充しました。** 津軽海峡のWakita et al. (2023) の船舶観測 **1,604件** をAround JapanとGlobalに、[CISE-LOCEAN V6](https://doi.org/10.17882/71186) の **15,566件** をGlobalに追加しました。 [Wakita et al. (2023)、JAMSTEC、DOI 10.17596/0002745](https://doi.org/10.17596/0002745)
+- **Mappingの軽量化とCSV保存。** 観測表・CSV・採水地点地図は必要時に生成します。保存するCSVには現在のデータソースと絞り込みを反映します。
+- **水平コンターと鉛直断面。** 水平コンターの初期水深は0〜10 mで、陸横断除外は既定でオンです。同梱・アップロード観測点の表示を個別に切り替えられます。鉛直断面では平滑化の際に有効な補間範囲を保ち、海底深度がある箇所では海底下をマスクします。
+- **散布図・絞り込み・設定保存。** 2D+のカスタム散布図では軸と色分けの項目を図の上に表示し、PNGのカラーバーラベルに余白を設けました。対応ページでは欠測値設定をまとめ、設定をJSON・TXTで保存できます。Data Overlap Checkでは来歴に基づく補助候補と照合根拠を別に表示します。
 - 対応ページでは、現在の設定でCSV・HTML・PNGを保存するために **Prepare** を使います。Vertical SectionのPNGは元の図の縦横比を保ち、画像のファイル名には日時が入ります。
 - インタラクティブ2D・3Dページに、macOSのSafariで保存したPNGの点や線が抜ける場合があることを記載しました。この現象が起きたらChromeでの保存をお試しください。
 - **Report a bug** のリンク先をGitHub Issuesに変更しました。引用情報に1.3.6の固定版DOIを掲載しています。
@@ -502,9 +510,15 @@ The development app may change; the laboratory page provides project background 
         render_markdown_file(ref_file_main)
         ref_file_others = resolve_path('data_text', 'other_references.md')
         render_markdown_file(ref_file_others)
+        with st.expander("View Wakita et al. (2023) dataset details", expanded=False):
+            render_markdown_file(
+                resolve_path('data_text', 'Wakita_references.md'),
+                "Dataset details are unavailable. Please visit https://doi.org/10.17596/0002745",
+            )
+        render_markdown_file(resolve_path('data_text', 'global_references.md'))
         st.divider()
         st.markdown("## :red[External Reference Databases for Comparison]")
-        st.caption("NASA GISS and PAGES CoralHydro2k are cited third-party datasets used for comparison; see the source records below.")
+        st.caption("NASA GISS, PAGES CoralHydro2k, and CISE-LOCEAN V6 are cited external datasets used for comparison.")
         st.subheader("PAGES CoralHydro2k Seawater Oxygen Isotope Database")
         with st.expander("View PAGES CoralHydro2k source record", expanded=False):
             render_markdown_file(
@@ -519,6 +533,13 @@ The development app may change; the laboratory page provides project background 
             render_markdown_file(
                 resolve_path('data_text', 'NASA_references.md'),
                 "The reference list file cannot be found. Please visit https://data.giss.nasa.gov/o18data/ref.html",
+            )
+        st.divider()
+        st.subheader("CISE-LOCEAN Seawater Isotopic Database (V6)")
+        with st.expander("View CISE-LOCEAN V6 source record", expanded=False):
+            render_markdown_file(
+                resolve_path('data_text', 'CISE_LOCEAN_references.md'),
+                "The reference list file cannot be found. Please visit https://doi.org/10.17882/71186",
             )
         st.divider()
         render_external_link("Go to Lab.", "https://envgeo.h.kyoto-u.ac.jp/sw_jpn/")

@@ -1,0 +1,4 @@
+- **Source and coverage.** JAMSTEC's April 4, 2025 update supplies 1,604 ship-based observations with δ¹⁸O to EnvGeo + Around Japan and EnvGeo + Global. Choose “Around Japan” under **Choose datasets** and “Wakita et al. (2023)” under **Reference / Citation** to select these observations.
+- **δ¹⁸O measurements.** Table 2 of the source workbook's “Read me” sheet lists mass spectrometry using a MAT253 (Thermo Fisher Scientific). The analytical precision and isotope reference scale remain unconfirmed.
+- **Records held for review.** Seven US476/OS1 observations are pending confirmation of their longitude. Two salinity values and three converted depths are held from analysis for those fields. The other measurements in those five records remain available.
+- **CSV provenance.** Exports retain the original spreadsheet row number, provider quality flags, and the reported values and reasons for fields held from analysis.

@@ -671,17 +671,21 @@ refs_ENVGEO = (
 refs_AROUND_JAPAN = (
     ':blue[Includes:] EnvGeo Dataset [ECS–Japan Sea] and cited regional reference datasets. '
     ':blue[References:] Kodama et al. (2024), Yamamoto et al. (2001), Sakamoto et al. (2019), '
-    'Kodaira et al. (2016), Horikawa et al. (2023).'
+    'Kodaira et al. (2016), Horikawa et al. (2023), Wakita et al. (2023).'
 )
 
 # -------------------------------------------------------------------
 # Global data / 全球データ
 # -------------------------------------------------------------------
-# NASA GISS + CoralHydro2k + recent regional reports
-refs_GLOBAL = ':blue[Includes:] EnvGeo Dataset [ECS–Japan Sea], cited regional references, NASA GISS, and CoralHydro2k. :blue[References:] Kodama et al. (2024), Yamamoto et al. (2001), Sakamoto et al. (2019), Kodaira et al. (2016), Horikawa et al. (2023).\
-                Sakamoto et al. (2022).\
-                :blue[Integrated with:] NASA GISS Global Seawater d18O Database (Jan 23, 2025)\
-                :blue[and] CoralHydro2k d18O Database (Atwood et al., 2026; v1.0.0)'
+refs_GLOBAL = (
+    ':blue[Includes:] EnvGeo Dataset [ECS–Japan Sea], cited regional references, NASA GISS, '
+    'CoralHydro2k, and CISE-LOCEAN V6. '
+    ':blue[References:] Kodama et al. (2024), Yamamoto et al. (2001), Sakamoto et al. (2019), '
+    'Kodaira et al. (2016), Horikawa et al. (2023), Wakita et al. (2023), and Sakamoto et al. (2022). '
+    ':blue[Integrated with:] NASA GISS Global Seawater d18O Database (Jan 23, 2025), '
+    'CoralHydro2k d18O Database (Atwood et al., 2026; v1.0.0), and '
+    'CISE-LOCEAN V6 (SEANOE; file 133142).'
+)
 
 
 # =============================================================================
@@ -1616,26 +1620,56 @@ OVERLAP_DISPLAY_ALL = "Show all records (default)"
 OVERLAP_DISPLAY_ONE_TO_ONE = "Hide one-to-one rounding-compatible candidates (recommended)"
 OVERLAP_DISPLAY_STRONG = "Hide Strong candidates broadly (screening use)"
 
+_CISE_V6_SOURCE = "CISE-LOCEAN V6 global"
+_CISE_V6_PRIORITY_PAIRS = "dataset/73_CISE_LOCEAN_V6_priority_pairs.csv"
+
 # File, display name, and smallest scope / ファイル、表示名、最小収録範囲
-_BUNDLED_WORKBOOKS = {
+_BUNDLED_FILES = {
     "EnvGeo Dataset [ECS–Japan Sea]": (
         "dataset/01_ECS_JAPAN_SEA_Kodam_et_al_2024.xlsx", "EnvGeo Dataset", data_source_ENVGEO,
     ),
     "Around Japan": ("dataset/11_AROUND_JAPAN_PUB_v03_20261229.xlsx", "Around Japan", data_source_AROUND_JAPAN),
+    "Wakita (Tsugaru Strait)": (
+        "dataset/12_Wakita_Tsugaru_20250404.csv", "Around Japan", data_source_AROUND_JAPAN,
+    ),
     "NASA GISS global": ("dataset/71_GLOBA_NASA_20260226.xlsx", "Global (NASA GISS)", data_source_GLOBAL),
     "CoralHydro2k global": ("dataset/71_GLOBAL_Atwood_et_al_2026_v02.xlsx", "Global (CoralHydro2k)", data_source_GLOBAL),
     "Global other reports": ("dataset/72_GLOBAL_RECENT_REPORTS_20260302.xlsx", "Global (other reports)", data_source_GLOBAL),
+    _CISE_V6_SOURCE: ("dataset/73_CISE_LOCEAN_V6_133142.csv", "Global (CISE-LOCEAN V6)", data_source_GLOBAL),
 }
-BUNDLED_OVERLAP_SOURCES = tuple(_BUNDLED_WORKBOOKS)
+BUNDLED_OVERLAP_SOURCES = tuple(_BUNDLED_FILES)
 
 
-def _read_bundled_observations(workbook_source):
-    """Read a workbook with source identities / 同梱ブックに出典と原典IDを付けて読み込む。"""
-    filename, display_name, _ = _BUNDLED_WORKBOOKS[workbook_source]
-    frame = pd.read_excel(envgeo_assets.asset_path(filename))
+def _read_bundled_observations(source):
+    """Read a bundled table with source IDs / 同梱表に出典と原典IDを付けて読み込む。"""
+    filename, display_name, _ = _BUNDLED_FILES[source]
+    path = envgeo_assets.asset_path(filename)
+    if source == "Wakita (Tsugaru Strait)":
+        frame = pd.read_csv(path, float_precision="round_trip", dtype={"Station": str, "Time": str})
+        row_ids = frame["Wakita_Original_Excel_Row"]
+        # Keep source values and mask only held fields / 原典値を残し、保留項目だけ欠測扱いにする。
+        for field, reason, original in (
+            ("Salinity", "Wakita Salinity Hold Reason", "Wakita Source Salinity"),
+            ("Depth_m", "Wakita Depth Hold Reason", "Wakita Source Depth_m"),
+        ):
+            held = frame[reason].notna()
+            frame[original] = frame[field].where(held)
+            frame.loc[held, field] = np.nan
+    elif source == _CISE_V6_SOURCE:
+        frame = pd.read_csv(path, float_precision="round_trip", dtype={"Station": str, "Time": str})
+        row_ids = frame["Source_row"]
+        # Preserve values before masking the held fields / 保留項目の原典値を残して欠測扱いにする。
+        held = frame["CISE Isotope Hold Reason"].notna()
+        frame["CISE Source d18O"] = frame["d18O"].where(held)
+        frame["CISE Source d-excess"] = frame["CISE_d_excess"].where(held)
+        frame.loc[held, ["d18O", "CISE_d_excess"]] = np.nan
+        frame = prepare_uploaded_data(frame, dataset_label=display_name)
+    else:
+        frame = pd.read_excel(path)
+        row_ids = frame.index
     frame["Dataset"] = display_name
-    frame[OVERLAP_SOURCE_COLUMN] = workbook_source
-    frame[OVERLAP_SOURCE_ROW_COLUMN] = frame.index
+    frame[OVERLAP_SOURCE_COLUMN] = source
+    frame[OVERLAP_SOURCE_ROW_COLUMN] = row_ids
     return frame
 
 
@@ -2295,6 +2329,25 @@ def clear_uploaded_data(state=None):
 # Main dataset loading / 主データセットの読込
 # Cache isotope data for rapid access. / 同位体データを高速表示用にcacheする。
 # =============================================================================
+def _exclude_cise_v6_predecessors(coral, v6):
+    """Use reviewed pairs in the integrated view / 統合表示に照合済みの対応表を適用する。"""
+    pairs = pd.read_csv(envgeo_assets.asset_path(_CISE_V6_PRIORITY_PAIRS))
+    old_ids = pairs["CoralHydro2k ID"]
+    new_ids = pairs["V6 Source_row"]
+    replaced = coral["CoralHydro2k ID"].isin(old_ids)
+    if (
+        len(pairs) != 27
+        or not old_ids.is_unique
+        or not new_ids.is_unique
+        or replaced.sum() != len(pairs)
+        or not old_ids.isin(coral["CoralHydro2k ID"]).all()
+        or not v6["Source_row"].is_unique
+        or not new_ids.isin(v6["Source_row"]).all()
+    ):
+        raise ValueError("CISE-LOCEAN V6 priority pairs no longer match the bundled sources.")
+    return coral.loc[~replaced].copy()
+
+
 @st.cache_data
 def _load_isotope_data_cached(
     ref_data,
@@ -2318,11 +2371,19 @@ def _load_isotope_data_cached(
         return pd.DataFrame()
 
     selected_scope = DATA_SOURCES.index(ref_data)
-    frames = [
-        _read_bundled_observations(source)
-        for source, (_, _, minimum_scope) in _BUNDLED_WORKBOOKS.items()
+    bundled_frames = {
+        source: _read_bundled_observations(source)
+        for source, (_, _, minimum_scope) in _BUNDLED_FILES.items()
         if DATA_SOURCES.index(minimum_scope) <= selected_scope
-    ]
+    }
+    if _CISE_V6_SOURCE in bundled_frames:
+        # Give V6 priority in Global while keeping the cited sources available for audit.
+        # GlobalではV6を優先し、照合用の出典別データは保持する。
+        coral_source = "CoralHydro2k global"
+        bundled_frames[coral_source] = _exclude_cise_v6_predecessors(
+            bundled_frames[coral_source], bundled_frames[_CISE_V6_SOURCE],
+        )
+    frames = list(bundled_frames.values())
 
     # Optional always-loaded user table for local operation.
     # ローカル実行時に常時読み込む任意のユーザー表

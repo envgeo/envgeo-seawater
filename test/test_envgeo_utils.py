@@ -342,8 +342,11 @@ def test_bundled_dataset_labels_preserve_source_and_counts():
     for label in (core_label, "Around Japan"):
         rows = combined.loc[combined["Dataset"].eq(label)]
         assert not rows.empty
-        expected_source = "EnvGeo Dataset [ECS–Japan Sea]" if label == core_label else label
-        assert set(rows[source]) == {expected_source}
+        expected_sources = (
+            {"EnvGeo Dataset [ECS–Japan Sea]"} if label == core_label
+            else {"Around Japan", "Wakita (Tsugaru Strait)"}
+        )
+        assert set(rows[source]) == expected_sources
     assert len(combined.loc[combined["Dataset"].eq(core_label)]) == len(core)
     exported = pd.read_csv(io.StringIO(combined[["Dataset"]].to_csv(index=False)))
     assert exported["Dataset"].value_counts().to_dict() == combined["Dataset"].value_counts().to_dict()
@@ -363,6 +366,66 @@ def test_overlap_and_normal_loading_share_regional_source_ids(monkeypatch):
         loaded = combined.loc[combined[source].eq(label)].set_index(source_id)
         assert loaded.index.tolist() == audit.index.tolist()
         assert not combined["reference"].eq("Kubota et al. (2022)").any()
+
+
+def test_wakita_scope_and_field_holds(monkeypatch):
+    """Keep Wakita source IDs and field-specific holds / Wakitaの原典行と項目別保留を確認する。"""
+    monkeypatch.setenv(envgeo_utils.LOCAL_USER_DATA_DISABLE_ENV, "1")
+    label = "Wakita (Tsugaru Strait)"
+    row_id = "Wakita_Original_Excel_Row"
+    envgeo = envgeo_utils.load_isotope_data(envgeo_utils.data_source_ENVGEO)
+    assert not envgeo[envgeo_utils.OVERLAP_SOURCE_COLUMN].eq(label).any()
+    audit = envgeo_utils.read_bundled_overlap_source(label)
+
+    for scope in (envgeo_utils.data_source_AROUND_JAPAN, envgeo_utils.data_source_GLOBAL):
+        combined = envgeo_utils.load_isotope_data(scope)
+        wakita = combined.loc[combined[envgeo_utils.OVERLAP_SOURCE_COLUMN].eq(label)].set_index(row_id)
+        assert len(wakita) == 1604
+        assert wakita["Dataset"].eq("Around Japan").all()
+        assert wakita["reference"].eq("Wakita et al. (2023)").all()
+        assert not combined["Dataset"].eq(label).any()
+        assert wakita.index.is_unique and wakita.index.tolist() == audit.index.tolist()
+        assert not wakita.index.isin(range(4433, 4440)).any()
+        assert wakita["d18O"].notna().all()
+        for field, held_rows, original in (
+            ("Salinity", {1459, 5868}, "Wakita Source Salinity"),
+            ("Depth_m", {3075, 3076, 4432}, "Wakita Source Depth_m"),
+        ):
+            assert set(wakita.index[wakita[field].isna()]) == held_rows
+            assert set(wakita.index[wakita[original].notna()]) == held_rows
+
+
+def test_cise_v6_global_scope_field_hold_and_reviewed_pairs(monkeypatch):
+    """Check Global integration and preserve audit inputs / Globalの統合と照合用原観測を確認する。"""
+    monkeypatch.setenv(envgeo_utils.LOCAL_USER_DATA_DISABLE_ENV, "1")
+    source_column = envgeo_utils.OVERLAP_SOURCE_COLUMN
+    source = "CISE-LOCEAN V6 global"
+    coral_source = "CoralHydro2k global"
+    for scope, size in (
+        (envgeo_utils.data_source_ENVGEO, 2222),
+        (envgeo_utils.data_source_AROUND_JAPAN, 4245),
+    ):
+        data = envgeo_utils.load_isotope_data(scope)
+        assert len(data) == size and not data[source_column].eq(source).any()
+
+    data = envgeo_utils.load_isotope_data(envgeo_utils.data_source_GLOBAL)
+    assert len(data) == 63_931
+    assert data[source_column].eq("Wakita (Tsugaru Strait)").sum() == 1_604
+    v6 = data.loc[data[source_column].eq(source)].set_index("Source_row")
+    assert len(v6) == 15_566 and v6.index.is_unique
+    assert not v6.index.isin([15138, 15217, 15218, 15358]).any()
+    ovide = v6.loc[1928]
+    assert ovide["Cruise"] == "Ovide2016" and ovide["d18O_flag"] == 2
+    assert ovide[["d18O", "d-excess", "CISE_d_excess"]].isna().all()
+    assert ovide[["CISE Source d18O", "CISE Source d-excess", "dD"]].tolist() == [-9.911, 77.95, -1.34]
+    assert ovide[["Salinity", "Depth_m"]].notna().all()
+
+    original = envgeo_utils.read_bundled_overlap_source(coral_source)["CoralHydro2k ID"]
+    integrated = data.loc[data[source_column].eq(coral_source), "CoralHydro2k ID"]
+    pairs = pd.read_csv(envgeo_utils.envgeo_assets.asset_path(envgeo_utils._CISE_V6_PRIORITY_PAIRS))
+    assert len(original) == 18_598 and len(original) - len(integrated) == 27
+    assert set(original) - set(integrated) == set(pairs["CoralHydro2k ID"])
+    assert set(pairs["V6 Source_row"]) <= set(v6.index)
 
 
 def test_load_isotope_data_global_not_empty():
