@@ -20,6 +20,8 @@ required columns. On analytical pages, **Data filtering → Duplicate-candidate
 display** provides a reversible choice to show or hide candidate records; the
 source records remain unchanged.
 
+The Global selection gives V6 priority in 27 reviewed correspondences with older CISE-LOCEAN records in CoralHydro2k. Data Overlap Check retains access to the records from both sources. The original sample IDs remain unconfirmed.
+
 ## Basic workflow
 
 1. Select a dataset pair.

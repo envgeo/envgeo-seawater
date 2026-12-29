@@ -3917,14 +3917,19 @@ def invalid_month_exclusion_table(rows):
     return table.loc[:, first + [c for c in table.columns if c not in first]]
 
 
+WATER_DEPTH_SLIDER_STEP_M = 10
+
+
 def water_depth_slider_limits(values, initial_range=None):
     """Share depth slider limits with settings preview / 水深の入力範囲を設定の試算と共有する。"""
     low, high = (0, 0) if values.empty else (math.floor(values.min()), math.ceil(values.max()))
     maximum = high + 1 if low == high else high
     default = (low, maximum) if low == high else (max(0, low), high)
     if initial_range is not None:
-        low = min(low, initial_range[0])
-        maximum = max(maximum, initial_range[1])
+        # Keep both Mapping bounds reachable in 10 m steps. / Mappingの両端を10 m刻みで選択可能にする。
+        step = WATER_DEPTH_SLIDER_STEP_M
+        low = (min(low, initial_range[0]) // step) * step
+        maximum = math.ceil(max(maximum, initial_range[1]) / step) * step
         default = initial_range
     return default, low, maximum
 
@@ -3991,6 +3996,7 @@ def sidebar_filter_and_display(
     enable_upload_spatial_ranges=False,
     on_empty_upload_filters=None,
     on_demand_reports=False,
+    preserve_reference_selection=False,
 ):
     """Render shared sidebar filters and return filtered data plus UI settings.
 
@@ -4178,12 +4184,28 @@ def sidebar_filter_and_display(
         )
         reference_list = sorted(df1["reference"].dropna().unique().tolist())
 
+        reference_key = restore_key('selected_references')
+        reference_default = restored_options('selected_references', reference_list, reference_list)
+        if preserve_reference_selection:
+            reference_key = f"{reference_key or 'mapping_references'}::{ref_data}"
+            options_key = "mapping_reference_options"
+            previous_key, previous_options = st.session_state.get(options_key, (None, []))
+            if reference_key in st.session_state:
+                if previous_key == reference_key and previous_options != reference_list:
+                    submitted = st.session_state[reference_key]
+                    if set(submitted) == set(previous_options):
+                        st.session_state[reference_key] = reference_list
+                    else:
+                        st.session_state[reference_key] = [ref for ref in submitted if ref in reference_list]
+                reference_default = None
+            st.session_state[options_key] = (reference_key, reference_list)
+
         with st.expander("Reference / Citation", expanded=False):
             selected_references = st.multiselect(
                 "Reference",
                 reference_list,
-                default=restored_options('selected_references', reference_list, reference_list),
-                key=restore_key('selected_references'),
+                default=reference_default,
+                key=reference_key,
                 help=(
                     "Filter bundled seawater records by their original source "
                     "reference label. Full citations remain available in the "
@@ -4550,7 +4572,7 @@ def sidebar_filter_and_display(
             max_value=slider_max,
             value=depth_initial,
             key=depth_widget_key or restore_key("depth_range"),
-            step=10,
+            step=WATER_DEPTH_SLIDER_STEP_M,
         )
         effective_upload_filters["depth_range"] = (sld_depth_min, sld_depth_max)
                 

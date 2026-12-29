@@ -6,7 +6,13 @@ EnvGeo-Seawaterは、海水の安定同位体・水文データを探索する�
 
 地図、水温–塩分図、塩分–δ¹⁸O関係図、深度プロファイル、2D/3D/4D可視化に対応しています。
 
-現在のコレクションには、**EnvGeo Dataset [ECS–Japan Sea]** 中核コレクション（主要出典：Kodama et al. (2024)）、日本周辺の引用付きデータ、NASA GISSとPAGES CoralHydro2kを含む全球参照データセットが収録され、約50,000件の記録を探索できます。結果を利用する際は、**Data Sources** と**Filtered dataset** に示される元データの出典を引用してください。
+**EnvGeo Dataset [ECS–Japan Sea]**（Kodama et al., 2024）を中核とし、NASA GISSとPAGES CoralHydro2kを含む地域・全球参照データを収録しています。同梱データの絞り込み前の件数は、**EnvGeoが2,222件**、**EnvGeo + Around Japanが4,245件**、**EnvGeo + Globalが63,931件**です。各件数には、より狭い範囲の選択に含まれる観測も含みます。
+
+Wakitaの津軽海峡船舶観測**1,604件**をAround JapanとGlobalに、CISE-LOCEAN V6の**15,566件**をGlobalに収録しています。 [Wakita et al. (2023)、JAMSTEC、DOI 10.17596/0002745](https://doi.org/10.17596/0002745)・[waterisotopes-CISE-LOCEAN (2026)、SEANOE、DOI 10.17882/71186](https://doi.org/10.17882/71186)
+
+Globalでは、CoralHydro2kに収録された旧版のCISE-LOCEANと照合した27組に限り、V6の記録を優先します。Data Overlap Checkでは両出典の元記録を確認できます。原試料IDでの同一性は未確認です。
+
+結果を利用する際は、**Data Sources** と **Filtered dataset** に示される元データの出典を引用してください。
 
 EnvGeo Datasetは、京都大学石村研究室の石村豊穂が統一した分析手順に基づいて測定した海水安定同位体データを中核とするデータセットです。分析にはPicarro L2130-iを使用し、茨城工業高等専門学校および京都大学で行いました。水文項目や別の参照データセットには、それぞれの出典があります。
 

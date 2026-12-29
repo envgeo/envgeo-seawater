@@ -25,7 +25,9 @@ EnvGeo-Seawater is a Streamlit-based interactive web application for exploring, 
 
 It supports marine geochemical and hydrographic datasets, including stable water isotopes (δ¹⁸O, δD), salinity, temperature, and depth.
 
-The platform combines the EnvGeo Dataset, whose measurements around Japan were analyzed under standardized procedures, with regional and global reference datasets, including NASA GISS and PAGES CoralHydro2k. Approximately 50,000 cited records can be filtered, compared, and visualized under common selection conditions.
+The platform combines the EnvGeo Dataset with regional and global reference datasets, including NASA GISS and PAGES CoralHydro2k. The bundled selections contain **2,222** records in EnvGeo, **4,245** in EnvGeo + Around Japan, and **63,931** in EnvGeo + Global before user filters. The selections are cumulative.
+
+Wakita’s **1,604** Tsugaru Strait ship-based records are available in Around Japan and Global. CISE-LOCEAN V6 contributes **15,566** records to Global. [Wakita et al. (2023), JAMSTEC, DOI 10.17596/0002745](https://doi.org/10.17596/0002745) · [waterisotopes-CISE-LOCEAN (2026), SEANOE, DOI 10.17882/71186](https://doi.org/10.17882/71186)
 
 The EnvGeo Dataset is centered on seawater stable-isotope measurements made by Toyoho Ishimura of the EnvGeo Laboratory, Kyoto University, using consistent analytical procedures. The analyses were performed using a Picarro L2130-i at the National Institute of Technology, Ibaraki College and Kyoto University. Hydrographic variables and other reference datasets have their own sources; see the individual source records.
 
@@ -241,6 +243,8 @@ supports candidate review and filtering between bundled reference datasets, or
 between one session-only uploaded table and a selected bundled reference
 dataset. Candidates are reported as **Strong** or **Review**; they do not
 confirm a duplicate, and source workbooks are never modified.
+
+The Global selection gives V6 priority in 27 reviewed correspondences with older CISE-LOCEAN records in CoralHydro2k. Data Overlap Check retains access to the records from both sources. The original sample IDs remain unconfirmed.
 
 See the [Data Overlap Check manual](https://github.com/envgeo/seawater_map/blob/main/docs/manual/06_data_overlap_check.md) for
 the matching criteria, candidate classes, audit table, and filtering workflow.
@@ -691,8 +695,7 @@ EnvGeo-Seawater enables multi-scale exploration of seawater isotope and hydrogra
 
 ### Global Isotope Distribution (Contour Map)
 
-Spatial distribution of seawater δ18O at the global scale, based on integrated datasets (approximately 50,000 records).  
-Contour interpolation highlights large-scale oceanographic patterns and basin-scale variability.
+This March 2026 example uses the Global collection of that period, which combined EnvGeo, the regional Around Japan workbook, NASA GISS, PAGES CoralHydro2k and other global reports. It predates the addition of Wakita’s Tsugaru Strait observations and CISE-LOCEAN V6. The screenshot shows a 0–9,742 m depth range, with 46,445 observations plotted and 334 omitted because δ¹⁸O was missing.
 
 ![Global map](https://raw.githubusercontent.com/envgeo/seawater_map/main/images/contour_map.png)
 

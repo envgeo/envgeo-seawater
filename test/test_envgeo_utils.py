@@ -395,6 +395,16 @@ def test_wakita_scope_and_field_holds(monkeypatch):
             assert set(wakita.index[wakita[original].notna()]) == held_rows
 
 
+def test_mapping_depth_limit_is_reachable_in_ten_meter_steps():
+    depths = pd.Series([0.0, 5501.9091])
+    default, minimum, maximum = envgeo_utils.water_depth_slider_limits(depths, (0, 10))
+
+    assert default == (0, 10)
+    assert (minimum, maximum) == (0, 5510)
+    assert (maximum - minimum) % envgeo_utils.WATER_DEPTH_SLIDER_STEP_M == 0
+    assert envgeo_utils.water_depth_slider_limits(depths)[2] == 5502
+
+
 def test_cise_v6_global_scope_field_hold_and_reviewed_pairs(monkeypatch):
     """Check Global integration and preserve audit inputs / Globalの統合と照合用原観測を確認する。"""
     monkeypatch.setenv(envgeo_utils.LOCAL_USER_DATA_DISABLE_ENV, "1")

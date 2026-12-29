@@ -580,6 +580,7 @@ def main():
          depth_widget_key=f'mapping_depth_range::{restore_generation}',
          enable_upload_spatial_ranges=True,
          on_demand_reports=True,
+         preserve_reference_selection=True,
          on_empty_upload_filters=(lambda filters: render_upload_decisions(upload_audit_inputs, filters))
          if has_uploaded_data else None,
      )

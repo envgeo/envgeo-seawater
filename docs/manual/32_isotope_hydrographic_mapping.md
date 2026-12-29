@@ -16,6 +16,10 @@ salinity, and temperature.
 6. Review the static parameter map and the interactive sampling-location map.
 7. Download the PNG. For an observation-only map, use **Download Observation Map**.
 
+In Mapping, choose **Around Japan** under **Choose datasets** and **Wakita et al. (2023)** under **Reference / Citation** to isolate the Tsugaru Strait observations. For CISE-LOCEAN V6, choose **EnvGeo + Global**, then **Global (CISE-LOCEAN V6)**. When you apply both filters together, Mapping keeps selected references that are available in the new sub-datasets.
+
+The bundled record counts are before depth, date, and other filters. Export the filtered reference CSV to inspect the observations and plot eligibility.
+
 ## Unknown filter values
 
 **Include unknown values** is the default. Use **Require known values for selected fields** to exclude observations with unknown values in the selected sampling year, sampling month, depth or temperature fields. Choose the fields in **Fields for the missing-value policy**, then select **Apply settings**. The policy applies after the other data filters.

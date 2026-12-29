@@ -23,7 +23,9 @@ EnvGeo-Seawater は、海洋地球化学研究のために海水同位体・水�
 
 対象とするデータは、安定水同位体（δ18O、δD）、塩分、水温、水深などを含む海洋地球化学・水文データです。
 
-日本周辺で統一した分析手順により得られた EnvGeo Dataset と、NASA GISS、PAGES CoralHydro2k を含む地域・全球の参照データセットを統合しています。約5万件の引用付きレコードを、共通のフィルタリング条件で比較・可視化できます。
+EnvGeo Datasetと、NASA GISS、PAGES CoralHydro2kを含む地域・全球の参照データセットを統合しています。同梱データの絞り込み前の件数は、**EnvGeoが2,222件**、**EnvGeo + Around Japanが4,245件**、**EnvGeo + Globalが63,931件**です。各件数には、より狭い範囲の選択に含まれる観測も含みます。
+
+Wakitaの津軽海峡船舶観測**1,604件**をAround JapanとGlobalに、CISE-LOCEAN V6の**15,566件**をGlobalに収録しています。 [Wakita et al. (2023)、JAMSTEC、DOI 10.17596/0002745](https://doi.org/10.17596/0002745)・[waterisotopes-CISE-LOCEAN (2026)、SEANOE、DOI 10.17882/71186](https://doi.org/10.17882/71186)
 
 EnvGeo Datasetは、京都大学石村研究室の石村豊穂が統一した分析手順に基づいて測定した海水安定同位体データを中核とするデータセットです。分析にはPicarro L2130-iを使用し、茨城工業高等専門学校および京都大学で行いました。水温・塩分などの水文項目や、別の参照データセットの出典は、それぞれの出典情報を参照してください。
 
@@ -206,6 +208,8 @@ EnvGeo Dataset の主な特徴は次の通りです。
 ### データセット間の重複候補の確認
 
 NASA GISSとPAGES CoralHydro2kを含む統合データセットでは、同じ原観測に由来する記録が含まれる可能性があります。**Data Overlap Check** では、同梱参照データセット間、またはセッション内のアップロードデータと選択した同梱参照データセットとの重複候補を確認・フィルタリングできます。候補は **Strong** と **Review** に分けて表示されますが、重複を確定するものではなく、元のworkbookは変更されません。
+
+Globalでは、CoralHydro2kに収録された旧版のCISE-LOCEANと照合した27組に限り、V6の記録を優先します。Data Overlap Checkでは両出典の元記録を確認できます。原試料IDでの同一性は未確認です。
 
 判定基準、候補区分、監査表、フィルタリングの詳しい使い方は、[Data Overlap Check マニュアル](https://github.com/envgeo/seawater_map/blob/main/docs/manual_Japanese/06_data_overlap_check.md)を参照してください。
 
@@ -566,7 +570,7 @@ EnvGeo-Seawater では、全球スケールの分布から詳細な対話的解�
 
 ### 全球 δ18O 分布
 
-統合データセットに基づく全球スケールの海水 δ18O 分布です。コンター補間により、海盆規模の大きな分布パターンを確認できます。
+2026年3月の表示例です。当時のGlobalはEnvGeo、日本周辺の地域ブック、NASA GISS、PAGES CoralHydro2k、その他の全球報告で構成されており、Wakitaの津軽海峡観測とCISE-LOCEAN V6の収録前です。図の水深範囲は0〜9,742 mで、画面では46,445件を描画し、δ¹⁸Oが欠測の334件を描画から外しています。
 
 ![Global map](https://raw.githubusercontent.com/envgeo/seawater_map/main/images/contour_map.png)
 

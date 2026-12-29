@@ -328,6 +328,39 @@ def test_preview_matches_mapping_sidebar(snapshot, uploaded, monkeypatch, with_u
     compare()
 
 
+@pytest.mark.parametrize(
+    ('source', 'datasets', 'reference', 'count'),
+    [
+        (envgeo_utils.data_source_AROUND_JAPAN, ['Around Japan'], 'Wakita et al. (2023)', 254),
+        (
+            envgeo_utils.data_source_GLOBAL,
+            ['Around Japan', 'Global (CISE-LOCEAN V6)'],
+            'CISE-LOCEAN V6',
+            8847,
+        ),
+    ],
+)
+def test_mapping_keeps_valid_references_when_submitting_both_filters(source, datasets, reference, count):
+    from pathlib import Path
+
+    from streamlit.testing.v1 import AppTest
+
+    page = Path(__file__).resolve().parents[1] / 'pages/32_Isotope_Hydrographic_Mapping.py'
+    app = AppTest.from_file(str(page), default_timeout=120).run()
+    next(widget for widget in app.radio if widget.label.startswith('Data source')).set_value(source)
+    app.run()
+    next(widget for widget in app.multiselect if widget.label == 'Choose datasets').set_value(datasets)
+    next(widget for widget in app.multiselect if widget.label == 'Reference').set_value(
+        [reference, 'Kodama et al. (2024)']
+    )
+    next(widget for widget in app.button if widget.label == 'Apply settings').click()
+    app.run()
+
+    assert not app.exception
+    assert next(widget for widget in app.multiselect if widget.label == 'Reference').value == [reference]
+    assert any(f'{count} data found' in item.value for item in app.markdown)
+
+
 @pytest.mark.parametrize('with_upload', [False, True])
 def test_page_prepares_mapping_settings(monkeypatch, direct_settings_download_for_existing_tests, with_upload):
     """Save current Mapping controls with bundled or synthetic uploaded data.

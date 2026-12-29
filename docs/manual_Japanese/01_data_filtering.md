@@ -13,6 +13,8 @@
 5. 必要に応じて、水深、塩分、d18O、水温の範囲を調整します。
 6. **Apply settings**を選び、図へ反映します。
 
+Mappingで津軽海峡観測だけを表示するには、**Choose datasets**で**Around Japan**、**Reference / Citation**で**Wakita et al. (2023)**を選びます。CISE-LOCEAN V6は**EnvGeo + Global**の**Global (CISE-LOCEAN V6)**で選べます。両方のフィルターを同時に適用しても、新しいサブデータセットで利用できる出典の選択は維持されます。
+
 ## Uploaded data
 
 ブラウザからのアップロードは、**User Data Check & Quick Visualizer**、salinity–d18O、mapping、T–S、custom-parameter、depth-profile、vertical-section、2Dplus、3D/4Dの各ページで使えます。これらのページでは、アップロードした行がデータセット選択欄に**Uploaded data**として表示されます。これだけを選べばアップロードデータだけを描画でき、同梱データと同時に選ぶこともできます。**Apply geographic filters to uploaded data**は初期状態でオンです。オフにすると選択した地域の範囲外のアップロード地点も残せます。地域以外のフィルターは適用され、残ったデータは統計や近似計算に含まれる場合があります。対応する重ね描きでは、アップロード点を前面に表示します。

@@ -125,5 +125,6 @@ def test_shared_sidebar_offers_reference_filter_before_transect_filter():
     assert '"Reference"' in utils_text
     # With no saved setting all references are selected; saved JSON settings
     # can restore a valid subset without changing the default.
-    assert "default=restored_options('selected_references', reference_list, reference_list)" in utils_text
+    assert "reference_default = restored_options('selected_references', reference_list, reference_list)" in utils_text
+    assert "default=reference_default" in utils_text
     assert utils_text.index("Reference filtering") < utils_text.index("Transect filtering")

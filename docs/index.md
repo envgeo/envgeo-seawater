@@ -58,9 +58,7 @@ The following figures illustrate the range of supported exploratory views.
 
 ### Global isotope distribution
 
-This contour map shows global seawater δ18O using the integrated reference
-datasets (approximately 50,000 records). Contour interpolation is intended to
-help explore broad oceanographic patterns and basin-scale variability.
+This March 2026 example uses the Global collection of that period, which combined EnvGeo, the regional Around Japan workbook, NASA GISS, PAGES CoralHydro2k and other global reports. It predates the addition of Wakita’s Tsugaru Strait observations and CISE-LOCEAN V6. The screenshot shows a 0–9,742 m depth range, with 46,445 observations plotted and 334 omitted because δ¹⁸O was missing.
 
 ![Global isotope distribution contour map](assets/images/contour_map.png)
 

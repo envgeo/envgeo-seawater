@@ -12,14 +12,13 @@ the National Institute of Technology, Ibaraki College and Kyoto University.
 Hydrographic variables and separate
 reference datasets have their own sources; see **Data Sources** for details.
 
-For comparison, the application also includes cited regional and global
-reference datasets, including the NASA GISS Global Seawater Oxygen Isotope
-Database and PAGES CoralHydro2k. EnvGeo-Seawater is a visualisation and
-comparison tool; users should cite the original dataset sources shown in
-**Data Sources** and **Filtered dataset** when using results.
+The reference collection includes regional datasets, the NASA GISS Global Seawater Oxygen Isotope Database, and PAGES CoralHydro2k. The bundled selections contain **2,222** records in EnvGeo, **4,245** in EnvGeo + Around Japan, and **63,931** in EnvGeo + Global before user filters. The selections are cumulative.
 
-Including the global reference data, the current collection contains
-approximately 50,000 records.
+Wakita’s **1,604** Tsugaru Strait ship-based records are available in Around Japan and Global. CISE-LOCEAN V6 contributes **15,566** records to Global. [Wakita et al. (2023), JAMSTEC, DOI 10.17596/0002745](https://doi.org/10.17596/0002745) · [waterisotopes-CISE-LOCEAN (2026), SEANOE, DOI 10.17882/71186](https://doi.org/10.17882/71186)
+
+The Global selection gives V6 priority in 27 reviewed correspondences with older CISE-LOCEAN records in CoralHydro2k. Data Overlap Check retains access to the records from both sources. The original sample IDs remain unconfirmed.
+
+Cite the original dataset sources shown in **Data Sources** and **Filtered dataset** when using results.
 
 Further laboratory datasets may be added only after their publication and
 provenance records are available.

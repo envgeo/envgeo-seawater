@@ -8,12 +8,13 @@ and hydrographic datasets.
 It supports maps, temperature-salinity diagrams, salinity–d18O relationships,
 depth profiles, and 2D/3D/4D visualizations.
 
-The current collection includes the **EnvGeo Dataset [ECS–Japan Sea]** core
-collection (primary reference: Kodama et al. (2024)), cited regional datasets,
-and global reference datasets including NASA
-GISS and PAGES CoralHydro2k. It contains approximately 50,000 records. Cite
-the original sources shown in **Data Sources** and **Filtered dataset** when
-using results.
+The collection includes the **EnvGeo Dataset [ECS–Japan Sea]** (Kodama et al., 2024) and regional and global reference datasets, including NASA GISS and PAGES CoralHydro2k. The bundled selections contain **2,222** records in EnvGeo, **4,245** in EnvGeo + Around Japan, and **63,931** in EnvGeo + Global before user filters. The selections are cumulative.
+
+Wakita’s **1,604** Tsugaru Strait ship-based records are available in Around Japan and Global. CISE-LOCEAN V6 contributes **15,566** records to Global. [Wakita et al. (2023), JAMSTEC, DOI 10.17596/0002745](https://doi.org/10.17596/0002745) · [waterisotopes-CISE-LOCEAN (2026), SEANOE, DOI 10.17882/71186](https://doi.org/10.17882/71186)
+
+The Global selection gives V6 priority in 27 reviewed correspondences with older CISE-LOCEAN records in CoralHydro2k. Data Overlap Check retains access to the records from both sources. The original sample IDs remain unconfirmed.
+
+Cite the original sources shown in **Data Sources** and **Filtered dataset** when using results.
 
 The EnvGeo Dataset is centered on seawater stable-isotope measurements made by Toyoho Ishimura of the EnvGeo Laboratory, Kyoto University, using consistent analytical procedures. The analyses were performed using a Picarro L2130-i at the National Institute of Technology, Ibaraki College and Kyoto University. Hydrographic variables and other reference datasets have their own sources.
 

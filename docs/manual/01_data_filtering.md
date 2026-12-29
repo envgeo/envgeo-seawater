@@ -13,6 +13,8 @@ Most EnvGeo-Seawater pages use a shared sidebar filter to select the data shown 
 5. Adjust depth, salinity, d18O, and temperature ranges as needed.
 6. Click **Apply settings** to update the figures.
 
+In Mapping, choose **Around Japan** under **Choose datasets** and **Wakita et al. (2023)** under **Reference / Citation** to isolate the Tsugaru Strait observations. For CISE-LOCEAN V6, choose **EnvGeo + Global**, then **Global (CISE-LOCEAN V6)**. When you apply both filters together, Mapping keeps selected references that are available in the new sub-datasets.
+
 ## Uploaded Data
 
 Browser uploads are available on **User Data Check & Quick Visualizer**,

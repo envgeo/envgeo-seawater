@@ -14,6 +14,10 @@
 6. 静的なパラメーター地図と、インタラクティブな採水地点地図を確認します。
 7. PNGを保存します。観測点だけの地図では **Download Observation Map** を使います。
 
+Mappingで津軽海峡観測だけを表示するには、**Choose datasets**で**Around Japan**、**Reference / Citation**で**Wakita et al. (2023)**を選びます。CISE-LOCEAN V6は**EnvGeo + Global**の**Global (CISE-LOCEAN V6)**で選べます。両方のフィルターを同時に適用しても、新しいサブデータセットで利用できる出典の選択は維持されます。
+
+同梱データの件数は水深・観測時期などで絞り込む前の件数です。絞り込み後の観測と描画への採否は、参照CSVで確認できます。
+
 ## 不明値の扱い
 
 既定の **Include unknown values** は不明値を含めます。**Require known values for selected fields** を選ぶと、**Fields for the missing-value policy** で指定した観測年・月、水深、水温が不明な行を除外できます。項目を指定したら **Apply settings** で適用します。この方針は他のデータフィルターの後に適用されます。
