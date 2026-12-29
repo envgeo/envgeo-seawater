@@ -14,7 +14,7 @@ import pandas as pd
 import streamlit as st
 import envgeo_user_data
 import envgeo_utils
-from envgeo_settings_compat import app_version_status
+from envgeo_settings_compat import app_version_status, validate_uploaded_filename
 from envgeo_ts_settings import FILTER_KEYS
 
 
@@ -72,11 +72,12 @@ def validate(snapshot):
     列の存在とデータ照合は復元時の別処理で確認する。
     """
     required = {'format', 'version', 'source', 'fingerprint', 'upload', 'filters', 'display'}
-    optional = {'app_version', 'code_sha256', 'settings_prepared_at_utc'}
+    optional = {'app_version', 'code_sha256', 'settings_prepared_at_utc', 'uploaded_filename'}
     if not isinstance(snapshot, dict) or not required <= snapshot.keys() or set(snapshot) - required - optional:
         raise ValueError('Settings contain missing or unsupported fields.')
     if snapshot['format'] != FORMAT or type(snapshot['version']) is not int or snapshot['version'] != VERSION:
         raise ValueError('This is not a supported Custom Parameter Plot settings file.')
+    validate_uploaded_filename(snapshot)
     app_version_status(snapshot.get('app_version'), '')
     if snapshot['source'] not in (envgeo_utils.data_source_ENVGEO, envgeo_utils.data_source_AROUND_JAPAN, envgeo_utils.data_source_GLOBAL):
         raise ValueError('Invalid data source.')
@@ -91,6 +92,7 @@ def validate(snapshot):
     filters = snapshot['filters']
     if not isinstance(filters, dict) or not FILTER_REQUIRED <= filters.keys() or set(filters) - FILTER_KEYS:
         raise ValueError('Saved filters are incomplete or unsupported.')
+    envgeo_utils.validate_missing_filter_settings(filters)
     for key in ('show', 'apply_reference_filters', 'uploaded_dataset_mode', 'include_uploaded_dataset', 'apply_upload_geography'):
         if key in filters and type(filters[key]) is not bool:
             raise ValueError(f'Invalid filter {key}.')

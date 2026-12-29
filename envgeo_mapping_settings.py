@@ -106,7 +106,7 @@ def validate(settings):
         raise ValueError('Invalid preparation time.')
 
     filters = settings['filters']
-    if not isinstance(filters, dict) or not FILTER_REQUIRED <= filters.keys() or set(filters) - FILTER_KEYS - {'upload_spatial_ranges', 'missing_value_policy', 'missing_value_fields'}:
+    if not isinstance(filters, dict) or not FILTER_REQUIRED <= filters.keys() or set(filters) - FILTER_KEYS - {'upload_spatial_ranges'}:
         raise ValueError('Saved filters are incomplete or unsupported.')
     envgeo_utils.validate_missing_filter_settings(filters)
     for key in ('show', 'apply_reference_filters', 'uploaded_dataset_mode', 'include_uploaded_dataset', 'apply_upload_geography'):

@@ -339,6 +339,8 @@ def configure_pandas_compatibility():
 def stretch_width_kwargs(widget):
     """Return full-width arguments compatible with old and new Streamlit APIs.
 
+    Streamlitの版に応じた、横幅いっぱいに表示する引数を返す。
+
     Use ``width="stretch"`` when the widget exposes that API. Otherwise, pass
     ``use_container_width=True``. Inspection handles widgets such as ``dataframe``
     whose older API already had a numeric ``width`` argument.
@@ -374,6 +376,8 @@ def arrow_display_dataframe(df):
 # =============================================================================
 def render_card_tab_style():
     """Render shared blue card-style tabs across the Seawater interface.
+
+    Streamlitの版をまたいで、共通の青いカード型タブを表示する。
 
     Streamlit 1.63 changed tabs from BaseWeb controls to React Aria controls.
     Keep both selector families here so public pages retain the same appearance
@@ -3926,7 +3930,6 @@ def sidebar_filter_and_display(
     enable_upload_spatial_ranges=False,
     on_empty_upload_filters=None,
     on_demand_reports=False,
-    enable_missing_value_policy=False,
 ):
     """Render shared sidebar filters and return filtered data plus UI settings.
 
@@ -4641,41 +4644,39 @@ def sidebar_filter_and_display(
         if df1.empty:
             stop_for_empty_data()
 
-        if enable_missing_value_policy:
-            # Update visibility in the browser while keeping both settings in the submit form.
-            # 送信前にブラウザで表示を切り替え、欠測方針と対象項目は同じフォームに保持する。
-            st.markdown("""
-                <style>
-                .st-key-missing_filter_controls:has(input[type="radio"][value="0"]:checked)
-                  .st-key-missing_filter_fields {
-                    display: none;
-                }
-                </style>
-            """, unsafe_allow_html=True)
-            with st.expander("Missing-value handling", expanded=False):
-                with st.container(key="missing_filter_controls"):
-                    missing_policy = st.radio(
-                        "Unknown filter values",
-                        list(MISSING_FILTER_POLICIES),
-                        index=list(MISSING_FILTER_POLICIES).index(
-                            saved.get("missing_value_policy", MISSING_FILTER_INCLUDE)
-                        ),
-                        format_func=MISSING_FILTER_POLICIES.__getitem__,
-                        key=restore_key("missing_value_policy"),
+        # Update visibility in the browser while keeping both settings in the submit form.
+        # 送信前にブラウザで表示を切り替え、欠測方針と対象項目は同じフォームに保持する。
+        st.markdown("""
+            <style>
+            .st-key-missing_filter_controls:has(input[type="radio"][value="0"]:checked)
+              .st-key-missing_filter_fields {
+                display: none;
+            }
+            </style>
+        """, unsafe_allow_html=True)
+        with st.expander("Missing-value handling", expanded=False):
+            with st.container(key="missing_filter_controls"):
+                missing_policy = st.radio(
+                    "Unknown filter values",
+                    list(MISSING_FILTER_POLICIES),
+                    index=list(MISSING_FILTER_POLICIES).index(
+                        saved.get("missing_value_policy", MISSING_FILTER_INCLUDE)
+                    ),
+                    format_func=MISSING_FILTER_POLICIES.__getitem__,
+                    key=restore_key("missing_value_policy"),
+                )
+                with st.container(key="missing_filter_fields"):
+                    missing_fields = st.multiselect(
+                        "Fields for the missing-value policy",
+                        list(MISSING_FILTER_FIELDS),
+                        default=restored_options("missing_value_fields", list(MISSING_FILTER_FIELDS),
+                                                 list(MISSING_FILTER_FIELDS)),
+                        format_func=MISSING_FILTER_FIELDS.__getitem__,
+                        key=restore_key("missing_value_fields"),
+                        help="Applies after the other filters. Select the fields that must be known in strict mode.",
                     )
-                    with st.container(key="missing_filter_fields"):
-                        missing_fields = st.multiselect(
-                            "Fields for the missing-value policy",
-                            list(MISSING_FILTER_FIELDS),
-                            default=restored_options("missing_value_fields", list(MISSING_FILTER_FIELDS),
-                                                     list(MISSING_FILTER_FIELDS)),
-                            format_func=MISSING_FILTER_FIELDS.__getitem__,
-                            key=restore_key("missing_value_fields"),
-                            help="Applies after the other filters. Select the fields that must be known in strict mode.",
-                        )
-            if restored_filters is not None and "missing_value_policy" not in saved:
-                st.caption("Older settings use the default: Include unknown values.")
-
+        if restored_filters is not None and "missing_value_policy" not in saved:
+            st.caption("Older settings use the default: Include unknown values.")
 
         # The upload is never merged into df1.  It can nevertheless follow the
         # same filter choices for display, which keeps large uploads from
@@ -4736,8 +4737,8 @@ def sidebar_filter_and_display(
                 "salinity_range": (sld_sal_min, sld_sal_max),
                 "d18o_range": (sld_d18O_min, sld_d18O_max),
                 "temperature_range": (sld_temp_min, sld_temp_max),
-                **({"missing_value_policy": missing_policy, "missing_value_fields": list(missing_fields)}
-                   if enable_missing_value_policy else {}),
+                "missing_value_policy": missing_policy,
+                "missing_value_fields": list(missing_fields),
                 **({"upload_spatial_ranges": upload_spatial_ranges} if upload_spatial_ranges is not None else {}),
             }
 
@@ -4762,15 +4763,14 @@ def sidebar_filter_and_display(
     # Data-selection status / 選択データの状態
     # -------------------------------------------------------------------
     # Validate the filtered result / 絞り込み結果を検証する
-    if enable_missing_value_policy:
-        missing_flags = missing_filter_flags(df1, missing_fields)
-        unknown_rows = missing_flags.any(axis=1)
-        excluded_unknown = unknown_rows & (missing_policy == MISSING_FILTER_REQUIRE)
-        effective_upload_filters.update(missing_value_policy=missing_policy, missing_value_fields=list(missing_fields))
-        render_missing_filter_decisions(
-            df1, missing_flags, excluded_unknown, missing_policy, prepared_downloads, on_demand=on_demand_reports
-        )
-        df1 = df1.loc[~excluded_unknown].copy()
+    missing_flags = missing_filter_flags(df1, missing_fields)
+    unknown_rows = missing_flags.any(axis=1)
+    excluded_unknown = unknown_rows & (missing_policy == MISSING_FILTER_REQUIRE)
+    effective_upload_filters.update(missing_value_policy=missing_policy, missing_value_fields=list(missing_fields))
+    render_missing_filter_decisions(
+        df1, missing_flags, excluded_unknown, missing_policy, prepared_downloads, on_demand=on_demand_reports
+    )
+    df1 = df1.loc[~excluded_unknown].copy()
     df_empty = df1.empty
 
     data_found_num = str(len(df1["Dataset"]))
@@ -4810,12 +4810,10 @@ def sidebar_filter_and_display(
         selected_cruise_indicate =str(list(selected_cruise[:]))
 
         filter_conditions = {
-            **({
-                "Unknown filter values": MISSING_FILTER_POLICIES[missing_policy],
-                "Fields for the missing-value policy": ", ".join(missing_fields),
-                "Accepted with unknown values": str((unknown_rows & ~excluded_unknown).sum()),
-                "Excluded for unknown values": str(excluded_unknown.sum()),
-            } if enable_missing_value_policy else {}),
+            "Unknown filter values": MISSING_FILTER_POLICIES[missing_policy],
+            "Fields for the missing-value policy": ", ".join(missing_fields),
+            "Accepted with unknown values": str((unknown_rows & ~excluded_unknown).sum()),
+            "Excluded for unknown values": str(excluded_unknown.sum()),
             "Year": format_year_filter_range(sld_year_min, sld_year_max),
             "Month": f"[{month_display}]",
             "Longitude_degE": f"{sld_lon_min}-{sld_lon_max}",

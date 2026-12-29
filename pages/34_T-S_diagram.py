@@ -88,6 +88,7 @@ def main():
         st.session_state.get(envgeo_utils.INTEGRATED_EMBEDDED_PAGE_KEY)
         == "34_T-S_diagram.py"
     )
+    upload_controls = envgeo_user_data.sidebar_uploaded_data("ts", embedded=embedded_in_integrated)
     if embedded_in_integrated:
         uploaded_df = envgeo_utils.get_uploaded_data()
     else:
@@ -95,6 +96,7 @@ def main():
             "ts",
             "The T-S overlay requires salinity and temperature columns.",
             clear_with_callback=True,
+            container=upload_controls,
         )
     uploaded_raw = uploaded_df.copy()
     uploaded_df = envgeo_user_data.render_column_controls(
@@ -105,12 +107,13 @@ def main():
         },
         "ts",
         color_column_key=UPLOAD_COLOR_CHOICE,
+        container=upload_controls,
     )
     # -----------------------------------------------------------------------------
     # Settings restore / 設定の復元
     # -----------------------------------------------------------------------------
     if not embedded_in_integrated:
-        with restore_slot.container():
+        with envgeo_settings_compat.sidebar_load_settings(restore_slot, key="ts_load_settings"):
             ts_settings.render_restore(uploaded_raw, version)
     # Retain the original column name for plot labels and exported data.
     # 元の列名を図のラベルとCSVにそのまま使用する。
@@ -121,6 +124,7 @@ def main():
         uploaded_df,
         "ts",
         enable_reference_match=True,
+        container=upload_controls,
     )
 
     # =============================================================================
@@ -1155,7 +1159,8 @@ def main():
         settings_filename = f"ts_settings_{settings_prepared_at.strftime('%Y%m%dT%H%M%S_%fZ')}.json"
         st.caption('The filename uses the settings preparation time in UTC.')
         try:
-            settings_json = json.dumps(saved, ensure_ascii=False, allow_nan=False, default=lambda x: x.item())
+            envgeo_settings_compat.record_uploaded_filename(saved, envgeo_utils.get_uploaded_filename())
+            settings_json = json.dumps(saved, ensure_ascii=False, allow_nan=False, indent=2, default=lambda x: x.item())
             ts_settings.validate(json.loads(settings_json))
         except ValueError as exc:
             message = str(exc)

@@ -316,6 +316,7 @@ def test_2d_custom_uploaded_numeric_column_is_available_as_axis(monkeypatch):
     app.run(timeout=60)
     assert not app.exception
     assert list(figures[-1].data[1].x) == [1.0, 2.0]
+    assert figures[-1].layout.title.text == 'X: 独自値 · Y: δD (‰) · Color: Depth (m)'
     assert exports[-1]['独自値'].tolist() == ['002']
 
 
@@ -413,6 +414,10 @@ def test_2d_custom_upload_color_matches_plot_map_and_csv(monkeypatch):
     assert uploaded['Plotted'].astype(str).tolist() == ['True', 'False', 'True']
     assert '独自値' in uploaded['Plot exclusion reason'].iloc[1]
     assert exports['selected']['独自値'].tolist() == ['001', '003']
+    scatter = next(fig for key, fig in figures.items() if key.endswith('_native_selection'))
+    assert scatter.layout.title.text == 'X: δ¹⁸O (‰) · Y: δD (‰) · Color: 独自値'
+    assert scatter.layout.margin.r == 112
+    assert scatter.layout.margin.autoexpand
     map_fig = next(fig for key, fig in figures.items() if key.endswith('_map'))
     assert list(map_fig.data[0].marker.color) == [1.0, 3.0]
     select_point['enabled'] = True
@@ -518,6 +523,9 @@ def test_standard_2d_selection_csv_retains_uploaded_columns(monkeypatch, plot_ty
     next(item for item in app.radio if item.label == 'Plot type').set_value(plot_type)
     app.run(timeout=90)
     assert not app.exception
+    # The page heading supplies the title. / 図の題名はページの見出しに表示する。
+    scatter_spec = json.loads(app.get('plotly_chart')[0].proto.spec)
+    assert scatter_spec['layout']['title']['text'] == ''
     label, data = exports[-1]
     assert label == 'Download selected data (CSV)'
     assert data.startswith(b'\xef\xbb\xbf')

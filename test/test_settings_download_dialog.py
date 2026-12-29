@@ -28,7 +28,7 @@ def test_prepare_uses_updated_settings(monkeypatch, page, field, value, is_depth
     assert not app.exception
     assert 'json' not in captured
     next(x for x in app.number_input if x.label == field).set_value(value)
-    next(x for x in app.button if x.label == 'Prepare settings JSON').click()
+    next(x for x in app.button if x.label == 'Export current settings as JSON').click()
     app.run(timeout=120)
     assert not app.exception
     assert len(app.get('dialog')) == 1

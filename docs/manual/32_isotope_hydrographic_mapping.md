@@ -14,15 +14,25 @@ salinity, and temperature.
 4. Select **Apply settings** after changing filters.
 5. Adjust map center, display extent, colormap, color range, and colorbar settings in the main-page **Static map controls**.
 6. Review the static parameter map and the interactive sampling-location map.
-7. Download the scatter or contour PNG where provided.
+7. Download the PNG. For an observation-only map, use **Download Observation Map**.
+
+## Unknown filter values
+
+**Include unknown values** is the default. Use **Require known values for selected fields** to exclude observations with unknown values in the selected sampling year, sampling month, depth or temperature fields. Choose the fields in **Fields for the missing-value policy**, then select **Apply settings**. The policy applies after the other data filters.
+
+Open **Missing-value decisions** for the counts and a CSV of rows that reached this policy, including rows it excluded. Filter decisions are separate from marker visibility and interpolation eligibility. Settings JSON preserves both the policy and its fields. Older JSON files use the default.
 
 ## Map Types
 
 - **Scatter Map** plots each available observation at its location.
 - **Contour Map** interpolates available longitude, latitude, and parameter
-  values onto a grid, then overlays the observations. It attempts linear
-  interpolation when possible and falls back to nearest-neighbour interpolation
-  for sparse, duplicate, or collinear locations.
+  values onto a grid by linear interpolation, then overlays the observations.
+  After filtering, values at identical coordinates are averaged only for
+  interpolation. Markers and CSVs keep the original observations.
+  If the data or map extent cannot support a contour, the map shows observation
+  points only. Use **Download Observation Map** to save the PNG.
+
+On opening Mapping, **Water Depth (m)** starts at 0–10 m for both map types. A manually selected range or a range restored from JSON takes precedence and applies when you switch map types. Set a range appropriate for the layer you want to show. To remove points of unknown depth, choose **Require known values for selected fields** and select **Water depth**. For contour interpolation, rows with unknown depth are always excluded, and values at identical coordinates are averaged across the depths that remain after filtering. If the upload has no usable depths, use **Uploaded data columns → Depth (Depth_m)** in the sidebar to select the source column in metres.
 
 ## Main Controls
 
@@ -59,15 +69,31 @@ Removing uploaded data can change upload-dependent map settings, including the s
 
 The contour grid and image are not stored in JSON. A restored Contour Map is recalculated from the current data and code using the saved settings. The static-map extent affects the interpolation grid. A different app version or code is reported; results can also differ with dependencies. A data-match message does not compare the current filters or map settings. Interactive location-map zoom, pan and legend toggles are not saved.
 
+**Exclude NASA GISS (X) from contour interpolation** is on by default. When a saved JSON predates this option, the restore panel explains that the default ON was applied. This can change the contours that were drawn when the file was saved. To include these observations in interpolation, turn the option off in **Static map controls**. A JSON file with an explicit value restores that value.
+
+For an open-ocean contour, **Static map controls → Exclude observations with coastal, freshwater or estuary notes from contour interpolation** is available and starts off. It excludes eligible bundled NASA GISS observations marked `(L)` and CoralHydro2k observations with corresponding environmental metadata before coordinates are averaged. It also excludes reference observations whose sampling environment (`Vertical`) is marked `Coastal shallow water`, regardless of source. The contour reports exclusion counts by annotation. Observation markers and CSV retain the measurements and notes. If coastal screening removes all interpolation inputs, the contour view shows observation markers only. Settings JSON saves the choice, and older JSON restores it as off.
+
+## Reading the contour CSV
+
+`Used in interpolation = True` means the original observation contributed to a location value used to draw the contour. Every included observation at a shared coordinate contributes to the mean. `Plotted` reports the marker on the static map.
+
+| `Interpolation exclusion reason` | Meaning |
+| --- | --- |
+| `Missing or invalid coordinates or mapped value` | Coordinates or the mapped value are missing or invalid. |
+| `Missing or invalid water depth` | The observation has no usable water depth. |
+| `NASA GISS source note (X)` | The enabled NASA GISS filter excluded an observation with `(X)` in its source note. |
+| `NASA GISS environmental note (L)` | The enabled environmental-note filter excluded a NASA GISS observation marked `(L)`. |
+| `CoralHydro2k environmental metadata` | The enabled environmental-note filter excluded a CoralHydro2k observation with corresponding metadata. |
+| `No contour area for linear interpolation` | The observation was eligible, but linear interpolation produced no drawable contour. |
+
 ## Notes And Limitations
 
-In **Static map controls**, the optional coastal, freshwater and estuary note filter starts off. An explicit `Coastal shallow water` note in `Vertical` excludes a reference observation from interpolation regardless of source. The filter also recognises NASA GISS `(L)` and the documented CoralHydro2k river, estuary and meltwater notes. Observation markers and CSV retain the original values and notes, and the contour CSV reports interpolation decisions and reasons. The choice is saved in Mapping JSON. An older file without the key restores it as off.
-
 - For interpolation inputs, methods, and limitations, see the [Mapping contour calculation notes](../Mapping_Contour_Method.md).
+- **Exclude NASA GISS (X) from contour interpolation** matches the literal string `(X)` within the original `Notes` of bundled NASA GISS records. NASA GISS defines `X` as a flag for highly anomalous data, which may include erroneous values and observations from environments such as enclosed lagoons. The option affects contour interpolation. Under the same sidebar filters, markers and CSVs retain the observations and their notes. [NASA GISS database notes](https://data.giss.nasa.gov/o18data/notes.html)
 - Contour maps are exploratory visual aids, not independently validated fields.
   Interpret them only together with the plotted observations, data coverage,
   and the selected interpolation behavior.
-- Contour interpolation requires finite coordinates and parameter values; invalid coordinates and missing or infinite values are excluded. An uploaded point with an invalid color value may still be shown as a marker when the display settings permit it; it is not used for interpolation. The CSV's `Plotted` status describes the static-map marker, not whether a row was used for interpolation.
+- Contour interpolation requires finite coordinates and parameter values; invalid coordinates and missing or infinite values are excluded. An uploaded point with an invalid color value may still be shown as a marker when the display settings permit it; it is not used for interpolation.
 - Map display settings are independent from Data filtering settings.
 - **Fit region and uploaded locations** in Static map controls adjusts the static-map extent to include the selected region and valid uploaded locations. It does not change the data filter.
 - Static scatter and contour maps use bundled coastline and land data, so they

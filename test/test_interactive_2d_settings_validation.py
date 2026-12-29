@@ -347,7 +347,7 @@ def test_page_saves_active_view_settings(monkeypatch, with_upload):
     def download(label, data, filename, *, key):
         captured['data'] = json.loads(data)
         captured['filename'] = filename
-        st.button('Prepare settings JSON', key=f'{key}_prepare')
+        st.button('Export current settings as JSON', key=f'{key}_prepare')
 
     monkeypatch.setattr(st, 'file_uploader', uploader)
     monkeypatch.setattr(envgeo_settings_compat, 'render_settings_download', download)
@@ -379,7 +379,9 @@ def test_page_saves_active_view_settings(monkeypatch, with_upload):
         assert saved['filters']['selected_dataset']
         assert settings.validate(saved) == saved
         assert captured['filename'].startswith('interactive_2d_settings_') and captured['filename'].endswith('Z.json')
+        assert saved['filters']['missing_value_policy'] == envgeo_utils.MISSING_FILTER_INCLUDE
         if with_upload:
+            assert saved['uploaded_filename'] == 'synthetic.csv'
             assert saved['upload']['mapping']['Salinity'] == 'salt'
             assert saved['upload']['mapping']['d18O'] == 'oxygen'
             assert saved['upload']['marker']['size'] == 75
@@ -447,7 +449,7 @@ def test_restore_and_mismatch_are_atomic(monkeypatch, with_upload):
         return original_upload(label, *args, **kwargs)
     def download(label, data, filename, *, key):
         captured['json'] = bytes(data)
-        st.button('Prepare settings JSON', key=f'{key}_prepare')
+        st.button('Export current settings as JSON', key=f'{key}_prepare')
     monkeypatch.setattr(st, 'file_uploader', uploader)
     monkeypatch.setattr(envgeo_settings_compat, 'render_settings_download', download)
     page = Path(__file__).resolve().parents[1] / 'pages/03_[Interactive]_2Dplus_Visualizer.py'
@@ -516,11 +518,15 @@ def test_restore_and_mismatch_are_atomic(monkeypatch, with_upload):
     old = copy.deepcopy(saved)
     old['version'] = 1
     del old['display']['color_range']
+    del old['filters']['missing_value_policy']
+    del old['filters']['missing_value_fields']
+    old.pop('uploaded_filename', None)
     selected['json'] = json.dumps(old).encode()
     app.run(timeout=120)
     assert not app.exception
     assert any('Settings were applied once' in item.value for item in app.success)
     assert next(w.value for w in app.number_input if w.label == 'Color maximum') != 500.0
+    assert next(w.value for w in app.radio if w.label == 'Unknown filter values') == envgeo_utils.MISSING_FILTER_INCLUDE
 
 
 @pytest.mark.parametrize('view', ['dD-δ18O relationship', 'Temperature–Salinity (T–S) diagram',
@@ -540,7 +546,7 @@ def test_restore_other_view_settings(monkeypatch, view):
         return original(label, *args, **kwargs)
     def download(label, data, filename, *, key):
         captured['json'] = bytes(data)
-        st.button('Prepare settings JSON', key=f'{key}_prepare')
+        st.button('Export current settings as JSON', key=f'{key}_prepare')
     monkeypatch.setattr(st, 'file_uploader', uploader)
     monkeypatch.setattr(envgeo_settings_compat, 'render_settings_download', download)
     page = Path(__file__).resolve().parents[1] / 'pages/03_[Interactive]_2Dplus_Visualizer.py'
@@ -599,7 +605,7 @@ def test_clear_upload_does_not_reapply_selected_json(monkeypatch):
         return original_upload(label, *args, **kwargs)
     def download(label, data, filename, *, key):
         captured['json'] = bytes(data)
-        st.button('Prepare settings JSON', key=f'{key}_prepare')
+        st.button('Export current settings as JSON', key=f'{key}_prepare')
     monkeypatch.setattr(st, 'file_uploader', uploader)
     monkeypatch.setattr(envgeo_settings_compat, 'render_settings_download', download)
     page = Path(__file__).resolve().parents[1] / 'pages/03_[Interactive]_2Dplus_Visualizer.py'
@@ -648,7 +654,7 @@ def test_restore_notices_prioritize_input_and_avoid_source_switch_duplication(mo
         return original_upload(label, *args, **kwargs)
     def download(label, data, filename, *, key):
         captured['json'] = bytes(data)
-        st.button('Prepare settings JSON', key=f'{key}_prepare')
+        st.button('Export current settings as JSON', key=f'{key}_prepare')
     monkeypatch.setattr(st, 'file_uploader', uploader)
     monkeypatch.setattr(envgeo_settings_compat, 'render_settings_download', download)
     page = Path(__file__).resolve().parents[1] / 'pages/03_[Interactive]_2Dplus_Visualizer.py'
@@ -675,3 +681,84 @@ def test_restore_notices_prioritize_input_and_avoid_source_switch_duplication(mo
     assert any('data source changed' in text and 'filters were cleared' in text for text in notices)
     assert sum('select it again' in text for text in notices) == 1
     assert not any('app version or code differs' in w.value for w in app.warning)
+
+
+def test_missing_value_policy_roundtrips_with_decision_csv(monkeypatch):
+    """Round-trip strict filtering and keep CSV reasons. / 厳密抽出の復元とCSVの採否理由を確認する。"""
+    import io
+    from pathlib import Path
+
+    import streamlit as st
+    from streamlit.testing.v1 import AppTest
+
+    import envgeo_settings_compat
+
+    class Upload(io.BytesIO):
+        name = 'missing-temperature.csv'
+
+    content = (
+        b'Longitude_degE,Latitude_degN,Salinity,d18O,Temperature_degC,Year,Month\n'
+        b'130,30,32,-1,12,2020,6\n131,31,33,0,,2020,6\n'
+    )
+    selected, captured = {}, {}
+    original_uploader = st.file_uploader
+    original_export = envgeo_utils.render_prepared_export
+
+    def uploader(label, *args, **kwargs):
+        if label == 'Upload user data':
+            return Upload(content)
+        if label == 'Saved interactive 2D+ settings' and 'json' in selected:
+            return io.BytesIO(selected['json'])
+        return original_uploader(label, *args, **kwargs)
+
+    def save_settings(label, data, filename, *, key):
+        captured['settings'] = bytes(data)
+
+    def export(label, data, file_name, mime, *, key, **kwargs):
+        if key == 'sidebar_missing_value_decisions_csv':
+            captured['decisions'] = pd.read_csv(io.BytesIO(data))
+            return None
+        return original_export(label, data, file_name, mime, key=key, **kwargs)
+
+    monkeypatch.setattr(st, 'file_uploader', uploader)
+    monkeypatch.setattr(envgeo_settings_compat, 'render_settings_download', save_settings)
+    monkeypatch.setattr(envgeo_utils, 'render_prepared_export', export)
+
+    def assert_decisions(expected):
+        decisions = captured['decisions']
+        uploaded = decisions.loc[decisions['Dataset'].eq(envgeo_utils.UPLOADED_DATA_LABEL)]
+        assert uploaded['Accepted by data filters'].tolist() == expected
+        assert uploaded['Filter decision reason'].iloc[1].endswith('Temperature_degC')
+
+    page = Path(__file__).resolve().parents[1] / 'pages/03_[Interactive]_2Dplus_Visualizer.py'
+    app = AppTest.from_file(str(page), default_timeout=120).run(timeout=120)
+    assert not app.exception
+    assert_decisions([True, True])
+    next(w for w in app.radio if w.label == 'Unknown filter values').set_value(
+        envgeo_utils.MISSING_FILTER_REQUIRE,
+    )
+    next(w for w in app.multiselect if w.label == 'Fields for the missing-value policy').set_value(
+        ['Temperature_degC'],
+    )
+    next(w for w in app.button if w.label == 'Apply settings!').click()
+    app.run(timeout=120)
+    assert not app.exception
+    assert_decisions([True, False])
+    strict = json.loads(captured['settings'])
+    assert strict['filters']['missing_value_policy'] == envgeo_utils.MISSING_FILTER_REQUIRE
+    assert strict['filters']['missing_value_fields'] == ['Temperature_degC']
+
+    old = copy.deepcopy(strict)
+    old.pop('uploaded_filename', None)
+    old['filters'].pop('missing_value_policy')
+    old['filters'].pop('missing_value_fields')
+    selected['json'] = json.dumps(old).encode()
+    app.run(timeout=120)
+    assert not app.exception
+    assert_decisions([True, True])
+    assert any('Older settings use the default' in w.value for w in app.caption)
+
+    selected['json'] = json.dumps(strict).encode()
+    app.run(timeout=120)
+    assert not app.exception
+    assert_decisions([True, False])

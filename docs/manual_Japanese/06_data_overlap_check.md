@@ -72,7 +72,7 @@ Around Japan、NASA GISS global、CoralHydro2k globalのそれぞれとの比較
 - **Hide one-to-one rounding-compatible candidates (recommended)**：暫定的一対一候補だけを非表示にします。各候補対では、出典・分析メタデータがより多く入った行を残し、同点の場合は文書化した一定の出典優先順を使います。
 - **Hide Strong candidates broadly (screening use)**：すべてのStrong候補を使います。Strongには一対多候補が含まれるため、これは意図的に広い感度確認用であり、重複の確定処理として報告してはいけません。
 
-表示モードは、Around Japan・NASA GISS・CoralHydro2kの既存3組を対象とします。初めて選んだ時点で計算し、結果をキャッシュします。**Show all records (default)**に戻せば、全行をすぐ再表示できます。
+表示モードは、Around Japan・NASA GISS・CoralHydro2kの既存3組を対象とします。初めて選んだ時点で計算し、結果をキャッシュします。**Show all records (default)**に戻せば、全行をすぐ再表示できます。コンター補間の環境注記フィルターは別の設定です。
 
 ## 出力
 

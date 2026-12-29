@@ -571,7 +571,7 @@ def test_restored_filter_preset_preserves_map_outputs(monkeypatch, source, prese
         if label == 'Saved mapping settings':
             return io.BytesIO(selected['json']) if selected['json'] is not None else None
         return old_upload(label, *args, **kwargs)
-    def download(label, data, filename, *, key, include_text=False):
+    def download(label, data, filename, *, key):
         captured['json'] = bytes(data)
         st.button('Export current settings as JSON', key=f'{key}_prepare')
     def sidebar(*args, **kwargs):

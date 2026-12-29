@@ -12,7 +12,7 @@ import streamlit as st
 import pandas as pd
 import envgeo_utils
 import envgeo_user_data
-from envgeo_settings_compat import app_version_status
+from envgeo_settings_compat import app_version_status, validate_uploaded_filename
 
 # =============================================================================
 # Supported settings and validation bounds / 対応する設定と検証範囲
@@ -40,13 +40,13 @@ UNSUPPORTED_SETTINGS_MESSAGE = (
     'open it in the original or a compatible newer version.'
 )
 TOP_LEVEL_KEYS = {'format', 'version', 'source', 'fingerprint', 'upload', 'app_version',
-                  'code_sha256', 'filters', 'display', 'settings_prepared_at_utc'}
+                  'code_sha256', 'filters', 'display', 'settings_prepared_at_utc', 'uploaded_filename'}
 FILTER_KEYS = {'show', 'apply_reference_filters', 'uploaded_dataset_mode',
                'include_uploaded_dataset', 'apply_upload_geography', 'selected_dataset',
                'selected_references', 'overlap_display_mode', 'area_filter_preset',
                'selected_cruise', 'selected_months', 'year_range', 'longitude_range',
                'latitude_range', 'depth_range', 'salinity_range', 'd18o_range',
-               'temperature_range'}
+               'temperature_range', 'missing_value_policy', 'missing_value_fields'}
 
 # =============================================================================
 # Widget state compatibility / 入力部品の状態と互換性
@@ -105,6 +105,7 @@ def validate(settings):
         raise ValueError('This is not a supported T–S settings file.')
     if set(settings) - TOP_LEVEL_KEYS:
         raise ValueError(UNSUPPORTED_SETTINGS_MESSAGE)
+    validate_uploaded_filename(settings)
     app_version_status(settings.get('app_version'), '')
     code = settings.get('code_sha256')
     if code is not None and (not isinstance(code, dict) or any(not isinstance(k, str) or not isinstance(v, str) or not re.fullmatch(r'[0-9a-f]{64}', v) for k, v in code.items())):
@@ -122,6 +123,7 @@ def validate(settings):
     required_filters = ('selected_dataset', 'selected_references', 'selected_cruise', 'selected_months', 'year_range', 'longitude_range', 'latitude_range', 'depth_range', 'salinity_range', 'd18o_range', 'temperature_range')
     if any(key not in filters for key in required_filters):
         raise ValueError('The saved filters are incomplete.')
+    envgeo_utils.validate_missing_filter_settings(filters)
     for key in ('show', 'apply_reference_filters', 'uploaded_dataset_mode', 'include_uploaded_dataset', 'apply_upload_geography'):
         if key in filters and not isinstance(filters[key], bool):
             raise ValueError(f'Invalid filter {key}.')

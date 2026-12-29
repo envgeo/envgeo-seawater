@@ -580,7 +580,6 @@ def main():
          depth_widget_key=f'mapping_depth_range::{restore_generation}',
          enable_upload_spatial_ranges=True,
          on_demand_reports=True,
-         enable_missing_value_policy=True,
          on_empty_upload_filters=(lambda filters: render_upload_decisions(upload_audit_inputs, filters))
          if has_uploaded_data else None,
      )
@@ -2085,7 +2084,6 @@ def main():
             filename = f"mapping_settings_{prepared.strftime('%Y%m%dT%H%M%S_%fZ')}.json"
             envgeo_settings_compat.render_settings_download(
                 'Download mapping settings (JSON)', data, filename, key='mapping_settings_json',
-                include_text=True,
             )
 
 

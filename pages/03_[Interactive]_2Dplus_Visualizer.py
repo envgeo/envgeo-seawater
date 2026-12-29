@@ -14,6 +14,7 @@ import hashlib
 import json
 import math
 from datetime import datetime, timezone
+from html import escape
 
 import gsw  # Gibbs SeaWater / TEOS-10 for approximate σ0 reference contours only. / 近似σ0参照等値線だけに用いる。
 import numpy as np
@@ -492,7 +493,8 @@ def keep_unselected_points_visible(fig, reference_curve, uploaded_curve):
 
 def apply_interactive_figure_controls(fig, height, marker_size, tick_font_size, label_font_size, scatter_curve=0):
     """Style the main plot only, leaving map overlays and other traces alone. / 地図や他の系列を変えず主図だけに表示設定を適用する。"""
-    fig.update_layout(height=height)
+    # Keep untitled plots blank when title ink is set. / 文字色を設定しても、題名のない図は空欄にする。
+    fig.update_layout(height=height, title_text=fig.layout.title.text or "")
     if marker_size != 6:
         fig.data[scatter_curve].update(marker_size=marker_size)
     if tick_font_size != 12:
@@ -773,12 +775,15 @@ def main():
     # Apply the shared controls and receive the filtered data and selections.
     # 共通コントロールを適用し、絞り込み後のデータと選択値を受け取る。
     embedded = st.session_state.get(envgeo_utils.INTEGRATED_EMBEDDED_PAGE_KEY) == '03_[Interactive]_2Dplus_Visualizer.py'
+    upload_controls = envgeo_user_data.sidebar_uploaded_data('interactive_2d', embedded=embedded)
     uploaded_df = (envgeo_utils.get_uploaded_data() if embedded else
-                   envgeo_user_data.render_upload_panel('interactive_2d', 'Uploaded data can be explored in the interactive 2D views.',
-                                                       clear_with_callback=True))
+                   envgeo_user_data.render_upload_panel(
+                       'interactive_2d', 'Uploaded data can be explored in the interactive 2D views.',
+                       clear_with_callback=True, container=upload_controls,
+                   ))
     uploaded_original = uploaded_df.copy()
     if not embedded:
-        with restore_slot.container():
+        with envgeo_settings_compat.sidebar_load_settings(restore_slot, key="interactive_2d_load_settings"):
             settings_2d.render_settings_inspection(uploaded_original, version)
     uploaded_df = envgeo_user_data.render_column_controls(uploaded_df, {}, 'interactive_2d', optional_roles={
         'Longitude column (optional)': 'Longitude_degE',
@@ -788,11 +793,12 @@ def main():
         'Temperature column (optional)': 'Temperature_degC',
         'δ¹⁸O column (optional)': 'd18O',
         'δD column (optional)': 'dD',
-    })
+    }, container=upload_controls)
     uploaded_style = envgeo_user_data.render_marker_style_controls(
         uploaded_df, 'interactive_2d', marker_size_default=50,
         marker_size_min=1, marker_size_step=1,
         enable_reference_match=True, outline_width_default=1.0,
+        container=upload_controls,
     )
     (df1,
      sld_year_min, sld_year_max,
@@ -1109,7 +1115,8 @@ def main():
             prepared = datetime.now(timezone.utc)
             snapshot['settings_prepared_at_utc'] = prepared.isoformat(timespec='microseconds')
             snapshot['code_sha256'] = settings_2d.code_fingerprints()
-            data = json.dumps(snapshot, ensure_ascii=False, allow_nan=False, default=lambda value: value.item()).encode('utf-8')
+            envgeo_settings_compat.record_uploaded_filename(snapshot, envgeo_utils.get_uploaded_filename())
+            data = json.dumps(snapshot, ensure_ascii=False, allow_nan=False, indent=2, default=lambda value: value.item()).encode('utf-8')
             settings_2d.validate(json.loads(data))
         except (ValueError, TypeError, OverflowError) as exc:
             st.warning(f'Settings cannot be saved yet: {exc}')
@@ -1187,10 +1194,9 @@ def main():
     def render_linked_xy_plot(
         x_col,
         y_col,
-        plot_title,
         key_prefix,
         allow_regression=True,
-        allow_single_color=False,
+        plot_title=None,
     ):
         """Render a selectable 2D Plotly scatter plot and linked sampling map.
 
@@ -1296,6 +1302,16 @@ def main():
             ),
         )
 
+        if plot_title is not None:
+            # Keep the heading above the plot in exports too. / 保存図でも見出しと描画枠の間に余白を取る。
+            fig_xy.update_layout(title=dict(
+                text=plot_title, x=0.005, xref="container", xanchor="left",
+                y=1, yref="container", yanchor="top", pad=dict(t=12),
+                font=dict(size=14),
+            ))
+            if color_col is not None:
+                # Reserve room for the colorbar title in PNGs. / 保存PNGでカラーバーの項目名が収まるよう右余白を取る。
+                fig_xy.update_layout(margin_r=112, margin_autoexpand=True)
         apply_interactive_figure_controls(fig_xy, **figure_controls)
         envgeo_utils.apply_plotly_isotope_labels(fig_xy, isotope_style)
         uploaded_curve, uploaded_positions = envgeo_user_data.add_interactive_uploaded_overlay(fig_xy, df_plot, uploaded_style)
@@ -1750,7 +1766,6 @@ def main():
         render_linked_xy_plot(
             "d18O",
             "dD",
-            "δD-δ18O Relationship",
             "fig_dD_d18O",
             allow_regression=True,
         )
@@ -1759,13 +1774,16 @@ def main():
     # Custom 2D/2.5D layout / カスタム2D/2.5Dレイアウト
     # =============================================================================
     elif plot_figure == fig_type_custom_xy:
+        color_label = plot_label(color_col) if color_col is not None else selected_label
         render_linked_xy_plot(
             custom_x,
             custom_y,
-            "Custom 2D/2.5D Plot",
             f"fig_custom_xy_{custom_x}_{custom_y}",
             allow_regression=True,
-            allow_single_color=True,
+            plot_title=(
+                f"X: {escape(plot_label(custom_x))} · Y: {escape(plot_label(custom_y))}"
+                f" · Color: {escape(color_label)}"
+            ),
         )
 
     

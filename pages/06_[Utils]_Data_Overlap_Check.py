@@ -459,9 +459,11 @@ def render_audit_guide() -> None:
 # A result is kept only in session state. Users must rerun the screen after
 # changing the selected pair, criteria, or uploaded data.
 # 結果はセッション内だけに保持し、条件・比較対・アップロード変更後は再実行する。
+upload_controls = envgeo_user_data.sidebar_uploaded_data("overlap_check")
 uploaded_df = envgeo_user_data.render_upload_panel(
     "overlap_check",
     "Overlap screening requires Year, Month, latitude, longitude, depth, salinity, and δ18O.",
+    container=upload_controls,
 )
 uploaded_df = envgeo_user_data.render_column_controls(
     uploaded_df,
@@ -475,6 +477,7 @@ uploaded_df = envgeo_user_data.render_column_controls(
         "δ18O": "d18O",
     },
     "overlap_check",
+    container=upload_controls,
 )
 current_upload_signature = upload_screen_signature(uploaded_df)
 envgeo_utils.page_heading("Data overlap check", envgeo_utils.APP_VERSION)

@@ -12,12 +12,20 @@
 4. 条件を変更した後に**Apply settings**を選びます。
 5. メイン画面の**Static map controls**で地図中心、表示範囲、カラーマップ、色範囲、カラーバーを調整します。
 6. 静的なパラメーター地図と、インタラクティブな採水地点地図を確認します。
-7. ページに操作がある場合は、ScatterまたはContourのPNGをダウンロードします。
+7. PNGを保存します。観測点だけの地図では **Download Observation Map** を使います。
+
+## 不明値の扱い
+
+既定の **Include unknown values** は不明値を含めます。**Require known values for selected fields** を選ぶと、**Fields for the missing-value policy** で指定した観測年・月、水深、水温が不明な行を除外できます。項目を指定したら **Apply settings** で適用します。この方針は他のデータフィルターの後に適用されます。
+
+**Missing-value decisions** では、この判定まで進んだ行の件数と採否の理由をCSVで確認できます。絞り込み、観測点の表示、補間への使用は別々の判定です。設定JSONには欠測方針と対象項目を保存し、該当項目のない旧JSONでは既定の「不明を含める」が適用されます。
 
 ## 地図の種類
 
 - **Scatter Map**：利用可能な各観測値を、その地点にプロットします。
-- **Contour Map**：利用可能な経度・緯度・パラメーター値を格子へ補間し、観測点を重ねて表示します。可能な場合は線形補間を行い、点数不足、重複地点、共線的な地点では最近傍補間へ切り替えます。
+- **Contour Map**：利用可能な経度・緯度・パラメーター値を格子へ補間し、観測点を重ねて表示します。絞り込み後の同一座標の値は補間入力だけで平均します。観測点とCSVには元の観測を残します。線形補間で面が描けない場合は観測点だけを表示し、**Download Observation Map** でPNGを保存できます。
+
+Mappingを開いたとき、散布図とコンターの **Water Depth (m)** はどちらも0〜10 mから始まります。手動で指定した範囲や設定JSONから復元した範囲を優先し、地図の種類を切り替えてもその範囲を使います。目的の深度層に合わせて範囲を絞ってください。水深不明の点を除くには、**Require known values for selected fields** を選び、対象を **Water depth** にします。コンターの補間では、水深不明の行を常に除き、絞り込み後に残った同一座標の値を水深が異なる場合も平均します。アップロードデータに有効な水深が見つからない場合は、サイドバーの **Uploaded data columns → Depth (Depth_m)** で単位がmの元列を指定してください。
 
 ## 主な設定
 
@@ -54,13 +62,29 @@ JSONにはデータ選択・フィルター、地図の種類と描画項目、�
 
 コンターの補間格子や画像はJSONに保存しません。Contour Mapを復元すると、保存された設定と現在のデータ・コードから再計算します。静的地図の範囲は補間格子にも影響します。アプリのバージョンやコードの違いは案内され、依存ライブラリによっても結果が変わる場合があります。データ一致の表示は現在のフィルターや地図設定の比較ではありません。地点地図上で操作したズーム・移動・凡例の表示切替は保存されません。
 
+**Exclude NASA GISS (X) from contour interpolation** は既定でオンです。この項目がない旧JSONを復元すると、既定のオンを適用した旨が復元欄に表示されます。保存時とコンターが変わる場合があります。該当する観測を補間に含めるには、**Static map controls** でオフにしてください。JSONにオン・オフが記録されていれば、その値を復元します。
+
+外洋向けのコンターでは、**Static map controls → Exclude observations with coastal, freshwater or estuary notes from contour interpolation** を選べます。既定はオフです。オンにすると、NASA GISSの`(L)`付き観測と、対応する環境注記を持つCoralHydro2kの同梱観測を、同一座標を平均する前に補間から外します。加えて、出典にかかわらず採水環境の欄（`Vertical`）が `Coastal shallow water` の参照観測も補間から外します。画面に注記別の除外件数を表示します。観測点とCSVには元の観測値と注記が残ります。沿岸注記によって補間入力が0件になった場合は、観測点のみの図を表示します。設定はJSONに保存され、項目がない旧JSONではオフに戻ります。
+
+## コンターCSVの読み方
+
+`Used in interpolation = True` は、その観測値がコンターの描画に用いた地点値に寄与したことを示す。同一座標で採用された観測はすべて平均に寄与する。`Plotted` は静的地図でのマーカーの表示状態を示す。
+
+| `Interpolation exclusion reason` | 意味 |
+| --- | --- |
+| `Missing or invalid coordinates or mapped value` | 座標または表示対象の値が欠測・無効。 |
+| `Missing or invalid water depth` | 有効な水深がないため補間から除外。 |
+| `NASA GISS source note (X)` | NASA GISSの原典注記に `(X)` があり、設定がオンのため除外。 |
+| `NASA GISS environmental note (L)` | NASA GISSの`(L)`付き観測を環境注記の設定で除外。 |
+| `CoralHydro2k environmental metadata` | 対応する環境注記を持つCoralHydro2kの観測を除外。 |
+| `No contour area for linear interpolation` | 補間候補に入ったが、線形補間で描画できる面がなかった。 |
+
 ## 注意点
 
-**Static map controls** の沿岸・淡水・河口の環境注記フィルターは既定でオフです。採水環境欄 `Vertical` が `Coastal shallow water` の参照観測は出典にかかわらず補間から外せます。NASA GISSの `(L)` とCoralHydro2kの河川・河口・融解水の注記にも対応します。観測点とCSVに元の値・注記が残り、コンターのCSVでは補間の採否と理由を確認できます。設定をMapping JSONに保存し、項目のない旧形式はオフで復元します。
-
 - 補間に使うデータ、計算方法、制約の詳細は[Mappingのコンター計算メモ](../Mapping_Contour_Method_Japanese.md)を参照してください。
+- **Exclude NASA GISS (X) from contour interpolation** は、同梱のNASA GISS観測の原典注記 `Notes` に含まれる文字列 `(X)` を判定します。NASA GISSは `X` を、著しく異常なデータや、閉鎖性のラグーンなどで得られた観測を示す注記と定義している。誤測定の可能性も含む。 設定はコンターの補間に適用されます。同じサイドバーフィルターの下では、観測点とCSVに元の観測と注記が残ります。[NASA GISSのデータベース注記](https://data.giss.nasa.gov/o18data/notes.html)
 - Contour Mapは探索的な視覚化であり、独立に検証された連続場ではありません。描画された観測点、データ密度、選択された補間方法とあわせて解釈してください。
-- コンター補間には有限な座標とパラメーター値が必要です。無効な座標や欠損値・無限大を含む行は補間から除外します。色分け値が無効なアップロード地点も、設定によっては点として表示できますが、補間には使いません。CSVの`Plotted`は静的地図の点の表示状態であり、補間への使用状態ではありません。
+- コンター補間には有限な座標とパラメーター値が必要です。無効な座標や欠損値・無限大を含む行は補間から除外します。色分け値が無効なアップロード地点も、設定によっては点として表示できますが、補間には使いません。
 - Map display settings は Data filtering とは別の表示範囲設定です。
 - Static map controlsの**Fit region and uploaded locations**は、選択地域と有効なアップロード地点が収まるよう静的地図の範囲を調整します。データのフィルターは変更しません。
 - 静的なScatter／Contour地図は同梱の海岸線・陸地データを使うため、実行時にNatural Earthデータをダウンロードしません。インタラクティブな採水地点地図では、外部タイルを使わない場合に**Coastline (offline)**を選びます。

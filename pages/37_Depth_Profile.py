@@ -714,6 +714,8 @@ def draw_profile_groups(ax, frame, x_column, *, color, linewidth, linestyle, alp
 # =============================================================================
 def validate_profile_filters(filters):
     """Reject malformed saved filters before they reach Streamlit widgets. / 不正な保存フィルターが入力部品に渡る前に拒否する。"""
+    envgeo_utils.validate_missing_filter_settings(filters)
+
     def finite_number(value):
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return False
@@ -800,6 +802,7 @@ def render_profile_restore(loaded_code_fingerprints):
             for section in ("inputs", "grouping", "filters", "display"):
                 if not isinstance(manifest.get(section), dict):
                     raise ValueError(f"Missing or invalid {section} section.")
+            envgeo_settings_compat.validate_uploaded_filename(manifest)
             saved_version_status = app_version_status(manifest.get("displayed_app_version"), version)
             validate_profile_filters(manifest["filters"])
             missing = manifest.get("missing_filter_fields", [])
@@ -1213,6 +1216,7 @@ def main():
         st.session_state.get(envgeo_utils.INTEGRATED_EMBEDDED_PAGE_KEY)
         == "37_Depth_Profile.py"
     )
+    upload_controls = envgeo_user_data.sidebar_uploaded_data("depth_profile", embedded=embedded_in_integrated)
     if embedded_in_integrated:
         uploaded_df = envgeo_utils.get_uploaded_data()
     else:
@@ -1220,6 +1224,7 @@ def main():
             "depth_profile",
             f"Requires {X_data} and Depth_m for the depth profile; "
             "latitude and longitude are optional and used for the location map.",
+            container=upload_controls,
         )
     uploaded_df = envgeo_user_data.render_column_controls(
         uploaded_df,
@@ -1233,10 +1238,11 @@ def main():
             "Latitude (Latitude_degN)": "Latitude_degN",
             "Longitude (Longitude_degE)": "Longitude_degE",
         },
+        container=upload_controls,
     )
     # Validate after the upload widget has updated shared session data, while
     # retaining the restore panel's original position in the sidebar.
-    with restore_slot.container():
+    with envgeo_settings_compat.sidebar_load_settings(restore_slot, key="depth_profile_load_settings"):
         render_profile_restore(loaded_code_fingerprints)
     with restore_filter_notice_slot.container():
         if st.session_state.get("depth_profile_source_filters_reset"):
@@ -1269,6 +1275,7 @@ def main():
         marker_size_min=1,
         marker_size_step=1,
         enable_reference_match=True,
+        container=upload_controls,
     )
     upload_profile_style = dict(uploaded_style)
     # =============================================================================
@@ -2409,6 +2416,9 @@ def main():
             'File hashes identify on-disk files, not necessarily cached modules; selected loaded function hashes do not cover all dependencies.',
         ],
     }
+    envgeo_settings_compat.record_uploaded_filename(
+        manifest, envgeo_utils.get_uploaded_filename(), has_upload=not uploaded_full_input.empty,
+    )
     st.subheader('Filtered Datasets (CSV Download)')
     if invalid_axis_ranges:
         st.caption('The figure is not shown. CSV Plotted values indicate which rows are eligible for the figure once the axis ranges are corrected.')

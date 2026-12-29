@@ -13,7 +13,7 @@
 
 - [x] 確認済みの正式版commit `43607fbe28cb51c32d26c9744b8a59fa38c46511`を、
   [GitHub Release v1.3.6](https://github.com/envgeo/seawater_map/releases/tag/v1.3.6)として公開した。
-- [x] 同commitの[GitHub Actions #99](https://github.com/envgeo/seawater_map/actions/runs/50795955446)で、Python 3.10・3.12のテストとwheel確認の両ジョブが成功した。独立環境でのwheel確認を含む。
+- [x] 同commitの[GitHub Actions #99](https://github.com/envgeo/seawater_map/actions/runs/50795955446)で、Python 3.10・3.12のテストとwheel確認の両ジョブが成功した。独立環境でのwheel確認を含む。詳細は保守ログを参照。
 - [x] 利用者が確認済みのwheelとsdistを[PyPI 1.3.6](https://pypi.org/project/envgeo-seawater/1.3.6/)にアップロードした。以下のSHA-256は、ローカルの公開用ファイル、PyPIからダウンロードしたファイル、PyPIのメタデータで一致した（2026-12-22確認）。
   - `envgeo_seawater-1.3.6-py3-none-any.whl`：`b9b0a6333925e88b4fdc54df618d51d2fcd2d0ff4d77b6a4d0b03ca26905d220`
   - `envgeo_seawater-1.3.6.tar.gz`：`629bb101c7467a142da550a550368aad7296540a871c31a1ab0a70463476fb38`
@@ -106,6 +106,7 @@ streamlit run home.py
 - [ ] 該当する場合、`Sampling Location Map`が正しく描画される。
 - [ ] 該当する場合、`Map controls`と`Map style`が動作する。
 - [ ] 明らかな文字重なりやレイアウト崩れがない。
+- [ ] 公開候補のMappingでv1.3.6が出力したJSONを復元し、NASA GISSの `(X)` 除外に既定のオンを適用した案内を確認する。明示的にオフで保存したJSONはオフで復元すること、散布図とCSVに観測と原典注記が残ること、コンターCSVの補間への採否と理由がマーカーの表示状態と区別されることも確認する。
 
 ## 5. 図の出力
 
@@ -157,6 +158,10 @@ pytest
 
 - [x] `README.md`が現在の公開状態を反映することを確認した。
 - [x] `README_Japanese.md`が現在の公開状態を反映することを確認した。
+- [x] ローカル正本に[英語](validation_summary.md)と[日本語](validation_summary_Japanese.md)の検証要約を追加し、要約間の言語切替を確認した。
+- [ ] 公開候補と検証対象のソース `c5c87f7` を比較する。差分があれば内容を確認し、必要に応じて要約の適用範囲と最終更新日を更新する。コミットとリリースタグのリンクが開き、要約で検証対象のソース版とv1.3.6のタグ・公開済みwheelが区別されていることを確認する。
+- [ ] 要約がGitHubに反映された時点で、両READMEの絶対URLが対応する要約を開くことを確認する。PyPI向けのパッケージ説明でも英語READMEのリンクを確認する。
+- [ ] 公開対象のファイルと配布物に、非公開の検証記録が含まれていないことを確認する。
 - [x] `data_text/update_log.md`に最新の未公開変更があることを確認した。
 - [x] `data_text/update_log_Japanese.md`に最新の未公開変更があることを確認した。
 - [x] beta、archive、ローカル開発ページが明確に説明されていることを確認した。

@@ -13,7 +13,7 @@ from pathlib import Path
 import streamlit as st
 import envgeo_utils
 import envgeo_user_data
-from envgeo_settings_compat import app_version_status
+from envgeo_settings_compat import app_version_status, validate_uploaded_filename
 from envgeo_ts_settings import FILTER_KEYS, widget_default, select_default
 
 
@@ -83,10 +83,11 @@ def validate(snapshot):
         raise ValueError(message)
 
     top = {'format', 'version', 'source', 'fingerprint', 'upload', 'filters', 'display'}
-    if not isinstance(snapshot, dict) or not top <= snapshot.keys() or set(snapshot) - (top | {'app_version', 'code_sha256', 'settings_prepared_at_utc'}):
+    if not isinstance(snapshot, dict) or not top <= snapshot.keys() or set(snapshot) - (top | {'app_version', 'code_sha256', 'settings_prepared_at_utc', 'uploaded_filename'}):
         fail('Settings contain missing or unsupported fields.')
     if snapshot['format'] != 'envgeo-salinity-d18o-settings' or type(snapshot['version']) is not int or snapshot['version'] != 1:
         fail('This is not a supported salinity–δ¹⁸O settings file.')
+    validate_uploaded_filename(snapshot)
     app_version_status(snapshot.get('app_version'), '')
     source = snapshot['source']
     if source not in (envgeo_utils.data_source_ENVGEO, envgeo_utils.data_source_AROUND_JAPAN, envgeo_utils.data_source_GLOBAL):
@@ -107,6 +108,7 @@ def validate(snapshot):
                         'salinity_range', 'd18o_range', 'temperature_range'}
     if not isinstance(filters, dict) or not required_filters <= filters.keys() or set(filters) - FILTER_KEYS:
         fail('Saved filters are incomplete or unsupported.')
+    envgeo_utils.validate_missing_filter_settings(filters)
     for key in ('show', 'apply_reference_filters', 'uploaded_dataset_mode', 'include_uploaded_dataset', 'apply_upload_geography'):
         if key in filters and type(filters[key]) is not bool:
             fail(f'Invalid filter {key}.')

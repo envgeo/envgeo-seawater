@@ -470,6 +470,8 @@ GitHub Actions の CI は push、pull request、手動起動時に Linux 上の 
 
 自動pytestとGitHub Actionsの確認に加え、ブラウザ操作、図の見た目、ダウンロードを手動で確認します。自動テストは、すべてのブラウザ操作や科学的解釈を網羅するものではありません。
 
+確認した項目、実行環境、結果の解釈上の限界は、[検証要約](docs/validation_summary_Japanese.md)をご覧ください。
+
 ---
 
 ## 制限事項

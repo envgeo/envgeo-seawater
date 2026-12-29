@@ -241,6 +241,8 @@ def render_update_history() -> None:
 - The interactive 2D and 3D pages include a note about points or lines that may be missing from PNGs saved in macOS Safari. Try Chrome if this occurs.
 - **Report a bug** opens GitHub Issues. The citation information includes the version-specific DOI for 1.3.6.
 - The next version requires Streamlit 1.55.0 through 1.63.0.
+- Mapping excludes NASA GISS observations with the `(X)` source note from contour interpolation by default. When an older settings JSON lacks this option, the restore panel reports that the default ON was applied.
+- Mapping adds an optional environmental-note filter for open-ocean contours. The surface δ¹⁸O check excluded 1,446 observations and showed substantial changes near Peru and the Río de la Plata. See the detailed update log for the conditions and results.
 
 ### 1.3.6
 
@@ -259,6 +261,8 @@ def render_update_history() -> None:
 - インタラクティブ2D・3Dページに、macOSのSafariで保存したPNGの点や線が抜ける場合があることを記載しました。この現象が起きたらChromeでの保存をお試しください。
 - **Report a bug** のリンク先をGitHub Issuesに変更しました。引用情報に1.3.6の固定版DOIを掲載しています。
 - 次版の対応範囲はStreamlit 1.55.0以上・1.63.0以下です。
+- Mappingでは、NASA GISSの `(X)` 注記付き観測を既定でコンター補間から除外します。この設定がない旧JSONを復元すると、既定のオンを適用したことを案内します。
+- Mappingに、外洋コンター向けの環境注記フィルターを追加しました。表層δ¹⁸Oの確認では1,446件が補間から外れ、ペルー沖とラプラタ周辺の格子値が大きく変わりました。条件と結果は詳細更新履歴に記載しています。
 
 ### 1.3.6
 
@@ -413,9 +417,15 @@ def main() -> None:
 - **Browser uploads:** use **User Data Check Quick Visualizer** to inspect and plot an uploaded CSV/XLSX/XLS file for the current browser session. Uploads are also available in 2Dplus, 3D/4D, salinity–d18O, mapping, T–S, custom-parameter, depth-profile, and vertical-section views.
 - **Detailed guidance:** open the **Manual** tab for a quick guide and links to the page-by-page English and Japanese manuals.
 
-**Sites / サイト案内:** [Public app / 公開アプリ（正式版）](https://envgeo-seawater-map.streamlit.app/) · [Public development app / 公開開発版](https://envgeo-seawater-pre.streamlit.app/) · [Laboratory introduction / 研究室の紹介ページ](https://envgeo.h.kyoto-u.ac.jp/sw_jpn/)
+**Sites / サイト案内**
 
-The development app may change; the laboratory page provides project background and may show older version details. / 開発版は動作が変わることがあります。研究室ページは紹介用で、バージョン情報が古い場合があります。
+- [Public app / 公開アプリ（正式版）](https://envgeo-seawater-map.streamlit.app/)
+- [Public development app / 公開開発版](https://envgeo-seawater-pre.streamlit.app/)
+- [Laboratory introduction / 研究室の紹介ページ](https://envgeo.h.kyoto-u.ac.jp/sw_jpn/)
+
+The development app may change; the laboratory page provides project background and may show older version details.
+
+開発版は動作が変わることがあります。研究室ページは紹介用で、バージョン情報が古い場合があります。
             """
         )
 

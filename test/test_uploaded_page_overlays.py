@@ -671,6 +671,155 @@ def test_interactive_3d_standard_color_ranges_with_sparse_values(temperatures, e
     assert exports['uploaded']['Plot exclusion reason'].isna().all()
 
 
+@pytest.fixture(
+    params=[
+        ("03_[Interactive]_2Dplus_Visualizer.py", "interactive_2d_ts_filtered_reference_csv", True),
+        ("34_T-S_diagram.py", "ts_diagram_filtered_reference_csv", False),
+    ],
+    ids=["interactive-2d", "static-ts"],
+)
+def ts_page(request):
+    page_name, export_key, interactive = request.param
+    app = _app_test().from_file(str(ROOT / "pages" / page_name))
+    if interactive:
+        app.session_state["interactive_2d_plot_type_selection"] = "Temperature–Salinity (T–S) diagram"
+    return app, export_key, interactive
+
+
+@pytest.fixture
+def ts_plot_coordinates(monkeypatch):
+    import streamlit as st
+    from matplotlib.collections import PathCollection
+
+    plotted = []
+    original_plotly = st.plotly_chart
+    original_pyplot = st.pyplot
+
+    def capture_plotly(figure, *args, **kwargs):
+        if kwargs.get("key") == "ts_native_selection":
+            plotted[:] = [
+                (float(x), float(y))
+                for trace in figure.data
+                if trace.type in ("scatter", "scattergl") and "markers" in (trace.mode or "")
+                for x, y in zip(trace.x, trace.y, strict=True)
+            ]
+        return original_plotly(figure, *args, **kwargs)
+
+    def capture_pyplot(figure, *args, **kwargs):
+        plotted[:] = [
+            (float(x), float(y))
+            for collection in figure.axes[0].collections
+            if isinstance(collection, PathCollection) and collection.get_label() == "filtered data"
+            for x, y in collection.get_offsets()
+        ]
+        return original_pyplot(figure, *args, **kwargs)
+
+    monkeypatch.setattr(st, "plotly_chart", capture_plotly)
+    monkeypatch.setattr(st, "pyplot", capture_pyplot)
+    return plotted
+
+
+def test_ts_missing_temperature_matches_plot_and_reference_exports(
+    monkeypatch, ts_page, ts_plot_coordinates,
+):
+    import io
+    import streamlit as st
+
+    app, export_key, interactive = ts_page
+
+    reference = pd.DataFrame({
+        "Dataset": ["EnvGeo Dataset"] * 4,
+        "reference": ["Synthetic reference"] * 4,
+        "Cruise": ["TEST"] * 4,
+        "Station": ["sample-a", "missing-temperature", "sample-b", "sample-c"],
+        "Transect": ["TEST"] * 4,
+        "Year": [2020] * 4,
+        "Month": [6] * 4,
+        "Day": [1, 2, 3, 4],
+        "Longitude_degE": [135.0, 136.0, 137.0, 138.0],
+        "Latitude_degN": [35.0, 36.0, 37.0, 38.0],
+        "Depth_m": [10.0, 20.0, 30.0, 40.0],
+        "Salinity": [34.1, 34.2, 34.1, 34.8],
+        "Temperature_degC": [12.5, None, 12.5, 8.0],
+        "d18O": [-0.3, -0.4, -0.5, -0.6],
+        "dD": [-2.0, -3.0, -4.0, -5.0],
+        "d-excess": [0.4, 0.2, 0.0, -0.2],
+    })
+    monkeypatch.setattr(envgeo_utils, "load_isotope_data", lambda *args, **kwargs: reference.copy())
+
+    exports = {}
+    original_download = st.download_button
+    download_key = f"{export_key}_prepared" if interactive else export_key
+
+    def capture_download(label, data, *args, **kwargs):
+        if kwargs.get("key") == download_key:
+            exports["reference"] = pd.read_csv(io.BytesIO(data), keep_default_na=False)
+        return original_download(label, data, *args, **kwargs)
+
+    monkeypatch.setattr(st, "download_button", capture_download)
+
+    app.run(timeout=60)
+    assert not app.exception
+    if interactive:
+        app.button(key=export_key).click().run(timeout=60)
+        assert not app.exception
+
+    assert any("Filtered plot: 3 / 4 plotted (1 excluded" in text for text in _visible_text(app))
+    # Count overlapping samples separately. / 座標が重なる試料も別々に数える。
+    assert sorted(ts_plot_coordinates) == [(34.1, 12.5), (34.1, 12.5), (34.8, 8.0)]
+
+    reference_expander = next(expander for expander in app.expander
+                              if expander.label == "Filtered reference dataset (CSV)")
+    display = reference_expander.dataframe[0].value
+    expected = {
+        "sample-a": ("True", ""),
+        "missing-temperature": ("False", "Missing or invalid Temperature_degC"),
+        "sample-b": ("True", ""),
+        "sample-c": ("True", ""),
+    }
+    for table in (display, exports["reference"]):
+        assert len(table) == len(expected)
+        flags_and_reasons = table.set_index("Station")[["Plotted", "Plot exclusion reason"]]
+        assert {station: (str(plotted_flag), reason)
+                for station, plotted_flag, reason in flags_and_reasons.itertuples()} == expected
+
+
+@pytest.fixture(scope="module")
+def bundled_ts_coordinates():
+    from openpyxl import load_workbook
+
+    # Read the workbook directly. / アプリの読み込み処理を介さず原表を読む。
+    path = ROOT / "dataset" / "01_ECS_JAPAN_SEA_Kodam_et_al_2024.xlsx"
+    workbook = load_workbook(path, read_only=True, data_only=True)
+    try:
+        rows = workbook.worksheets[0].values
+        headers = next(rows)
+        salinity_column = headers.index("Salinity")
+        temperature_column = headers.index("Temperature_degC")
+        samples = [(row[salinity_column], row[temperature_column]) for row in rows]
+    finally:
+        workbook.close()
+
+    assert len(samples) == 2222
+    assert sum(temperature in (None, "NA") for _, temperature in samples) == 1
+    coordinates = [(float(salinity), float(temperature)) for salinity, temperature in samples
+                   if temperature not in (None, "NA")]
+    assert len(coordinates) == 2221
+    return sorted(coordinates)
+
+
+def test_bundled_ts_coordinates_match_workbook(monkeypatch, ts_page, ts_plot_coordinates,
+                                               bundled_ts_coordinates):
+    monkeypatch.setenv(envgeo_utils.LOCAL_USER_DATA_DISABLE_ENV, "1")
+    app, _, _ = ts_page
+    app.run(timeout=90)
+    assert not app.exception
+    assert any("Filtered plot: 2,221 / 2,222 plotted (1 excluded" in text
+               for text in _visible_text(app))
+    assert len(ts_plot_coordinates) == 2221
+    assert sorted(ts_plot_coordinates) == bundled_ts_coordinates
+
+
 def test_ts_figure_controls_keep_visibility_defaults_and_toggle(monkeypatch):
     """Keep figure options functional after moving them / 設定移動後の初期値と切替を確認。"""
     app = _run_page("34_T-S_diagram.py", {
@@ -2917,11 +3066,16 @@ def test_vertical_section_sidebar_uses_shared_upload_and_filter_layout():
         "Uploaded marker style",
     ]
     assert "Uploaded data" not in sidebar_expanders
+    assert [item.value for item in app.sidebar.subheader] == ["Load settings", "Uploaded data"]
     assert [item.value for item in app.sidebar.header] == ["Data filtering"]
+    assert "Missing-value handling" in sidebar_expanders
+    policy = next(item for item in app.sidebar.radio if item.label == "Unknown filter values")
+    assert policy.value == envgeo_utils.MISSING_FILTER_INCLUDE
     assert [item.label for item in app.sidebar.multiselect] == [
         "Choose datasets",
         "Reference",
         "Cruise / Area / Transect",
+        "Fields for the missing-value policy",
     ]
     dataset_selector = next(
         item for item in app.sidebar.multiselect if item.label == "Choose datasets"

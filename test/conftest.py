@@ -26,10 +26,9 @@ def direct_settings_download_for_existing_tests(monkeypatch):
     """
     import streamlit as st
     import envgeo_settings_compat
-    def render(label, data, filename, *, key, include_text=False):
+    def render(label, data, filename, *, key):
         st.download_button(label, data, file_name=filename, mime='application/json', key=key)
-        if include_text:
-            envgeo_settings_compat.render_settings_text(data, filename, key=key)
+        envgeo_settings_compat.render_settings_text(data, filename, key=key)
     monkeypatch.setattr(envgeo_settings_compat, 'render_settings_download', render)
 
 

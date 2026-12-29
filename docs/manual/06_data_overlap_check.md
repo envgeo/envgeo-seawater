@@ -113,7 +113,8 @@ display modes and apply the settings:
 
 The display modes use the three existing pairs among Around Japan, NASA GISS
 and CoralHydro2k. This audit runs on first use and is cached. Selecting
-**Show all records (default)** restores visibility immediately.
+**Show all records (default)** restores visibility immediately. The environmental-note
+filter for contour interpolation is a separate setting.
 
 ## Outputs
 

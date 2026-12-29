@@ -52,7 +52,7 @@ The page reports valid and missing/invalid counts for the selected target parame
 
 ## Save and restore settings (JSON)
 
-After creating a section, use **Save vertical section settings → Download vertical section settings (JSON)** to save the current settings. The file records the data source and filters, section mode and applied A–B line or axis, figure and map settings, and uploaded-data column assignments and marker style. It also records whether the seafloor is shown; when shown, the selected bathymetry source and bottom fill limit are saved.
+After creating a section, use **Save vertical section settings → Download vertical section settings (JSON)** to save the current settings. The file records the data source and filters, section mode and applied A–B line or axis, figure and map settings, and uploaded-data column assignments and marker style. It also records whether the seafloor is shown; when shown, the selected bathymetry source is saved.
 
 To restore settings:
 
@@ -62,7 +62,7 @@ To restore settings:
 
 The original observation and bathymetry files are not included in the JSON. Interactive map position and zoom are not saved. Clearing restored filters also clears the selected JSON; to restore again, reselect it. After changing a data source or removing an upload, select the necessary original data and JSON again to restore the saved settings.
 
-The default seafloor source is **Built-in GEBCO**, with a **250 m** bottom fill limit below the deepest data. Uploaded bathymetry and GEBCO are used for A–B sections; Axis-based sections use observed deepest samples as an approximate line. When seafloor display is off at save time, only the off state is saved, not the hidden source or fill limit. A section must be plotted before its settings can be saved; settings that cannot produce a valid section are not restored.
+The default seafloor source is **Built-in GEBCO**. Uploaded bathymetry and GEBCO are used for A–B sections; Axis-based sections use observed deepest samples as an approximate line. When seafloor display is off at save time, only the off state is saved. A section must be plotted before its settings can be saved; settings that cannot produce a valid section are not restored. Older JSON files can still be loaded. Their bottom fill setting is ignored by the linear method.
 
 ## Outputs
 
@@ -76,10 +76,8 @@ The default seafloor source is **Built-in GEBCO**, with a **250 m** bottom fill 
 - Vertical-section interpolation is scientifically and
   computationally sensitive; validate the method and display settings before using
   an output as a final analysis figure.
-- The interpolation uses a safe fallback sequence (cubic, then linear, then nearest
-  neighbour when needed). Cells filled only by nearest-neighbour extrapolation are
-  visually marked as lower-confidence areas; they are not observations.
-- Smoothing changes the displayed interpolated grid only. It does not add observations
+- Linear interpolation colors the area inside the envelope of observations (the convex hull). Areas outside it remain blank. A section with unsuitable point geometry can still show the sample points.
+- Smoothing is off by default. It can change the interpolated values while preserving blank areas. It does not add observations
   or demonstrate physical continuity.
 - The seafloor is a display constraint, not a bathymetric analysis. If a source cannot provide any usable profile, the page falls back to observed maximum depth. Partially missing bathymetry remains unknown: the bottom line and fill are interrupted, the interval is marked, and no bottom mask is applied there.
 - A line that directly crosses the antimeridian (180°/−180°) uses a local planar

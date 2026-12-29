@@ -23,6 +23,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 from scipy.interpolate import RegularGridInterpolator, griddata
+from scipy.spatial import QhullError
 from scipy.ndimage import gaussian_filter
 from scipy.io import netcdf_file
 from hashlib import sha256
@@ -297,17 +298,22 @@ def project_points_to_polyline(df, section_vertices, corridor_km):
 
 
 def densify_section_line(section_vertices, n_points=200):
-    # 折れ線測線を高密度化して、地図表示や地形サンプリングに使う
-    # Densify a polyline section for map display and bathymetry sampling.
+    # 地図表示用に測線全体を等間隔でサンプリングする。
+    # Sample the full section at equal intervals for map display.
     polyline = build_section_polyline(section_vertices)
     if polyline is None:
         return np.array([]), np.array([])
 
-    target_dist = np.linspace(0.0, polyline["length_km"], n_points)
+    distances_km = np.linspace(0.0, polyline["length_km"], n_points)
+    return section_lonlat_at_distances(polyline, distances_km)
+
+
+def section_lonlat_at_distances(polyline, distances_km):
+    """Convert section distances to longitude and latitude. / 測線距離を経緯度へ変換する。"""
     cum = polyline["cumulative_km"]
     xy = polyline["xy_km"]
-    sample_x = np.interp(target_dist, cum, xy[:, 0])
-    sample_y = np.interp(target_dist, cum, xy[:, 1])
+    sample_x = np.interp(distances_km, cum, xy[:, 0])
+    sample_y = np.interp(distances_km, cum, xy[:, 1])
 
     # 極付近では cos(lat) が0に近づき経度換算が発散するため下限を設ける
     # Guard against cos(lat) collapsing to 0 near the poles, which would
@@ -723,8 +729,12 @@ def crop_gebco_to_section(lon, lat, height, section_vertices, pad_deg=1.0):
 
 
 def sample_netcdf_bathymetry_along_section(nc_path, section_vertices, xi):
-    # GEBCO 格子を A-B 線上に補間して、海底断面の深度プロファイルを作る
-    # Interpolate the GEBCO grid along the A-B line to build a bathymetric section profile.
+    # 表示格子の各距離でGEBCOを補間し、海底線とマスクを格子列に合わせる。
+    # Sample GEBCO at the plotted distances to align the seafloor with the grid.
+    polyline = build_section_polyline(section_vertices)
+    if polyline is None:
+        return np.full_like(xi, np.nan, dtype=float)
+
     lon, lat, height = load_gebco_grid(nc_path)
     lon, lat, height = crop_gebco_to_section(lon, lat, height, section_vertices)
     interp = RegularGridInterpolator(
@@ -734,7 +744,7 @@ def sample_netcdf_bathymetry_along_section(nc_path, section_vertices, xi):
         fill_value=np.nan,
     )
 
-    sample_lon, sample_lat = densify_section_line(section_vertices, len(xi))
+    sample_lon, sample_lat = section_lonlat_at_distances(polyline, xi)
     values = interp(np.column_stack([sample_lat, sample_lon]))
     # 標高が0以上（陸地）の場所は深度0mではなく NaN とする。0m を返すと、
     # 島や海岸線を跨ぐ断面でその位置の海底が海面直下に来てしまい、実際の
@@ -904,103 +914,29 @@ def mask_below_bottom(z_grid, yi, bottom_profile):
     return masked
 
 
-def extend_section_toward_bottom(z_grid, yi, bottom_profile, max_fill_gap_m=250.0):
-    # 最深の有効値を海底方向へ少しだけ延長し、深部の大きなデータ空白は白のまま残す
-    # Extend the deepest valid value a limited distance toward the seafloor, while keeping large deep gaps white.
-    if bottom_profile is None or z_grid.size == 0:
-        return z_grid
-
-    extended = z_grid.copy()
-    yi = np.asarray(yi, dtype=float)
-    bottom_profile = np.asarray(bottom_profile, dtype=float)
-
-    for col in range(extended.shape[1]):
-        column = extended[:, col]
-        valid_idx = np.flatnonzero(np.isfinite(column))
-        if valid_idx.size == 0:
-            continue
-
-        bottom_depth = bottom_profile[col] if col < len(bottom_profile) else np.nan
-        if not np.isfinite(bottom_depth):
-            continue
-
-        deepest_idx = int(valid_idx[-1])
-        deepest_depth = yi[deepest_idx]
-        gap_to_bottom = bottom_depth - deepest_depth
-        if gap_to_bottom <= 0:
-            continue
-
-        fill_limit_depth = min(bottom_depth, deepest_depth + max_fill_gap_m)
-        fill_mask = (yi > deepest_depth) & (yi <= fill_limit_depth)
-        if not np.any(fill_mask):
-            continue
-
-        # 直下の未観測帯だけを最深有効値で埋める
-        # Fill only the immediate no-data band below the deepest valid sample.
-        column[fill_mask & ~np.isfinite(column)] = column[deepest_idx]
-        extended[:, col] = column
-
-    return extended
-
-
 # =============================================================================
 # Section interpolation and contour settings / 断面の補間と等値線の設定
 # =============================================================================
 def interpolate_section_grid(df_section, target_col, x_grid, y_grid):
-    # 補間点が退化している場合に備え、cubic 失敗時は linear / nearest へ安全にフォールバックする
-    # Safely fall back to linear/nearest when cubic interpolation fails on degenerate point geometry.
-    #
-    # 戻り値は (z_grid, extrapolated_mask) の2つ。extrapolated_mask は
-    # cubic/linear のどちらも値を持たず nearest だけで埋めた、信頼度の
-    # 低い（純粋な外挿の）セルを示す。
-    # Returns (z_grid, extrapolated_mask). extrapolated_mask flags cells
-    # where neither cubic nor linear produced a value and nearest-neighbor
-    # extrapolation filled the gap instead — the lowest-confidence cells.
-    x_vals = df_section["SectionDistance_km"].to_numpy(dtype=float)
-    y_vals = df_section["Depth_m"].to_numpy(dtype=float)
-    z_vals = df_section[target_col].to_numpy(dtype=float)
-    points = (x_vals, y_vals)
-
-    x_span = np.ptp(x_vals) if len(x_vals) else 0.0
-    y_span = np.ptp(y_vals) if len(y_vals) else 0.0
-
-    z_grid = None
-    if x_span > 1.0e-9 and y_span > 1.0e-9 and len(df_section) >= 4:
+    """Interpolate within the sample hull. / 観測点の凸包内を線形補間する。"""
+    points = df_section[["SectionDistance_km", "Depth_m"]].to_numpy(dtype=float)
+    values = df_section[target_col].to_numpy(dtype=float)
+    valid = np.isfinite(points).all(axis=1) & np.isfinite(values)
+    if valid.sum() >= 3:
         try:
-            z_grid = griddata(points, z_vals, (x_grid, y_grid), method="cubic")
-        except Exception:
-            z_grid = None
-
-    try:
-        z_linear = griddata(points, z_vals, (x_grid, y_grid), method="linear")
-    except Exception:
-        z_linear = None
-
-    z_nearest = griddata(points, z_vals, (x_grid, y_grid), method="nearest")
-
-    if z_grid is None:
-        z_grid = z_linear
-    elif z_linear is not None:
-        z_grid = np.where(np.isnan(z_grid), z_linear, z_grid)
-
-    if z_grid is None:
-        extrapolated_mask = np.ones(np.shape(x_grid), dtype=bool)
-        z_grid = z_nearest
-    else:
-        extrapolated_mask = np.isnan(z_grid)
-        z_grid = np.where(extrapolated_mask, z_nearest, z_grid)
-
-    return z_grid, extrapolated_mask
+            return griddata(points[valid], values[valid], (x_grid, y_grid), method="linear")
+        except QhullError:
+        # Collinear points lack 2D coverage. / 共線点では二次元補間ができない。
+            pass
+    return np.full(x_grid.shape, np.nan)
 
 
-def section_extrapolation_notice(extrapolated_mask, nearest_only):
-    """Warn only when the original grid was filled entirely using nearest-neighbor. / 元の格子がすべて最近傍法で補完された場合に案内する。"""
-    if extrapolated_mask is None or not np.any(extrapolated_mask):
-        return None
-    if nearest_only:
-        return ("The entire section was filled using nearest-neighbor extrapolation. "
-                "Check the sample locations when interpreting the section.")
-    return None
+def prepare_section_grid(z_grid, yi, bottom_profile, smoothness):
+    """Mask the seafloor and smooth finite cells. / 海底下を隠し、有限格子だけを平滑化する。"""
+    masked = mask_below_bottom(z_grid, yi, bottom_profile)
+    if smoothness > 0:
+        return np.where(np.isfinite(masked), smooth_with_nan_gaps(masked, smoothness), np.nan)
+    return masked
 
 
 def smooth_with_nan_gaps(z_grid, sigma):
@@ -1327,7 +1263,6 @@ def create_section_plot(
     uploaded_style=None,
     colorscale="Blues",
     colorbar_settings=None,
-    extrapolated_mask=None,
     legend_position="Above",
     figure_height=620,
     show_contour_labels=None,
@@ -1392,27 +1327,6 @@ def create_section_plot(
                     labelfont=dict(size=12, color="black"),
                     **contour_levels,
                 ),
-            )
-        )
-
-    if extrapolated_mask is not None and np.any(extrapolated_mask):
-        # cubic/linear が値を持たず nearest だけで埋めた（＝純粋な外挿の）
-        # セルを薄い白でかぶせて、信頼度が低い領域だと分かるようにする。
-        # Wash a thin translucent white layer over cells that only
-        # nearest-neighbor extrapolation filled, so viewers can see where
-        # the interpolation is least trustworthy.
-        overlay_z = np.where(np.asarray(extrapolated_mask), 1.0, np.nan)
-        fig.add_trace(
-            go.Heatmap(
-                z=overlay_z,
-                x=xi,
-                y=yi,
-                zmin=0,
-                zmax=1,
-                colorscale=[[0, "rgba(255,255,255,0.55)"], [1, "rgba(255,255,255,0.55)"]],
-                showscale=False,
-                hoverinfo="skip",
-                name="Extrapolated (low confidence)",
             )
         )
 
@@ -1909,9 +1823,7 @@ def apply_pending_section_settings():
         # Remount with the restored defaults so the browser displays them too.
         # 部品を復元値で再生成し、ブラウザの表示も一致させる。
         state.pop('vertical_section_bathy_source', None)
-        state.pop('vertical_section_bottom_fill_limit', None)
         state['vertical_section_saved_bathy_source'] = bathy['source']
-        state['vertical_section_saved_bottom_fill_limit'] = float(bathy['bottom_fill_limit'])
         state['vertical_section_reuse_bathy_file'] = bathy['source'] == BATHY_SOURCE_UPLOAD
     state[f"vertical_section_colormap::{d['target']}"] = d['colormap']
     state[f"vertical_section_contour_spacing::{d['target']}"] = float(d['contour_interval'])
@@ -2060,6 +1972,7 @@ def main():
         == "53_Vertical_Section_Visualizer.py"
     )
     restore_slot = st.sidebar.empty() if not embedded_in_integrated else None
+    upload_controls = envgeo_user_data.sidebar_uploaded_data("vertical_section", embedded=embedded_in_integrated)
     if embedded_in_integrated:
         uploaded_df = envgeo_utils.get_uploaded_data()
     else:
@@ -2068,10 +1981,11 @@ def main():
             "The vertical-section overlay requires longitude, latitude, depth, "
             f"and the selected target parameter ({target_col}).",
             clear_with_callback=True,
+            container=upload_controls,
         )
     uploaded_original = uploaded_df.copy()
     if not embedded_in_integrated:
-        with restore_slot.container():
+        with envgeo_settings_compat.sidebar_load_settings(restore_slot, key="vertical_section_load_settings"):
             inspect_section_settings(df_raw, uploaded_original, ref_data_source)
     uploaded_df = envgeo_user_data.render_column_controls(
         uploaded_df,
@@ -2082,11 +1996,13 @@ def main():
             f"Target parameter ({target_col})": target_col,
         },
         "vertical_section",
+        container=upload_controls,
     )
     uploaded_style = envgeo_user_data.render_marker_style_controls(
         uploaded_df,
         "vertical_section",
         enable_reference_match=True,
+        container=upload_controls,
     )
 
     # Use the same filtering form, selection widgets, and summary layout as the
@@ -2673,11 +2589,10 @@ def main():
     st.subheader(
         "Vertical Section Plot",
         help=(
-            "Light shading marks original grid cells filled by nearest-neighbor extrapolation "
-            "where cubic and linear interpolation cannot provide values, including locations far "
-            "from observations. Check sample locations when interpreting the section. Smoothing "
-            "can spread their influence beyond the shading. Unshaded areas can also contain "
-            "interpolated values rather than observations. Where seafloor depth is unavailable, "
+            "Colors show linear interpolation within the envelope of sample positions "
+            "(the convex hull). Areas outside the envelope remain blank. "
+            "Smoothing preserves that boundary. Sampling gaps inside the envelope can still "
+            "be bridged by interpolation. Where seafloor depth is unavailable, "
             "values may be shown below the actual seafloor."
             " To save a PNG, choose Prepare image (PNG), then choose Prepare PNG and Download PNG in the dialog."
         ),
@@ -2707,38 +2622,27 @@ def main():
                                             **widget_default('vertical_section_resolution', 70), key='vertical_section_resolution')
             with interpolation_right:
                 smoothness = st.slider("Smoothing (visual only)", 0.0, 5.0,
-                                       **widget_default('vertical_section_smoothing', 1.0), key='vertical_section_smoothing')
-            # Seafloor options affect the interpolation mask and fill.
-            # 海底設定は補間値のマスクと延長に影響する。
+                                       **widget_default('vertical_section_smoothing', 0.0), key='vertical_section_smoothing')
+            # Seafloor options affect which interpolated cells are masked.
+            # 海底設定は補間格子のマスクに影響する。
             st.markdown("**Seafloor / bathymetry**")
             show_seafloor = st.checkbox("Show seafloor", **widget_default("vertical_section_show_seafloor", True), key="vertical_section_show_seafloor")
             uploaded_bathy = None
             bathy_source = BATHY_SOURCE_GEBCO
-            bottom_fill_limit_m = 250.0
             bottom_is_observed = False
             if show_seafloor:
-                # Keep numeric and source choices while their widgets are hidden.
-                # 設定欄の非表示中も選択した値を保持する。
+                # Keep the source choice when its widget is hidden.
+                # 設定欄の非表示中も選択した地形を保持する。
                 source_key = "vertical_section_bathy_source"
-                fill_key = "vertical_section_bottom_fill_limit"
                 bathy_options = [BATHY_SOURCE_OBSERVED, BATHY_SOURCE_GEBCO, BATHY_SOURCE_UPLOAD]
                 initial_source = st.session_state.get(source_key, st.session_state.get("vertical_section_saved_bathy_source", BATHY_SOURCE_GEBCO))
                 if initial_source not in bathy_options:
                     initial_source = BATHY_SOURCE_GEBCO
-                initial_fill = st.session_state.get(fill_key, st.session_state.get("vertical_section_saved_bottom_fill_limit", 250.0))
-                bathy_left, bathy_right = st.columns(2)
-                with bathy_left:
-                    bathy_source = st.selectbox(
-                        "Bathymetry source", bathy_options, index=bathy_options.index(initial_source),
-                        key=source_key,
-                    )
-                with bathy_right:
-                    bottom_fill_limit_m = st.slider(
-                        "Bottom fill limit below deepest data (m)", 0.0, 1000.0,
-                        value=float(initial_fill), step=10.0, key=fill_key,
-                    )
+                bathy_source = st.selectbox(
+                    "Bathymetry source", bathy_options, index=bathy_options.index(initial_source),
+                    key=source_key,
+                )
                 st.session_state["vertical_section_saved_bathy_source"] = bathy_source
-                st.session_state["vertical_section_saved_bottom_fill_limit"] = bottom_fill_limit_m
                 if bathy_source == BATHY_SOURCE_UPLOAD:
                     uploaded_bathy = st.file_uploader(
                         "Upload bathymetry CSV/Excel", type=["csv", "txt", "xlsx", "xls"],
@@ -2879,10 +2783,7 @@ def main():
         x_grid, y_grid = np.meshgrid(xi, yi)
 
         try:
-            # 点配置に応じて安全な補間法へ切り替える
-            # Choose a safe interpolation path based on the geometry of the sampled points.
-            z_grid, extrapolated_mask = interpolate_section_grid(df_section, target_col, x_grid, y_grid)
-            nearest_only = bool(np.all(extrapolated_mask))
+            z_grid = interpolate_section_grid(df_section, target_col, x_grid, y_grid)
 
             if show_seafloor:
                 # 海底線データは GEBCO -> upload -> 観測最深点 の順で優先する
@@ -2931,34 +2832,7 @@ def main():
             else:
                 bottom_profile = None
 
-            z_grid = mask_below_bottom(z_grid, yi, bottom_profile)
-            if show_seafloor and bottom_fill_limit_m > 0:
-                z_grid = extend_section_toward_bottom(
-                    z_grid,
-                    yi,
-                    bottom_profile,
-                    max_fill_gap_m=bottom_fill_limit_m,
-                )
-            # 海底下としてマスクされたセルは「データ不足」ではなく単に
-            # 水柱の外なので、低信頼オーバーレイの対象から外す。
-            # Cells masked out as below the seafloor are outside the water
-            # column, not "low-confidence data" — exclude them from the
-            # extrapolation overlay.
-            extrapolated_mask = extrapolated_mask & np.isfinite(z_grid)
-
-            if smoothness > 0:
-                # 平滑化後にも再度マスクして、海底下に値がにじまないようにする
-                # Re-apply the mask after smoothing so values do not bleed below the seafloor.
-                z_grid = smooth_with_nan_gaps(z_grid, smoothness)
-                z_grid = mask_below_bottom(z_grid, yi, bottom_profile)
-                if show_seafloor and bottom_fill_limit_m > 0:
-                    z_grid = extend_section_toward_bottom(
-                        z_grid,
-                        yi,
-                        bottom_profile,
-                        max_fill_gap_m=bottom_fill_limit_m,
-                    )
-                extrapolated_mask = extrapolated_mask & np.isfinite(z_grid)
+            z_grid = prepare_section_grid(z_grid, yi, bottom_profile, smoothness)
 
             valid_vals = df_section[target_col].dropna()
             d_min = float(valid_vals.min()) if not valid_vals.empty else -10.0
@@ -3109,9 +2983,9 @@ def main():
                     st.markdown(":blue[The line connects observed deepest samples as an approximation; it is not the actual seafloor.]")
             if bottom_unavailable:
                 st.markdown(":blue[Shaded bands indicate where seafloor is unavailable. Values remain visible, but may be below the actual seafloor; interpret with care.]")
-            extrapolation_notice = section_extrapolation_notice(extrapolated_mask, nearest_only)
-            if extrapolation_notice:
-                st.markdown(f":blue[{extrapolation_notice}]")
+            if not np.isfinite(z_grid).any():
+                st.info("No grid cells support linear interpolation in the displayed area. "
+                        "Only the sample points are shown.")
             initial_plot_bounds = section_plot_bounds(
                 xi, yi, df_section, uploaded_overlay_section, uploaded_style, plot_depth_max
             )
@@ -3136,7 +3010,6 @@ def main():
                         uploaded_style,
                         colorscale=section_colorscale,
                         colorbar_settings=section_colorbar_settings,
-                        extrapolated_mask=extrapolated_mask,
                         legend_position=legend_position,
                         figure_height=figure_height,
                         show_contour_labels=show_color_labels,
@@ -3168,7 +3041,6 @@ def main():
                         uploaded_style,
                         colorscale=section_colorscale,
                         colorbar_settings=section_colorbar_settings,
-                        extrapolated_mask=extrapolated_mask,
                         legend_position=legend_position,
                         figure_height=figure_height,
                         show_contour_labels=show_line_labels,
@@ -3412,7 +3284,8 @@ def main():
                               'vertices': [[float(lat), float(lon)] for lat, lon in section_vertices]})
             bathymetry = {'show': bool(show_seafloor)}
             if show_seafloor:
-                bathymetry.update(source=bathy_source, bottom_fill_limit=float(bottom_fill_limit_m),
+    # Keep the key for older readers. / 旧版で読めるようキーを残す。
+                bathymetry.update(source=bathy_source, bottom_fill_limit=0.0,
                                   fingerprint=None, file_type=None, dataset_id=None)
                 if section_mode == 'A-B section' and bathy_source == BATHY_SOURCE_GEBCO:
                     if DEFAULT_GEBCO_PATH is None:
@@ -3446,7 +3319,8 @@ def main():
                 raise ValueError(reason)
             prepared = datetime.now(timezone.utc)
             snapshot['settings_prepared_at_utc'] = prepared.isoformat(timespec='microseconds')
-            data = json.dumps(snapshot, ensure_ascii=False, allow_nan=False,
+            envgeo_settings_compat.record_uploaded_filename(snapshot, envgeo_utils.get_uploaded_filename())
+            data = json.dumps(snapshot, ensure_ascii=False, allow_nan=False, indent=2,
                               default=lambda value: value.item()).encode('utf-8')
             envgeo_vertical_section_settings.validate(json.loads(data))
         except (ValueError, TypeError, OverflowError, OSError) as exc:

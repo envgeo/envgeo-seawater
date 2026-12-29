@@ -676,11 +676,26 @@ def main():
     # 他ページと同様、復元欄をアップロード欄の上に置く。
     restore_slot = st.sidebar.empty()
     # Shared session upload and editable role assignment / 共通セッションの読込と列の役割設定。
-    uploaded_df = envgeo_user_data.render_upload_panel("quick_visualizer", "Any numeric columns can be used for 2D/3D axes. Assign longitude, latitude, and depth below to enable the geographic 3D view.", clear_with_callback=True)
+    upload_controls = envgeo_user_data.sidebar_uploaded_data("quick_visualizer")
+    uploaded_df = envgeo_user_data.render_upload_panel(
+        "quick_visualizer",
+        "Any numeric columns can be used for 2D/3D axes. Assign longitude, latitude, "
+        "and depth below to enable the geographic 3D view.",
+        clear_with_callback=True,
+        container=upload_controls,
+    )
     original_uploaded_df = uploaded_df.copy(deep=True)
-    with restore_slot.container():
+    with envgeo_settings_compat.sidebar_load_settings(restore_slot, key="quick_visualizer_load_settings"):
         quick_settings.render_settings_inspection(original_uploaded_df, version)
-    uploaded_df = envgeo_user_data.render_column_controls(uploaded_df, {}, "quick_visualizer", optional_roles={"Longitude column (optional)": "Longitude_degE", "Latitude column (optional)": "Latitude_degN", "Depth column (optional)": "Depth_m"})
+    uploaded_df = envgeo_user_data.render_column_controls(
+        uploaded_df, {}, "quick_visualizer",
+        optional_roles={
+            "Longitude column (optional)": "Longitude_degE",
+            "Latitude column (optional)": "Latitude_degN",
+            "Depth column (optional)": "Depth_m",
+        },
+        container=upload_controls,
+    )
 
     # Keep uploaded-marker controls independent of the current data filter.
     # アップロード用マーカー設定は、現在のData filteringとは独立して表示する。
@@ -693,6 +708,7 @@ def main():
         marker_shape_default="Circle",
         marker_opacity_default=0.6,
         outline_width_default=0.1,
+        container=upload_controls,
     )
 
     _upl_to_combine = uploaded_df.copy() if not uploaded_df.empty else uploaded_df
@@ -1018,7 +1034,8 @@ def main():
         prepared = datetime.now(timezone.utc)
         snapshot["settings_prepared_at_utc"] = prepared.isoformat(timespec="microseconds")
         snapshot["code_sha256"] = quick_settings.code_fingerprints()
-        data = json.dumps(snapshot, ensure_ascii=False, allow_nan=False,
+        envgeo_settings_compat.record_uploaded_filename(snapshot, envgeo_utils.get_uploaded_filename())
+        data = json.dumps(snapshot, ensure_ascii=False, allow_nan=False, indent=2,
                           default=lambda value: value.item()).encode("utf-8")
         quick_settings.validate(json.loads(data))
     except (ValueError, TypeError, OverflowError, KeyError) as exc:

@@ -75,17 +75,15 @@ def render_settings_text(data, filename, *, key):
         )
 
 
-def render_settings_download(label, data, filename, *, key, include_text=False):
+def render_settings_download(label, data, filename, *, key):
     """Prepare a snapshot in a modal before allowing its download.
 
     準備した設定をダイアログ内で固定し、更新中の古いJSONの保存を防ぐ。
     """
-    prepare_label = 'Export current settings as JSON' if include_text else 'Prepare settings JSON'
-    if st.button(prepare_label, key=f'{key}_prepare'):
+    if st.button('Export current settings as JSON', key=f'{key}_prepare'):
         @st.dialog('Download prepared settings')
         def download_dialog():
             st.caption('This file contains the settings just prepared. Close this window to change settings.')
             st.download_button(label, data, file_name=filename, mime='application/json', key=key)
         download_dialog()
-    if include_text:
-        render_settings_text(data, filename, key=key)
+    render_settings_text(data, filename, key=key)

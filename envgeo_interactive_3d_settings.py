@@ -88,7 +88,7 @@ def validate(settings):
     データと選択列の照合は後続の別処理で行う。
     """
     required = {'format', 'version', 'source', 'fingerprint', 'upload', 'filters', 'display'}
-    optional = {'app_version', 'code_sha256', 'settings_prepared_at_utc'}
+    optional = {'app_version', 'code_sha256', 'settings_prepared_at_utc', 'uploaded_filename'}
     if not isinstance(settings, dict) or not required <= settings.keys() or set(settings) - required - optional:
         raise ValueError('Settings contain missing or unsupported fields.')
     if settings['format'] != FORMAT or type(settings['version']) is not int or settings['version'] != VERSION:

@@ -567,6 +567,8 @@ An automated pytest suite and GitHub Actions checks are complemented by manual
 browser, visual, and download checks. Automated tests do not cover every browser
 interaction or scientific interpretation.
 
+See the [validation summary](docs/validation_summary.md) for the checks performed, the software environment, and the limits of the findings.
+
 Experimental features are included for development purposes and may change in future versions. These features are clearly separated from the core functionalities.
 
 ---

@@ -234,23 +234,27 @@ def main():
     # -------------------------------------------------------------------------
 
     embedded = st.session_state.get(envgeo_utils.INTEGRATED_EMBEDDED_PAGE_KEY) == '04_[Interactive]_3D_4D_Visualizer.py'
+    upload_controls = envgeo_user_data.sidebar_uploaded_data('interactive_3d', embedded=embedded)
     uploaded_df = (envgeo_utils.get_uploaded_data() if embedded else
-                   envgeo_user_data.render_upload_panel('interactive_3d', 'Uploaded data can be explored in the interactive 3D and 4D views.',
-                                                       clear_with_callback=True))
+                   envgeo_user_data.render_upload_panel(
+                       'interactive_3d', 'Uploaded data can be explored in the interactive 3D and 4D views.',
+                       clear_with_callback=True, container=upload_controls,
+                   ))
     uploaded_original = uploaded_df.copy()
     if not embedded:
-        with restore_slot.container():
+        with envgeo_settings_compat.sidebar_load_settings(restore_slot, key="interactive_3d_load_settings"):
             settings_3d.render_settings_inspection(uploaded_original, version)
     uploaded_df = envgeo_user_data.render_column_controls(uploaded_df, {}, 'interactive_3d', optional_roles={
         'Longitude column (optional)': 'Longitude_degE', 'Latitude column (optional)': 'Latitude_degN',
         'Depth column (optional)': 'Depth_m',
-    })
+    }, container=upload_controls)
     uploaded_style = envgeo_user_data.render_marker_style_controls(
         uploaded_df, 'interactive_3d', marker_size_default=10,
         marker_size_min=1, marker_size_step=1,
         marker_options=['Diamond', 'Circle', 'Square', 'X'],
         enable_reference_match=True, outline_width_default=0.01,
         outline_width_step=0.01,
+        container=upload_controls,
     )
     (df1,
      sld_year_min, sld_year_max,
@@ -1906,7 +1910,8 @@ def main():
             prepared = datetime.now(timezone.utc)
             snapshot['settings_prepared_at_utc'] = prepared.isoformat(timespec='microseconds')
             snapshot['code_sha256'] = settings_3d.code_fingerprints()
-            data = json.dumps(snapshot, ensure_ascii=False, allow_nan=False,
+            envgeo_settings_compat.record_uploaded_filename(snapshot, envgeo_utils.get_uploaded_filename())
+            data = json.dumps(snapshot, ensure_ascii=False, allow_nan=False, indent=2,
                               default=lambda value: value.item()).encode('utf-8')
             settings_3d.validate(json.loads(data))
         except (ValueError, TypeError, OverflowError) as exc:

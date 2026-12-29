@@ -69,6 +69,22 @@ def test_app_version_metadata_is_available():
     assert envgeo_utils.version == envgeo_utils.APP_VERSION
 
 
+def test_page_heading_keeps_title_and_renders_smaller_version(monkeypatch):
+    calls = []
+    monkeypatch.setattr(envgeo_utils.st, "markdown", lambda body, **kwargs: calls.append((body, kwargs)))
+    envgeo_utils.page_heading("Data overlap check", "1.3.6.dev0")
+    assert calls[0][0].startswith("## Data overlap check ")
+    assert 'font-size:0.55em' in calls[0][0]
+    assert "(1.3.6.dev0)" in calls[0][0]
+
+
+def test_year_range_reports_unknown_only_when_years_are_unavailable(monkeypatch):
+    monkeypatch.setattr(envgeo_utils.st, "session_state", {"_envgeo_year_filter_unavailable": True})
+    assert envgeo_utils.format_year_filter_range(0, 0) == "Unknown"
+    monkeypatch.setattr(envgeo_utils.st, "session_state", {"_envgeo_year_filter_unavailable": False})
+    assert envgeo_utils.format_year_filter_range(2015, 2021) == "2015-2021"
+
+
 def test_apply_standard_map_layout_keeps_map_and_legend_inside_full_figure():
     fig = envgeo_utils.apply_standard_map_layout(go.Figure(), height=480)
 
@@ -1505,22 +1521,6 @@ def test_reverse_plotly_colormap_preserves_endpoints_and_default(label):
         assert [entry[1] for entry in reversed_scale] == [entry[1] for entry in reversed(normal)]
         assert [entry[0] for entry in reversed_scale] == pytest.approx([1-float(entry[0]) for entry in reversed(normal)])
     assert envgeo_utils.get_plotly_colormap('Depth_m', label) == original
-
-
-def test_year_range_reports_unknown_only_when_years_are_unavailable(monkeypatch):
-    monkeypatch.setattr(envgeo_utils.st, "session_state", {"_envgeo_year_filter_unavailable": True})
-    assert envgeo_utils.format_year_filter_range(0, 0) == "Unknown"
-    monkeypatch.setattr(envgeo_utils.st, "session_state", {"_envgeo_year_filter_unavailable": False})
-    assert envgeo_utils.format_year_filter_range(2015, 2021) == "2015-2021"
-
-
-def test_page_heading_keeps_title_and_renders_smaller_version(monkeypatch):
-    calls = []
-    monkeypatch.setattr(envgeo_utils.st, "markdown", lambda body, **kwargs: calls.append((body, kwargs)))
-    envgeo_utils.page_heading("Data overlap check", "1.3.6.dev0")
-    assert calls[0][0].startswith("## Data overlap check ")
-    assert 'font-size:0.55em' in calls[0][0]
-    assert "(1.3.6.dev0)" in calls[0][0]
 
 
 def test_uploaded_lowercase_year_and_day_are_standardized_without_overwriting():

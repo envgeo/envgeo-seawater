@@ -14,7 +14,7 @@ import pandas as pd
 import streamlit as st
 import envgeo_user_data
 import envgeo_utils
-from envgeo_settings_compat import app_version_status
+from envgeo_settings_compat import app_version_status, validate_uploaded_filename
 from envgeo_ts_settings import FILTER_KEYS, fingerprint
 
 # Stable format and view identifiers / 保存形式と図の識別子
@@ -105,7 +105,7 @@ def validate(settings):
     データと列の照合は後続の別処理で行う。
     """
     required = {'format', 'version', 'source', 'fingerprint', 'upload', 'filters', 'display'}
-    optional = {'app_version', 'code_sha256', 'settings_prepared_at_utc'}
+    optional = {'app_version', 'code_sha256', 'settings_prepared_at_utc', 'uploaded_filename'}
     if not isinstance(settings, dict) or not required <= settings.keys() or set(settings) - required - optional:
         raise ValueError('Settings contain missing or unsupported fields.')
     if settings['format'] != FORMAT or type(settings['version']) is not int or settings['version'] not in (1, VERSION):
@@ -114,6 +114,7 @@ def validate(settings):
         raise ValueError('Invalid data source.')
     if not _hash(settings['fingerprint']):
         raise ValueError('Invalid bundled-data fingerprint.')
+    validate_uploaded_filename(settings)
     app_version_status(settings.get('app_version'), '')
     code = settings.get('code_sha256')
     if code is not None and (not isinstance(code, dict) or any(not _name(k) or not _hash(v) for k, v in code.items())):
@@ -124,6 +125,7 @@ def validate(settings):
     filters = settings['filters']
     if not isinstance(filters, dict) or not FILTER_REQUIRED <= filters.keys() or set(filters) - FILTER_KEYS:
         raise ValueError('Saved filters are incomplete or unsupported.')
+    envgeo_utils.validate_missing_filter_settings(filters)
     for key in ('show', 'apply_reference_filters', 'uploaded_dataset_mode', 'include_uploaded_dataset', 'apply_upload_geography'):
         if key in filters and type(filters[key]) is not bool:
             raise ValueError(f'Invalid filter {key}.')

@@ -63,32 +63,33 @@ def test_upload_quality_values_and_year_filter(monkeypatch):
     ).encode()
     exports = {}
     download = st.download_button
+    prepare = envgeo_utils.render_prepared_export
 
     def capture_download(label, data, *args, **kwargs):
         if label == "Download upload quality report (CSV)":
             exports["quality"] = data
-        if label == "Download missing-value decisions (CSV)":
-            exports["decisions"] = data
         return download(label, data, *args, **kwargs)
 
+    def capture_prepared(label, data, *args, **kwargs):
+        if label == "Download missing-value decisions (CSV)":
+            exports["decisions"] = data
+        return prepare(label, data, *args, **kwargs)
+
     def csv_rows(key):
-        return list(csv.DictReader(StringIO(exports[key]().decode("utf-8-sig"))))
+        return list(csv.DictReader(StringIO(exports[key].decode("utf-8-sig"))))
 
     monkeypatch.setattr(st, "file_uploader", lambda label, **kwargs: Upload(content, "quality.csv")
                         if label == "Upload user data" else None)
     monkeypatch.setattr(st, "download_button", capture_download)
-    page = ROOT / "pages" / "32_Isotope_Hydrographic_Mapping.py"
-    app = AppTest.from_file(str(page), default_timeout=120).run()
-    next(w for w in app.sidebar.multiselect if w.label == "Choose datasets").set_value(["Uploaded data"])
-    next(b for b in app.button if b.label == "Apply settings!").click()
-    app.session_state["iso_map_upload_quality_panel"] = True
-    app.run()
+    monkeypatch.setattr(envgeo_utils, "render_prepared_export", capture_prepared)
+    app = AppTest.from_file(str(PAGE), default_timeout=120).run()
     assert not app.exception
     assert next(slider for slider in app.slider if slider.label == "Year").value == (2020, 2026)
     quality_panel = next(
         panel for panel in app.expander
         if panel.label == "Uploaded data quality (before filtering) — 7 flagged"
     )
+    assert quality_panel.proto.expanded is False
     assert any(item.value == "Quality-flagged rows: 7 / 9." for item in quality_panel.caption)
     quality = {row["SampleID"]: row for row in csv_rows("quality")}
     assert len(quality) == 7
@@ -108,8 +109,7 @@ def test_upload_quality_values_and_year_filter(monkeypatch):
 
     next(w for w in app.radio if w.label == "Unknown filter values").set_value(envgeo_utils.MISSING_FILTER_REQUIRE)
     next(w for w in app.multiselect if w.label == "Fields for the missing-value policy").set_value(["Year"])
-    next(b for b in app.button if b.label == "Apply settings!").click()
-    app.session_state["iso_map_upload_quality_panel"] = True
+    next(b for b in app.button if b.label == "Apply settings").click()
     app.run()
     assert not app.exception
     decisions = csv_rows("decisions")

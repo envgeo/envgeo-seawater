@@ -337,6 +337,7 @@ def main():
         st.session_state.get(envgeo_utils.INTEGRATED_EMBEDDED_PAGE_KEY)
         == "35_Custom_Parameter_Plot.py"
     )
+    upload_controls = envgeo_user_data.sidebar_uploaded_data("custom_plot", embedded=embedded_in_integrated)
     if embedded_in_integrated:
         uploaded_df = envgeo_utils.get_uploaded_data()
     else:
@@ -344,10 +345,11 @@ def main():
             "custom_plot",
             "Choose any two numeric columns for the X and Y axes.",
             clear_with_callback=True,
+            container=upload_controls,
         )
     uploaded_raw = uploaded_df.copy()
     if not embedded_in_integrated:
-        with restore_slot.container():
+        with envgeo_settings_compat.sidebar_load_settings(restore_slot, key="custom_plot_load_settings"):
             envgeo_custom_plot_settings.render_settings_inspection(uploaded_raw, version)
     uploaded_df = envgeo_user_data.render_column_controls(
         uploaded_df,
@@ -363,11 +365,13 @@ def main():
             "d18O column (optional)": "d18O",
             "dD column (optional)": "dD",
         },
+        container=upload_controls,
     )
     uploaded_style = envgeo_user_data.render_marker_style_controls(
         uploaded_df,
         "custom_plot",
         enable_reference_match=True,
+        container=upload_controls,
     )
 
     # =============================================================================
@@ -1430,7 +1434,8 @@ def main():
             prepared = datetime.now(timezone.utc)
             snapshot['settings_prepared_at_utc'] = prepared.isoformat(timespec='microseconds')
             snapshot['code_sha256'] = envgeo_custom_plot_settings.code_fingerprints()
-            data = json.dumps(snapshot, ensure_ascii=False, allow_nan=False,
+            envgeo_settings_compat.record_uploaded_filename(snapshot, envgeo_utils.get_uploaded_filename())
+            data = json.dumps(snapshot, ensure_ascii=False, allow_nan=False, indent=2,
                               default=lambda value: value.item()).encode('utf-8')
             envgeo_custom_plot_settings.validate(json.loads(data))
         except (ValueError, TypeError, OverflowError) as exc:

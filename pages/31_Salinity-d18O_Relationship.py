@@ -161,6 +161,7 @@ def main():
         st.session_state.get(envgeo_utils.INTEGRATED_EMBEDDED_PAGE_KEY)
         == "31_Salinity-d18O_Relationship.py"
     )
+    upload_controls = envgeo_user_data.sidebar_uploaded_data("sal_d18o", embedded=embedded_in_integrated)
     if embedded_in_integrated:
         uploaded_df = envgeo_utils.get_uploaded_data()
     else:
@@ -168,6 +169,7 @@ def main():
             "sal_d18o",
             "The salinity-d18O overlay requires salinity and d18O columns.",
             clear_with_callback=True,
+            container=upload_controls,
         )
     uploaded_raw = uploaded_df.copy()
     uploaded_df = envgeo_user_data.render_column_controls(
@@ -181,9 +183,10 @@ def main():
         # 異なる名前のアップロード水深列を明示的に対応付ける。
         optional_roles={"Depth column (optional)": "Depth_m"},
         color_column_key=UPLOAD_COLOR_CHOICE,
+        container=upload_controls,
     )
     if not embedded_in_integrated:
-        with restore_slot.container():
+        with envgeo_settings_compat.sidebar_load_settings(restore_slot, key="sal_d18o_load_settings"):
             sal_settings.render_restore(uploaded_raw, version)
     upload_color_source = st.session_state.get(UPLOAD_COLOR_CHOICE, envgeo_user_data.COLUMN_NOT_ASSIGNED)
     if upload_color_source != envgeo_user_data.COLUMN_NOT_ASSIGNED and upload_color_source in uploaded_df.columns:
@@ -193,6 +196,7 @@ def main():
         uploaded_df,
         "sal_d18o",
         enable_reference_match=True,
+        container=upload_controls,
     )
     # Keep the hint visible even when filters exclude uploaded rows.
     # フィルターでアップロード行が除外されても設定案内は表示する。
@@ -816,9 +820,9 @@ def main():
                     if plot_reg_lines:
                         x_line = [float(np.min(Xa)), float(np.max(Xa))]
                         ax.plot(x_line, np.poly1d(coef)(x_line), label='Regression: reference (unfiltered)', c=reference_regression_color, linestyle=reference_regression_line_style)
-                    reg_line = 'Reference (unfiltered):  y' + ' = ' + '{:.2f}'.format(coef[0]) + 'x ' +' + (' + '{:.2f}'.format(coef[1])
+                    reg_line = f'Reference (unfiltered): y = {coef[0]:.2f}x {coef[1]:+.2f}'
                     line_r = np.corrcoef(Xa, Ya)
-                    reference_equation = reg_line + ")   (R=" + '{:.2f}'.format(line_r[0,1])+', N=' + str(d_select_main_sum)+')'
+                    reference_equation = f'{reg_line}  (R={line_r[0, 1]:.2f}, N={d_select_main_sum})'
                     reference_regression_available = True
         
   
@@ -927,10 +931,10 @@ def main():
                         if plot_reg_lines:
                             x_line = [float(np.min(X_fit)), float(np.max(X_fit))]
                             ax.plot(x_line, np.poly1d(coef_add)(x_line), label='Regression: ' + regression_source_label, c=regression_color, linestyle=regression_line_style)
-                        reg_line_add = regression_source_label + ':  y' + ' = ' + '{:.2f}'.format(coef_add[0]) + 'x ' +' + (' + '{:.2f}'.format(coef_add[1])
+                        reg_line_add = f'{regression_source_label}: y = {coef_add[0]:.2f}x {coef_add[1]:+.2f}'
                         line_r_add = np.corrcoef(X_fit, Y_fit)
                         selected_regression_available = True
-                        selected_equation = reg_line_add + ")   (R=" + '{:.2f}'.format(line_r_add[0,1])+', N=' + str(d_select_add2_sum)+')'
+                        selected_equation = f'{reg_line_add}  (R={line_r_add[0, 1]:.2f}, N={d_select_add2_sum})'
                 
             else:
                 pass
@@ -967,6 +971,16 @@ def main():
             
             if selected_regression_available:
                 regression_notes.append((selected_equation, regression_color))
+                if sal_d18o_color_by != "Single color":
+                    # Explain color-based exclusions beside the fit. / 色分けによる除外を回帰式のそばに示す。
+                    color_note_label = {
+                        "d18O": "δ¹⁸O", "dD": "δD", "Temperature_degC": "water temperature",
+                    }.get(color_display_name, color_display_name)
+                    note = ("This fit excludes points omitted from the filtered scatter plot "
+                            f"because they have no valid {color_note_label} value.")
+                    if plot_all_data:
+                        note += " They may still appear in the unfiltered reference data."
+                    regression_notes.append((note, regression_color))
                 selected_stats = salinity_regression_statistics(X_fit, Y_fit, coef_add)
                 if selected_stats is None:
                     st.warning("Selected-data regression statistics could not be calculated. The data remain plotted.")
@@ -1454,7 +1468,8 @@ def main():
         filename = f"salinity_d18o_settings_{prepared.strftime('%Y%m%dT%H%M%S_%fZ')}.json"
         st.caption('The filename uses the settings preparation time in UTC.')
         try:
-            settings_json = json.dumps(saved, ensure_ascii=False, allow_nan=False, default=lambda value: value.item())
+            envgeo_settings_compat.record_uploaded_filename(saved, envgeo_utils.get_uploaded_filename())
+            settings_json = json.dumps(saved, ensure_ascii=False, allow_nan=False, indent=2, default=lambda value: value.item())
             sal_settings.validate(json.loads(settings_json))
         except (ValueError, TypeError) as exc:
             message = str(exc)

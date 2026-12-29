@@ -197,6 +197,20 @@ def test_sample_netcdf_bathymetry_land_cells_are_nan_not_zero(vs, monkeypatch):
     )
 
 
+def test_gebco_samples_at_the_requested_section_distances(vs, monkeypatch):
+    lon = np.array([130.0, 131.0, 132.0, 133.0])
+    lat = np.array([-1.0, 0.0, 1.0])
+    height = np.tile([-100.0, -200.0, -300.0, -400.0], (len(lat), 1))
+    monkeypatch.setattr(vs, "load_gebco_grid", lambda _: (lon, lat, height))
+
+    vertices = [[0.0, 130.0], [0.0, 133.0]]
+    # Uneven grid in a cropped equatorial section. / 赤道の断面の一部を不等間隔格子で確認する。
+    xi = 111.32 * np.array([0.25, 0.5, 1.5])
+    bottom = vs.sample_netcdf_bathymetry_along_section("unused", vertices, xi)
+
+    np.testing.assert_allclose(bottom, [125.0, 150.0, 250.0])
+
+
 # ---------------------------------------------------------------------------
 # densify_section_line: must stay finite even for a near-polar reference
 # latitude, matching the guard already used in suggest_default_section_vertices.
@@ -210,40 +224,95 @@ def test_densify_section_line_handles_near_polar_reference_latitude(vs):
     assert np.isfinite(lat).all()
 
 
-# ---------------------------------------------------------------------------
-# interpolate_section_grid: now returns (z_grid, extrapolated_mask), and
-# must still fall back safely on collinear target-parameter geometry.
-# ---------------------------------------------------------------------------
-
-
-def test_interpolate_section_grid_returns_mask_and_survives_collinear_points(vs):
-    df_section = pd.DataFrame(
-        {
-            "SectionDistance_km": [0.0, 10.0, 20.0, 30.0, 40.0],
-            "Depth_m": [0.0, 0.0, 0.0, 0.0, 0.0],  # collinear: constant depth
-            "d18O": [0.1, 0.2, 0.15, 0.25, 0.3],
-        }
-    )
+def test_linear_section_interpolation_leaves_collinear_samples_unfilled(vs):
+    section = pd.DataFrame({
+        "SectionDistance_km": [0.0, 10.0, 20.0, 30.0, 40.0],
+        "Depth_m": [0.0] * 5,
+        "d18O": [0.1, 0.2, 0.15, 0.25, 0.3],
+    })
     x_grid, y_grid = np.meshgrid(np.linspace(0.0, 40.0, 5), np.linspace(0.0, 10.0, 5))
 
-    z_grid, extrapolated_mask = vs.interpolate_section_grid(df_section, "d18O", x_grid, y_grid)
+    grid = vs.interpolate_section_grid(section, "d18O", x_grid, y_grid)
 
-    assert z_grid.shape == x_grid.shape
-    assert extrapolated_mask.shape == x_grid.shape
-    assert extrapolated_mask.dtype == bool
-    # Every row except y=0 is far from any sample (all samples sit at
-    # Depth_m=0), so nearest-neighbor extrapolation must dominate there.
-    assert extrapolated_mask[1:, :].any()
-    assert extrapolated_mask.all()
-    assert "entire section" in vs.section_extrapolation_notice(extrapolated_mask, bool(extrapolated_mask.all()))
+    assert grid.shape == x_grid.shape
+    assert np.isnan(grid).all()
 
 
-def test_extrapolation_notice_distinguishes_partial_and_nearest_only(vs):
-    assert vs.section_extrapolation_notice(np.zeros((2, 2), dtype=bool), False) is None
-    assert vs.section_extrapolation_notice(np.array([[True, False]]), False) is None
-    # The original grid can be nearest-only even after bottom masking hides cells.
-    entire = vs.section_extrapolation_notice(np.array([[True, False]]), True)
-    assert "entire section" in entire
+def test_section_smoothing_preserves_interpolation_and_seafloor_masks(vs):
+    interpolated = np.array([
+        [0.0, 1.0, np.nan],
+        [2.0, 3.0, np.nan],
+        [np.nan, np.nan, np.nan],
+    ])
+    depths = np.array([0.0, 10.0, 20.0])
+    bottom = np.array([5.0, np.nan, np.nan])
+
+    grid = vs.prepare_section_grid(interpolated, depths, bottom, smoothness=1.0)
+
+    np.testing.assert_array_equal(np.isfinite(grid), [
+        [True, True, False],
+        [False, True, False],
+        [False, False, False],
+    ])
+    assert np.nanmin(grid) >= 0.0
+    assert np.nanmax(grid) <= 3.0
+
+
+@pytest.fixture(scope="module")
+def tsushima_yk1608_projected(vs):
+    """Recreate the audited A–B section. / 同梱データから検証時のA–B断面を再現する。"""
+    workbook = ROOT / "dataset" / "01_ECS_JAPAN_SEA_Kodam_et_al_2024.xlsx"
+    observations = pd.read_excel(workbook)
+    selected = observations.loc[
+        observations["Transect"].eq("Tsushima")
+        & observations["Cruise"].str.strip().eq("YK1608")
+    ].dropna(subset=["Longitude_degE", "Latitude_degN", "Depth_m", "d18O"])
+    vertices = vs.suggest_default_section_vertices(selected)
+    section, length_km, _ = vs.project_points_to_polyline(selected, vertices, 50)
+    assert len(selected) == 72
+    assert len(section) == 28
+    assert length_km == pytest.approx(339.525, abs=0.001)
+    return section, vertices
+
+
+@pytest.mark.parametrize(
+    ("day", "sample_count", "finite_count"),
+    [(None, 28, 2226), (7, 18, 4270)],
+    ids=["cruise", "september-7"],
+)
+def test_tsushima_yk1608_linear_contours_stay_inside_the_sample_hull(
+    vs, tsushima_yk1608_projected, day, sample_count, finite_count,
+):
+    section, vertices = tsushima_yk1608_projected
+    if day is not None:
+        section = section.loc[
+            section["Year"].eq(2016) & section["Month"].eq(9) & section["Day"].eq(day)
+        ]
+    assert len(section) == sample_count
+    distance = section["SectionDistance_km"]
+    xi = np.linspace(distance.min(), distance.max(), 70)
+    yi = np.linspace(0, section["Depth_m"].max(), 70)
+    x_grid, y_grid = np.meshgrid(xi, yi)
+    interpolated = vs.interpolate_section_grid(section, "d18O", x_grid, y_grid)
+    bottom = vs.sample_netcdf_bathymetry_along_section(vs.DEFAULT_GEBCO_PATH, vertices, xi)
+    assert np.isfinite(bottom).any()
+    expected_support = np.isfinite(interpolated) & ~(y_grid > bottom)
+    assert np.count_nonzero(expected_support) == finite_count
+
+    for smoothness in (0.0, 1.0):
+        grid = vs.prepare_section_grid(interpolated, yi, bottom, smoothness)
+        np.testing.assert_array_equal(np.isfinite(grid), expected_support)
+        observations = section["d18O"]
+        assert np.nanmin(grid) >= observations.min() - 1e-12
+        assert np.nanmax(grid) <= observations.max() + 1e-12
+        figure = vs.create_section_plot(
+            grid, xi, yi, section, "d18O", -5, 2,
+            bottom_profile=bottom, display_depth_max=float(yi.max()),
+        )
+        contour = next(trace for trace in figure.data if trace.type == "contour")
+        np.testing.assert_array_equal(contour.z, grid)
+        assert contour.connectgaps is False
+        assert all(trace.name != "Extrapolated (low confidence)" for trace in figure.data)
 
 
 # ---------------------------------------------------------------------------
@@ -457,12 +526,11 @@ def test_build_station_profile_trace_cruise_alone_is_not_a_sufficient_identifier
 
 
 # ---------------------------------------------------------------------------
-# create_section_plot: the extrapolation overlay must be additive and must
-# not disturb the existing "uploaded trace drawn last" contract.
+    # Draw upload markers last. / アップロードの観測点を最後に描く。
 # ---------------------------------------------------------------------------
 
 
-def test_create_section_plot_extrapolation_overlay_keeps_uploaded_trace_last(vs):
+def test_create_section_plot_keeps_uploaded_trace_last(vs):
     points = pd.DataFrame(
         {
             "SectionDistance_km": [0.0, 1.0],
@@ -482,8 +550,6 @@ def test_create_section_plot_extrapolation_overlay_keeps_uploaded_trace_last(vs)
         "color_mode": "Single color",
         "color": "#ff0000",
     }
-    extrapolated_mask = np.array([[True, False], [False, True]])
-
     figure = vs.create_section_plot(
         z_grid=[[0.1, 0.2], [0.1, 0.2]],
         xi=[0.0, 1.0],
@@ -494,14 +560,12 @@ def test_create_section_plot_extrapolation_overlay_keeps_uploaded_trace_last(vs)
         z_max=1.0,
         uploaded_points=points,
         uploaded_style=style,
-        extrapolated_mask=extrapolated_mask,
     )
 
     assert figure.data[-1].name == "Uploaded data"
-    assert any(trace.name == "Extrapolated (low confidence)" for trace in figure.data)
 
 
-def test_create_section_plot_without_extrapolation_mask_is_unchanged(vs):
+def test_create_section_plot_keeps_section_trace_first(vs):
     points = pd.DataFrame(
         {
             "SectionDistance_km": [0.0, 1.0],
@@ -1456,10 +1520,7 @@ def test_seafloor_controls_hide_and_restore_selected_source(caplog):
     app.run(timeout=60)
     source = next(item for item in app.selectbox if item.label == "Bathymetry source")
     assert source.value == "Built-in GEBCO"
-    fill = next(item for item in app.slider if item.label == "Bottom fill limit below deepest data (m)")
-    assert fill.value == 250.0
     source.select("Observed deepest samples")
-    fill.set_value(420.0)
     app.run(timeout=60)
     next(item for item in app.checkbox if item.label == "Show seafloor").uncheck()
     app.run(timeout=60)
@@ -1471,9 +1532,8 @@ def test_seafloor_controls_hide_and_restore_selected_source(caplog):
     app.run(timeout=60)
     assert not app.exception
     assert next(item for item in app.selectbox if item.label == "Bathymetry source").value == "Observed deepest samples"
-    assert next(item for item in app.slider if item.label == "Bottom fill limit below deepest data (m)").value == 420.0
+    assert not any(item.label == "Bottom fill limit below deepest data (m)" for item in app.slider)
     assert not any("vertical_section_bathy_source" in record.message and "default value" in record.message for record in caplog.records)
-    assert not any("vertical_section_bottom_fill_limit" in record.message and "default value" in record.message for record in caplog.records)
 
 
 def test_default_section_uses_dense_local_stations_not_remote_outliers(vs):
