@@ -23,6 +23,8 @@ are in [`dataset_redistribution_audit.md`](dataset_redistribution_audit.md),
 [`provenance_inventory.md`](provenance_inventory.md), and
 [`external_dataset_workbook_notes.md`](external_dataset_workbook_notes.md).
 
+The development collection includes ship-based Tsugaru Strait records in Around Japan and Global, and CISE-LOCEAN V6 in Global. Cite the primary JAMSTEC dataset for Wakita. Confirmation of the GitHub and wheel distribution scope is planned. Retain the dataset citation, CC BY 4.0 notice and description of changes for CISE V6. [Wakita et al. (2023), JAMSTEC](https://doi.org/10.17596/0002745) · [CISE-LOCEAN V6, SEANOE](https://doi.org/10.17882/71186) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [Dataset version register](../dataset/README.md)
+
 The tracked `local_data/user_data.xlsx` workbook is a project-created,
 zero-row public template. It is not a measurement dataset.
 

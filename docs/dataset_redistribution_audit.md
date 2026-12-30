@@ -2,12 +2,12 @@
 
 **Status:** release-evidence audit, initially reviewed 2026-09-25,
 workbook/package scope rechecked 2026-09-30, and derived-asset records
-verified 2026-10-03. This is a release-planning record, not legal advice. It supplements the concise
+verified 2026-10-03. The development additions of Wakita and CISE-LOCEAN V6 were recorded on 2026-12-30. This is a release-planning record, not legal advice. It supplements the concise
 [`provenance_inventory.md`](provenance_inventory.md).
 
 ## Purpose and release rule
 
-EnvGeo-Seawater currently reads several consolidated workbooks from
+EnvGeo-Seawater currently reads consolidated workbooks and CSVs from
 `dataset/`.  A source being downloadable, cited, or visible in a public
 repository does **not** by itself establish that the derived workbook may be
 redistributed in a Git repository, Python wheel, Zenodo archive, or another
@@ -17,10 +17,8 @@ The project policy is to retain the current scholarly-use approach: identify
 the dataset DOI or canonical source, cite it as requested, record access date
 and transformations, and do not present third-party data as project-owned.
 This audit does not call for removing the currently cited public workbooks. No
-additional provider enquiry is planned before public release or manuscript
-submission. A future installed-package or Zenodo design must preserve this
-metadata and revisit an item only if an explicit restriction, reviewer concern,
-or rights-holder request arises.
+general enquiry is planned for the established sources below. Check the terms
+and scope of distribution of each new source separately.
 
 ### Recorded current-distribution decision for NASA GISS and CoralHydro2k
 
@@ -38,9 +36,9 @@ notes, Zenodo archive, or public documentation. Reconsider the decision only
 if an explicit restriction, a rights-holder request, or a concrete reviewer
 concern arises.
 
-### Current package-data decision (2026-09-28)
+### Historical package-data decision (2026-09-28)
 
-All current `dataset/*.xlsx` workbooks are included in the EnvGeo-Seawater
+All `dataset/*.xlsx` workbooks at that date were included in the EnvGeo-Seawater
 package. This is the project's documented scholarly-use distribution decision
 for the current cited, public data collection. Each workbook must retain its
 source citation, DOI or canonical source where available, access date, and
@@ -74,7 +72,7 @@ not wheel, GitHub Release, or Zenodo inputs.
 | Natural Earth land and derived coastline CSVs | Natural Earth states that its data are public domain. Natural Earth 50m land is documented separately; 50m/110m CSV intermediates, output checksums, and numerical correspondence were verified 2026-10-03. | Retain credit, intermediate-file record, and output checksums. Original raw-download checksums were not retained. | Included under the documented public-domain source record. |
 | Derived `bathymetry/GEBCO_2025_6min.nc` | GEBCO states that the Grid is public domain and allows redistribution subject to attribution, disclaimer, and non-navigation terms. NetCDF history, retained generator, grid dimensions, and output checksum were verified 2026-10-03. | Retain the GEBCO 2025 citation, disclaimer, non-navigation notice, generator, and output checksum. Original input-grid checksum was not retained. | Included under the documented GEBCO source record. |
 | `01_ECS_JAPAN_SEA_Kodam_et_al_2024.xlsx` | Publication DOI/citation, analytical record, current row count, and output checksum are recorded. | Preserve the source location, version/access date when available, citation, and transformation record. | Included in the current package under the documented scholarly-use policy. |
-| `11_AROUND_JAPAN_PUB_20260305.xlsx` | Four regional source labels, citations, current row count, and output checksum are recorded. | Preserve the row/source mapping, citations, and transformations for contributing records. | Included in the current package under the documented scholarly-use policy. |
+| `11_AROUND_JAPAN_PUB_v03_20261229.xlsx` | 419 rows matching the original v01 workbook. Four regional source labels, citations, current row count, and output checksum are recorded. | Preserve the row/source mapping, citations, and transformations for contributing records. | Included in the current package under the documented scholarly-use policy. |
 | `71_GLOBA_NASA_20260226.xlsx` | `data_text/NASA_references.md` records the GISS reference URL, database v1.22 citation, source URL, and access date **2026-03-01**. `external_dataset_workbook_notes.md` records the 25,514-row comparison, schema labels, and `Transect = Nasa_database`. | Retain the source/version/access record, the `Transect` convention, and the change record. Review only if an explicit restriction, reviewer concern, or rights-holder request arises. | Retain current scholarly-use distribution with citation; do not represent it as project-owned. |
 | `71_GLOBAL_Atwood_et_al_2026_v02.xlsx` | `data_text/CoralHydro2_references.md` records the NCEI study URL, project DOI, cited Atwood et al. reference, and access date **2026-03-16**. `external_dataset_workbook_notes.md` records the 18,598-row comparison, source-column mapping, the 2026-10-06 short-reference completion, `Transect` field, and date-format representation. | Retain the DOI, source/access record, requested citation, and change record. Review any study-specific restriction if it is identified. | Retain current scholarly-use distribution with citation; do not represent it as project-owned. |
 | `72_GLOBAL_RECENT_REPORTS_20260302.xlsx` | It is a 35-row project compilation currently labelled Sakamoto et al. (2022); its current output checksum is recorded. | Preserve its row/source mapping, citations, and transformations for report-derived records. | Included in the current package under the documented scholarly-use policy. |
@@ -129,16 +127,27 @@ machine- and human-readable record for each source:
 6. Recorded scholarly-use decision and any restriction or escalation path that
    becomes relevant.
 
+## Development additions and distribution evidence (2026-12-30)
+
+| Source and package scope | Distribution evidence and follow-up | Information to retain with the distribution |
+|---|---|---|
+| Wakita et al. (2023), *Ship-based Time-series Data at the Tsugaru Strait*, JAMSTEC. The April 4, 2025 update supplies `12_Wakita_Tsugaru_20250404.csv`, with 1,604 records in Around Japan and Global. | Secondary use in the visualization database has been approved in principle. Confirm the scope of CSV distribution on GitHub and inclusion in the wheel as a precaution. Record the scope for sdist and Zenodo if those artifacts include the data. | Primary JAMSTEC citation and DOI, source row numbers, reported values, flags and reasons for holds. Seven US476/OS1 rows with unconfirmed longitude are held out. Two salinity values and three depth values are held only for analysis of the affected fields. This addition covers ship-based observations. [JAMSTEC dataset](https://doi.org/10.17596/0002745) |
+| waterisotopes-CISE-LOCEAN (2026), *Water isotopes of sea water analyzed since 1998 at LOCEAN*, SEANOE, V6 file 133142. Global includes 15,566 records in `73_CISE_LOCEAN_V6_133142.csv`. | The saved DataCite metadata records CC BY 4.0 for the dataset. Give credit, link the licence and indicate adaptations when redistributing. | Record schema normalization, pressure-to-depth conversion, preservation of source row identifiers and reported and pre-adjustment values and flags, four held rows with conflicting dates, and the hold on δ¹⁸O and d-excess only for Ovide2016 source row 1928. [SEANOE dataset](https://doi.org/10.17882/71186) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `73_CISE_LOCEAN_V6_priority_pairs.csv` | EnvGeo's reviewed crosswalk between the older source records and V6. | Global gives V6 priority in the 27 pairs with strong provenance evidence. The source workbook retains the CoralHydro2k rows for inspection in Data Overlap Check. Original sample IDs remain unconfirmed. |
+
+**CISE-LOCEAN primary-source check (2026-12-30).** The saved DataCite record for the dataset DOI confirms the provider, 2026 citation year, SEANOE publisher and CC BY 4.0. The local copy of the original SEANOE file `133142.csv` contains **15,570 source records** (SHA-256 `98c404b703f0cbee9162ba99b64401106e1dbfcc74375292f30c30a5bf40594e`), of which 15,566 are bundled after the four date holds. The version field in the saved DataCite record is empty. The V6 label and file number follow the SEANOE distribution record. On 2026-12-28, the SEANOE download labelled `Wisotopes-V6 in CSV format (1998-2025 data)` (file 133142) matched the retained original byte for byte, and the SEANOE record displayed CC BY 4.0. The retained file still matches the SHA-256 recorded in that check. The live page could not be retrieved on 2026-12-30. Cite the dataset DOI for V6 and the 2022 article for the methods. [SEANOE primary record](https://www.seanoe.org/data/00600/71186/) · [DataCite DOI metadata](https://api.datacite.org/dois/10.17882/71186) · [Reverdin et al. (2022)](https://doi.org/10.5194/essd-14-2721-2022)
+
+The development package explicitly lists these three CSVs and the current regional workbook, `11_AROUND_JAPAN_PUB_v03_20261229.xlsx`. A prior development wheel and sdist contained byte-identical copies of the three CSVs. Record archive contents and source permissions separately. Keep archived source and superseded files and private correspondence out of release artifacts. See the [dataset version register](../dataset/README.md) and [provenance inventory](provenance_inventory.md).
+
 ## Recommended release sequence
 
 1. Maintain this evidence package for the project-owned and regional workbooks;
    add source-level detail when a workbook is changed or a new source is added.
 2. Retain DOI/source, access-date, citation, and transformation records for
-   each third-party source. Do not make additional enquiries before release or
-   manuscript submission unless a concrete issue requires it.
-3. Keep the selected full-data scholarly-use package scope: all current
-   `dataset/*.xlsx` workbooks remain included, with source citations and
-   provenance records retained per source.
+   each third-party source. Confirm any unresolved channel-specific distribution
+   scope.
+3. Check the explicit list of workbooks and CSVs and their source citations and
+   provenance in the artifacts for each distribution channel.
 4. Record this mode in `pyproject.toml` package-data declarations,
    README installation instructions, release notes, and Zenodo metadata.
 

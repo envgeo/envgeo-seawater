@@ -2,9 +2,19 @@
 
 [日本語版](release_metadata_draft_Japanese.md)
 
-This is a record of the final GitHub Release and Zenodo archive for v1.3.5.
+This document contains a draft for the next release and the historical v1.3.5 record.
 
-## Core metadata
+## Draft description for the next release (development build `1.3.7.dev0`)
+
+EnvGeo-Seawater is an interactive Python and Streamlit application for seawater isotope and hydrographic data. The current development build loads 2,222 records in EnvGeo Dataset, 4,245 in EnvGeo + Around Japan, and 63,931 in EnvGeo + Global. These selections share observations.
+
+The integration adds 1,604 ship-based Tsugaru Strait records to Around Japan and Global, and 15,566 CISE-LOCEAN V6 records to Global. Global gives V6 priority in 27 reviewed pairs with the older version. The source code is MIT-licensed. Cite and distribute the data under their source-specific terms. [Wakita et al. (2023), JAMSTEC](https://doi.org/10.17596/0002745) · [CISE-LOCEAN V6, SEANOE](https://doi.org/10.17882/71186) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [Redistribution audit](dataset_redistribution_audit.md)
+
+Record the stable version, tag, commit, publication date and version DOI once the stable release is finalized.
+
+## Published v1.3.5 record
+
+### Core metadata
 
 | Field | Draft value |
 |---|---|
@@ -22,7 +32,7 @@ This is a record of the final GitHub Release and Zenodo archive for v1.3.5.
 | Concept DOI (all versions) | <https://doi.org/10.5281/zenodo.23117783> |
 | Zenodo record | <https://zenodo.org/records/23428743> |
 
-## Short description
+### Short description
 
 EnvGeo-Seawater is an interactive Python and Streamlit platform for exploring
 seawater isotope and hydrographic data. It integrates approximately 50,000
@@ -32,19 +42,19 @@ collection (primary reference: Kodama et al. 2024). The application supports map
 salinity–isotope relationships, T–S diagrams, depth profiles, vertical
 sections, and session-only comparison with user-supplied data.
 
-## Keywords
+### Keywords
 
 `seawater isotopes`; `oceanography`; `hydrography`; `stable isotopes`; `data
 visualization`; `Streamlit`; `Python`
 
-## Stable-release scope
+### Stable-release scope
 
 The stable public repository contains pages 03, 04, 05, 31, 32, 34, 35, 37,
 53, and historical archive page 80. Development pages 90 and 91, and the
 local diagnostic Page 99, are excluded from the stable release, its wheel,
 GitHub Release, and Zenodo archive.
 
-## Finalization steps
+### Finalization steps
 
 1. Create the final commit and confirm its GitHub Actions CI result.
 2. Tag that exact stable commit as `v1.3.5`.

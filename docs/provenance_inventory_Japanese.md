@@ -80,3 +80,13 @@ bit-for-bitで再構成できると主張するものではない。
 ## パッケージ化の判断点
 
 海岸線、Natural Earth、GEBCO、ゼロ値User Excelには、公開用の出典・fingerprint記録がある。現在のwheelは、選択した学術利用packageの範囲として現行の全`dataset/*.xlsx` workbookを含める。各workbookでは出典帰属を維持し、同梱は所有関係を移転するものでも、将来追加するデータセットの取扱いを決めるものでもない。出典単位の来歴記録を維持・整備し、新たな明示的制限、権利者からの要請、または具体的な査読上の懸念が生じた場合だけ見直す。この一覧は、T–S Stage 2のデータ来歴監査の出発点でもある。
+
+## 開発版で追加した独立CSV（2026-12-30）
+
+以下は現行ファイルの来歴と出力チェックサム。配布範囲の確認状況と保留・変換の詳細は[再配布監査](dataset_redistribution_audit_Japanese.md)を参照。
+
+| ファイル | 行数 | 来歴・用途 | SHA-256 |
+|---|---:|---|---|
+| `12_Wakita_Tsugaru_20250404.csv` | 1,604 | JAMSTECの2025-04-04更新の船舶観測。Around Japan・Global。 [Wakita et al. (2023)](https://doi.org/10.17596/0002745) | `7f30af2256e5c3bb52cf7c38b8a225fa8e71f8116b7c0e49965dadeceeafa244` |
+| `73_CISE_LOCEAN_V6_133142.csv` | 15,566 | SEANOEのV6ファイル133142に由来。Global。 [CISE-LOCEAN V6](https://doi.org/10.17882/71186) | `db1204b94f2fd8fc9ce3d3868fe4255a4bd2c3cde33acff38a22200bfac173cf` |
+| `73_CISE_LOCEAN_V6_priority_pairs.csv` | 27 | EnvGeoの版間対応表。GlobalでV6を優先する照合済みの組。 | `2766ecd8c7e5adc52d93fd8508b5f17f10caa4f006331dbb416d437b90278b00` |

@@ -9,6 +9,13 @@
 
 ## 1. ローカル環境
 
+### 次回リリース候補（開発版 `1.3.7.dev0`）
+
+- [x] 開発版の収録件数（EnvGeo Dataset 2,222、Around Japan 4,245、Global 63,931）、Wakita 1,604件とCISE-LOCEAN V6 15,566件の収録先、Globalの27組のV6優先を日英の説明案に記録した。[メタデータ案](release_metadata_draft_Japanese.md)
+- [x] `caa8ad0` はPython 3.10／Streamlit 1.55.0とPython 3.12／Streamlit 1.63.0でテストとwheel確認が通過。開発用CloudでMappingのコンター、設定JSON・TXTの一致とJSON復元を確認した。[CI #140](https://github.com/envgeo/envgeo-seawater/actions/runs/52699397128)
+- [ ] WakitaのGitHub・wheelでの配布範囲を念のため確認し、sdist・Zenodoなど該当する配布先の扱いを記録する。CISE V6のCC BY 4.0帰属表示、版・DOI・変更内容を配布物ごとに確認する。[再配布監査](dataset_redistribution_audit_Japanese.md)
+- [ ] 正式版の候補が確定したらclean checkoutからwheel・sdistを作り、CSV3ファイル、引用、日英マニュアルとスクリーンショットの収録、および原本・旧版・内部資料の非同梱を確認する。正式版のCI・Cloud・公開ページで改めて確認する。
+
 ### v1.3.6の公開記録
 
 - [x] 確認済みの正式版commit `43607fbe28cb51c32d26c9744b8a59fa38c46511`を、
@@ -168,7 +175,7 @@ pytest
 - [x] 引用・データソースの案内が理解できることを確認した。
 - [x] 精査済みmanualを基に、図付きの英日静的ドキュメントwebsiteを作成した。安定版の公開範囲だけを説明し、private path、個人データ、token、内部記録を含めないことを確認した。
 - [x] GitHub Pagesでドキュメントwebsiteを公開し、公開URL、navigation、図、linkを確認した：<https://envgeo.github.io/seawater_map/>。
-- [ ] 安定版URL、release version、公開ページ範囲、ドキュメントURL、Zenodo DOIが確定した後に、研究室websiteを更新する。安定版`seawater_map`の説明と一致させ、NASA GISSとPAGES CoralHydro2kを含む引用付き約50,000件のデータ、ユーザーデータのアップロード／プロット機能を記載する。旧いversion番号、DOIの保留表現、安定版から除外したページの説明を残さない。
+- [ ] 安定版URL、release version、公開ページ範囲、ドキュメントURL、Zenodo DOIが確定した後に、研究室websiteを更新する。安定版`seawater_map`の説明と一致させ、対象となる正式版で確認した件数と出典、ユーザーデータのアップロード／プロット機能を記載する。旧いversion番号、DOIの保留表現、安定版から除外したページの説明を残さない。
 
 ## 10. GitHub Release準備
 

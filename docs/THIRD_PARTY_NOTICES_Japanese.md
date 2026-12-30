@@ -19,6 +19,8 @@ EnvGeo-Seawaterのソースコードには、repositoryの[`LICENSE`](../LICENSE
 [`provenance_inventory_Japanese.md`](provenance_inventory_Japanese.md)、
 [`external_dataset_workbook_notes_Japanese.md`](external_dataset_workbook_notes_Japanese.md)を参照してください。
 
+開発版では、津軽海峡の船舶観測をAround Japan・Globalに、CISE-LOCEAN V6をGlobalに収録します。WakitaはJAMSTECの一次引用とDOIを使用し、GitHub・wheelでの配布範囲は確認予定です。CISE V6はCC BY 4.0で、データセットの引用・ライセンス・変更内容を維持します。[Wakita et al. (2023), JAMSTEC](https://doi.org/10.17596/0002745) · [CISE-LOCEAN V6, SEANOE](https://doi.org/10.17882/71186) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [データ版一覧](../dataset/README_Japanese.md)
+
 追跡対象の`local_data/user_data.xlsx`は、プロジェクトが作成したゼロ行の公開templateであり、測定データではありません。
 
 ## 地理空間資産

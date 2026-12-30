@@ -62,7 +62,7 @@ The static map **Legend** controls let you show or hide the legend and choose it
 
 ## Saving and Restoring Settings
 
-1. After changing filters, select **Apply settings** and wait for the page to finish updating. Under **Save mapping settings**, select **Prepare settings JSON**, then download the prepared file. The filename includes the preparation time in UTC.
+1. After changing filters, select **Apply settings** and wait for the page to finish updating. Under **Save mapping settings**, select **Export current settings as JSON**, then download the prepared file. The filename includes the preparation time in UTC.
 2. If the settings used an upload, first upload the original CSV or Excel file. Select the JSON under **Restore mapping settings (JSON)** in the sidebar. Compatible settings are applied automatically once; remove and select the JSON again to reapply them.
 
 The JSON records the data selection and filters, map type and parameter, static-map extent, colors, legend and colorbar, location-map style, and uploaded-data column assignments and marker appearance. It records fingerprints and app-version and code information, but **does not include the original data**. Keep the original file: changes to values, columns, column order or row order may prevent restoration.
@@ -72,6 +72,20 @@ Invalid settings, unavailable columns or datasets, mismatched data, or filters s
 Removing uploaded data can change upload-dependent map settings, including the selected color column and column assignments. To restore them, reload the original data, remove the selected JSON, and select it again.
 
 The contour grid and image are not stored in JSON. A restored Contour Map is recalculated from the current data and code using the saved settings. The static-map extent affects the interpolation grid. A different app version or code is reported; results can also differ with dependencies. A data-match message does not compare the current filters or map settings. Interactive location-map zoom, pan and legend toggles are not saved.
+
+### Edit filters after restoring JSON
+
+Mapping applies a compatible JSON once. You can then edit the usual filters and select **Apply settings**. The restored ranges remain in effect until you change them.
+
+1. Add a source under **Reference / Citation** and select **Apply settings**. If the current filters exclude every observation from the newly selected source and widening can recover some, an explanation appears immediately below the observation count.
+2. Open **Review filters to widen**. The panel shows the current and proposed values. Choose only the conditions you want to change in **Filters to widen**, then select **Widen selected filters (+… observations)**. The button shows how many observations from the added source can be recovered with that selection.
+3. Use **Undo widening** to restore the preceding filters while keeping the added source selected. To save the updated observations as CSV, open **Filtered reference dataset (CSV)** and prepare the CSV again after each change.
+
+![Mapping after adding Horikawa. The count remains 873 and the panel lists six filters that can recover 83 observations.](../assets/images/mapping_json_restore_filter_review.png)
+
+*Development Cloud example. A legacy Wakita JSON restores 873 rows at 0–50 m. Adding Horikawa initially leaves the count at 873. Widening the cruise/area/transect, longitude, latitude, salinity, δ¹⁸O, and water temperature filters gives 956 rows at the same depth. Undo returns to 873.*
+
+To save a readable record, open **Current settings (text)**, choose **Prepare settings text**, and then **Download settings (TXT)**. Use the JSON export for restoration.
 
 **Exclude NASA GISS (X) from contour interpolation** is on by default. When a saved JSON predates this option, the restore panel explains that the default ON was applied. This can change the contours that were drawn when the file was saved. To include these observations in interpolation, turn the option off in **Static map controls**. A JSON file with an explicit value restores that value.
 

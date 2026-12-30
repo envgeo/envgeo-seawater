@@ -130,3 +130,13 @@ dataset. Preserve and complete source-level provenance records, and reassess
 only when a new explicit restriction, rights-holder request, or concrete
 reviewer concern arises. This inventory is also the starting point for the
 Stage 2 T–S data provenance audit.
+
+## Independent CSVs added to the development collection (2026-12-30)
+
+Source and output fingerprints for the current files. See the [redistribution audit](dataset_redistribution_audit.md) for distribution scope, transformations and holds.
+
+| File | Records | Provenance and scope | SHA-256 |
+|---|---:|---|---|
+| `12_Wakita_Tsugaru_20250404.csv` | 1,604 | April 4, 2025 update of the JAMSTEC ship-based series. Around Japan and Global. [Wakita et al. (2023)](https://doi.org/10.17596/0002745) | `7f30af2256e5c3bb52cf7c38b8a225fa8e71f8116b7c0e49965dadeceeafa244` |
+| `73_CISE_LOCEAN_V6_133142.csv` | 15,566 | SEANOE V6 file 133142. Global. [CISE-LOCEAN V6](https://doi.org/10.17882/71186) | `db1204b94f2fd8fc9ce3d3868fe4255a4bd2c3cde33acff38a22200bfac173cf` |
+| `73_CISE_LOCEAN_V6_priority_pairs.csv` | 27 | EnvGeo crosswalk listing the reviewed pairs for which Global gives V6 priority. | `2766ecd8c7e5adc52d93fd8508b5f17f10caa4f006331dbb416d437b90278b00` |

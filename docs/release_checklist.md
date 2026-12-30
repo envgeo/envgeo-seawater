@@ -10,6 +10,13 @@ GitHub Release and Zenodo archive from a reviewed commit of the stable
 
 ## 1. Local Environment
 
+### Next release candidate (development build `1.3.7.dev0`)
+
+- [x] The bilingual draft describes the development counts (EnvGeo Dataset 2,222, Around Japan 4,245, Global 63,931), the scope of the 1,604 Wakita and 15,566 CISE-LOCEAN V6 records, and V6 priority in 27 Global pairs. [Metadata draft](release_metadata_draft.md)
+- [x] Development commit `caa8ad0` passed the test-and-wheel jobs on Python 3.10 / Streamlit 1.55.0 and Python 3.12 / Streamlit 1.63.0. Development Cloud confirmed Mapping contour rendering, matching JSON/TXT exports and JSON restore. [CI #140](https://github.com/envgeo/envgeo-seawater/actions/runs/52699397128)
+- [ ] Confirm Wakita's GitHub and wheel distribution scope as a precaution, and document the scope for other relevant channels such as sdist and Zenodo. Check V6 attribution, CC BY 4.0, version, DOI and the description of adaptations in each artifact. [Redistribution audit](dataset_redistribution_audit.md)
+- [ ] Build the wheel and sdist from a clean checkout of the reviewed stable candidate. Confirm the three CSVs, citations, bilingual manual and screenshot are included, and the raw and superseded files and internal records are excluded. Repeat the stable CI, Cloud and documentation-site checks.
+
 ### Version 1.3.6 release record
 
 - [x] Released the reviewed stable commit
@@ -201,8 +208,7 @@ pytest
   <https://envgeo.github.io/seawater_map/>.
 - [ ] Update the laboratory website after the stable URL, release version,
   public-page scope, documentation URL, and Zenodo DOI are final. Keep its
-  description aligned with the stable `seawater_map` release: approximately
-  50,000 cited records including NASA GISS and PAGES CoralHydro2k, and the
+  description aligned with the stable `seawater_map` release: the verified dataset counts and sources for that release, and the
   user-data upload/plot capability. Do not retain superseded version numbers,
   draft DOI wording, or pages excluded from the stable release.
 

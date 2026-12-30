@@ -61,6 +61,7 @@ envgeo_seawater = [
   "docs/*.md",
   "docs/manual/*.md",
   "docs/manual_Japanese/*.md",
+  "docs/assets/images/mapping_json_restore_filter_review.png",
   "images/*",
   "local_data/README*.md",
   "local_data/user_data.xlsx",
