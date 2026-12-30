@@ -46,6 +46,9 @@ archiveだけに保管する。wheel、GitHub Release、Zenodoの入力にはし
 | `71_GLOBA_NASA_20260226.xlsx` | `data_text/NASA_references.md`に、GISSの参照URL、database v1.22の引用、取得元URL、アクセス日**2026-03-01**が記録されている。`external_dataset_workbook_notes_Japanese.md`には、25,514行の照合、共通スキーマラベル、`Transect = Nasa_database`を記録した。 | 出典・版・取得日、`Transect`の規約、変更記録を維持する。明示的な制限、査読者からの指摘、権利者からの要請があった場合にのみ見直す。 | 引用を伴う現在の学術利用としての配布を維持し、プロジェクト所有データとは表現しない。 |
 | `71_GLOBAL_Atwood_et_al_2026_v02.xlsx` | `data_text/CoralHydro2_references.md`に、NCEI study URL、プロジェクトDOI、Atwood et al.の引用、アクセス日**2026-03-16**が記録されている。`external_dataset_workbook_notes_Japanese.md`には、18,598行の照合、元列の対応、2026-10-06の短縮reference補完、`Transect`、日付形式表現を記録した。 | DOI、取得元・取得日、求められる引用、変更記録を維持する。study固有の明示的な制限が見つかった場合に確認する。 | 引用を伴う現在の学術利用としての配布を維持し、プロジェクト所有データとは表現しない。 |
 | `72_GLOBAL_RECENT_REPORTS_20260302.xlsx` | 現在はSakamoto et al. (2022) labelの35行からなるプロジェクト統合で、出力チェックサムを記録している。 | 報告由来の記録について、行／出典対応、引用、変換を維持する。 | 記録済み学術利用方針により現行packageへ含める。 |
+| `12_Wakita_Tsugaru_20250404.csv` | JAMSTECの2025-04-04更新分の船舶観測。Around JapanとGlobalに1,604件を収録。 [JAMSTEC一次出典](https://doi.org/10.17596/0002745) | 一次引用・DOI、原典行番号、品質フラグ、保留理由を維持する。 | 可視化データベースでの二次利用は基本承諾済み。GitHub・wheelでの配布範囲は確認予定。 |
+| `73_CISE_LOCEAN_V6_133142.csv` | SEANOEのV6ファイル133142に由来。Globalに15,566件を収録。 [SEANOE一次出典](https://doi.org/10.17882/71186) | 引用・ライセンスリンク・変更内容、原典行番号、原典値と補正値、品質フラグ、保留理由を維持する。 | 開発版に収録。 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `73_CISE_LOCEAN_V6_priority_pairs.csv` | EnvGeoが整理した、GlobalでV6を優先する27組の対応表。 | 照合根拠と元のCoralHydro2k行を保持する。原試料IDによる同一性は未確定。 | 開発版のGlobal読み込み用に同梱。 |
 
 ## T–S Stage 2への科学的な含意
 
