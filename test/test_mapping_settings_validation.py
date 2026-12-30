@@ -329,18 +329,22 @@ def test_preview_matches_mapping_sidebar(snapshot, uploaded, monkeypatch, with_u
 
 
 @pytest.mark.parametrize(
-    ('source', 'datasets', 'reference', 'count'),
+    ('source', 'datasets', 'reference', 'depth_range', 'count'),
     [
-        (envgeo_utils.data_source_AROUND_JAPAN, ['Around Japan'], 'Wakita et al. (2023)', 254),
+        (envgeo_utils.data_source_AROUND_JAPAN, ['Around Japan'], 'Wakita et al. (2023)', (0, 10), 254),
+        (envgeo_utils.data_source_AROUND_JAPAN, ['Around Japan'], 'Wakita et al. (2023)', (0, 50), 873),
         (
             envgeo_utils.data_source_GLOBAL,
             ['Around Japan', 'Global (CISE-LOCEAN V6)'],
             'CISE-LOCEAN V6',
+            (0, 10),
             8847,
         ),
     ],
 )
-def test_mapping_keeps_valid_references_when_submitting_both_filters(source, datasets, reference, count):
+def test_mapping_keeps_valid_references_and_depth_when_submitting_filters(
+    source, datasets, reference, depth_range, count
+):
     from pathlib import Path
 
     from streamlit.testing.v1 import AppTest
@@ -353,12 +357,94 @@ def test_mapping_keeps_valid_references_when_submitting_both_filters(source, dat
     next(widget for widget in app.multiselect if widget.label == 'Reference').set_value(
         [reference, 'Kodama et al. (2024)']
     )
+    next(widget for widget in app.slider if widget.label == 'Water Depth (m)').set_value(depth_range)
     next(widget for widget in app.button if widget.label == 'Apply settings').click()
     app.run()
 
     assert not app.exception
     assert next(widget for widget in app.multiselect if widget.label == 'Reference').value == [reference]
+    assert next(widget for widget in app.slider if widget.label == 'Water Depth (m)').value == depth_range
     assert any(f'{count} data found' in item.value for item in app.markdown)
+
+
+def test_wakita_json_restore_can_widen_and_undo_filters(monkeypatch):
+    import io
+    from pathlib import Path
+
+    import streamlit as st
+    from streamlit.testing.v1 import AppTest
+    import envgeo_settings_compat
+
+    transfer = {}
+    original_uploader = st.file_uploader
+
+    def uploader(label, *args, **kwargs):
+        if label == 'Saved mapping settings':
+            return io.BytesIO(transfer['restore']) if 'restore' in transfer else None
+        return original_uploader(label, *args, **kwargs)
+
+    def export(label, data, filename, *, key):
+        transfer['export'] = data
+
+    monkeypatch.setattr(st, 'file_uploader', uploader)
+    monkeypatch.setattr(envgeo_settings_compat, 'render_settings_download', export)
+    page = Path(__file__).resolve().parents[1] / 'pages/32_Isotope_Hydrographic_Mapping.py'
+    app = AppTest.from_file(str(page), default_timeout=120).run()
+
+    def control(kind, label):
+        return next(widget for widget in getattr(app, kind) if widget.label == label)
+
+    def apply():
+        control('button', 'Apply settings').click()
+        app.run()
+        assert not app.exception
+
+    control('radio', 'Data source (see Home > About):').set_value(envgeo_utils.data_source_AROUND_JAPAN)
+    app.run()
+    control('multiselect', 'Choose datasets').set_value(['Around Japan'])
+    control('multiselect', 'Reference').set_value(['Wakita et al. (2023)'])
+    control('slider', 'Water Depth (m)').set_value((0, 50))
+    apply()
+    snapshot = json.loads(transfer['export'])
+    assert snapshot['filters']['depth_range'] == [0, 50]
+    assert 'follow_data_filters' not in snapshot['filters']
+    transfer['restore'] = json.dumps(snapshot).encode()
+    app.run()
+    assert any('Settings were applied once' in item.value for item in app.success)
+    assert any('873 data found' in item.value for item in app.markdown)
+    control('multiselect', 'Reference').set_value(['Wakita et al. (2023)', 'Horikawa et al (2023)'])
+    apply()
+    assert any('873 data found' in item.value for item in app.markdown)
+    assert any('exclude all 83 observations' in item.value for item in app.warning)
+    before = json.loads(transfer['export'])
+    widening = control('multiselect', 'Filters to widen')
+    assert widening.value == []
+    assert set(widening.options) == {
+        'Cruise / Area / Transect', 'Longitude', 'Latitude', 'Salinity', 'δ¹⁸O', 'Water temperature'
+    }
+    fields = ('selected_cruise', 'longitude_range', 'latitude_range',
+              'salinity_range', 'd18o_range', 'temperature_range')
+    widening.set_value(list(fields))
+    app.run()
+    control('button', 'Widen selected filters (+83 observations)').click()
+    app.run()
+    assert not app.exception
+    assert any('956 data found' in item.value for item in app.markdown)
+    widened = json.loads(transfer['export'])
+    assert {key for key, value in widened['filters'].items() if value != before['filters'][key]} == set(fields)
+    assert widened['filters']['depth_range'] == [0, 50]
+    reason, rows, _ = mapping.preview_saved_filter_rows(
+        widened, envgeo_utils.load_isotope_data(envgeo_utils.data_source_AROUND_JAPAN), None
+    )
+    assert reason is None
+    assert rows['reference'].value_counts().to_dict() == {
+        'Wakita et al. (2023)': 873, 'Horikawa et al (2023)': 83
+    }
+    control('button', 'Undo widening').click()
+    app.run()
+    assert not app.exception
+    assert any('873 data found' in item.value for item in app.markdown)
+    assert json.loads(transfer['export'])['filters'] == before['filters']
 
 
 @pytest.mark.parametrize('with_upload', [False, True])

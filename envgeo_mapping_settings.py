@@ -30,6 +30,17 @@ SHOW_CONTOUR_REFERENCE_MARKERS_DEFAULT = True
 CONTOUR_COLOR_BAND_OPTIONS = (50, 100)
 DEFAULT_CONTOUR_COLOR_BANDS = CONTOUR_COLOR_BAND_OPTIONS[0]
 INITIAL_DEPTH_RANGE = (0, 10)
+FILTER_REVIEW_LABELS = {
+    "selected_cruise": "Cruise / Area / Transect",
+    "year_range": "Year",
+    "selected_months": "Month",
+    "longitude_range": "Longitude",
+    "latitude_range": "Latitude",
+    "depth_range": "Water depth",
+    "salinity_range": "Salinity",
+    "d18o_range": "δ¹⁸O",
+    "temperature_range": "Water temperature",
+}
 FILTER_REQUIRED = frozenset({'selected_dataset', 'selected_references', 'selected_cruise',
     'selected_months', 'year_range', 'longitude_range', 'latitude_range', 'depth_range',
     'salinity_range', 'd18o_range', 'temperature_range'})
@@ -375,6 +386,8 @@ def apply_pending():
     st.session_state['mapping_data_source'] = saved['source']
     st.session_state['mapping_restored_filters'] = saved['filters']
     st.session_state['mapping_restored_source'] = saved['source']
+    for key in ('mapping_filter_review', 'mapping_filter_review_undo', 'mapping_pending_filter_review'):
+        st.session_state.pop(key, None)
     st.session_state['mapping_restore_generation'] = st.session_state.get('mapping_restore_generation', 0) + 1
     # Avoid a filter-preset callback overwriting the saved map extent.
     # フィルタープリセットによる保存済み地図範囲の上書きを防ぐ。
@@ -432,6 +445,137 @@ def apply_pending():
             st.session_state[f'iso_map_uploaded_{suffix}'] = saved['upload']['marker'][field]
 
 
+FILTER_REVIEW_COLUMNS = {
+    'selected_cruise': 'Transect',
+    'longitude_range': 'Longitude_degE',
+    'latitude_range': 'Latitude_degN',
+    'salinity_range': 'Salinity',
+    'd18o_range': 'd18O',
+    'temperature_range': 'Temperature_degC',
+    'year_range': 'Year',
+    'selected_months': 'Month',
+    'depth_range': 'Depth_m',
+}
+
+
+def apply_pending_filter_review():
+    """Apply a confirmed filter change before the sidebar widgets are built."""
+    pending = st.session_state.pop('mapping_pending_filter_review', None)
+    if pending is None:
+        return
+    source, filters = pending
+    if source != st.session_state.get('mapping_data_source'):
+        return
+    st.session_state['mapping_restored_filters'] = filters
+    st.session_state['mapping_restored_source'] = source
+    st.session_state['mapping_restore_generation'] = st.session_state.get('mapping_restore_generation', 0) + 1
+
+
+def filter_review_preview(filters, bundled, mapped, widen_fields):
+    """Calculate the result and freeze the widened ranges as editable values."""
+    from envgeo_custom_plot_settings import preview_filter_rows
+
+    effective = {}
+    _, rows, _ = preview_filter_rows(
+        filters, bundled, mapped, effective, initial_depth_range=INITIAL_DEPTH_RANGE,
+        widen_fields=widen_fields,
+    )
+    return rows, effective
+
+
+def render_filter_review(source, bundled, mapped, filtered, filters):
+    """Offer one-time widening when newly selected references yield no rows."""
+    reference_selection = set(filters.get('selected_references', ()))
+    previous_source, previous_selection, targets = st.session_state.get(
+        'mapping_filter_review', (None, set(), set())
+    )
+    if previous_source != source:
+        targets = set()
+    elif reference_selection != previous_selection:
+        targets = reference_selection - previous_selection
+    st.session_state['mapping_filter_review'] = (source, reference_selection, targets)
+
+    undo = st.session_state.get('mapping_filter_review_undo')
+    if undo is not None:
+        undo_source, before, after = undo
+        same_filters = all(filters.get(key) == value for key, value in after.items())
+        if undo_source != source or not same_filters:
+            st.session_state.pop('mapping_filter_review_undo', None)
+        else:
+            st.success(f'Filters widened. {len(filtered):,} observations selected.')
+            if st.button('Undo widening', key='mapping_undo_widen'):
+                st.session_state.pop('mapping_filter_review_undo', None)
+                st.session_state['mapping_pending_filter_review'] = (source, before)
+                st.rerun()
+            return
+
+    if not targets or 'reference' not in filtered or filtered['reference'].isin(targets).any():
+        return
+
+    wide_rows, widened = filter_review_preview(filters, bundled, mapped, FILTER_REVIEW_COLUMNS)
+    if wide_rows is None or wide_rows.empty:
+        return
+    recoverable = wide_rows.loc[wide_rows['reference'].isin(targets)]
+    if recoverable.empty:
+        return
+    # Test each saved limit against the same rows so overlapping exclusions
+    # are visible even if widening any one filter alone would recover none.
+    blockers = []
+    for field, column in FILTER_REVIEW_COLUMNS.items():
+        values = recoverable[column]
+        if field in ('selected_cruise', 'selected_months'):
+            excluded = values.notna() & ~values.isin(filters[field])
+        else:
+            numeric = pd.to_numeric(values, errors='coerce')
+            excluded = numeric.notna() & ~numeric.between(*filters[field])
+            if field in ('longitude_range', 'latitude_range'):
+                invalid = (~recoverable['Longitude_degE'].between(-180, 180)
+                           & recoverable['Longitude_degE'].notna()) | (
+                               ~recoverable['Latitude_degN'].between(-90, 90)
+                               & recoverable['Latitude_degN'].notna())
+                excluded &= ~invalid
+        if excluded.any() and field in widened:
+            blockers.append(field)
+    if not blockers:
+        return
+
+    names = ', '.join(sorted(recoverable['reference'].unique()))
+    st.warning(f'{names}: current filters exclude all {len(recoverable):,} observations '
+               'that widening can recover.')
+    labels = FILTER_REVIEW_LABELS
+    with st.expander('Review filters to widen'):
+        def describe(field, value):
+            if field == 'selected_cruise':
+                return ', '.join(value) if value == filters[field] else 'All available'
+            if field == 'selected_months':
+                return ', '.join(map(str, value))
+            return f'{value[0]:.4g} to {value[1]:.4g}'
+
+        for field in blockers:
+            st.caption(f'{labels[field]}: {describe(field, filters[field])} → '
+                       f'{describe(field, widened[field])}')
+        choices = st.multiselect('Filters to widen', blockers, format_func=labels.__getitem__,
+                                 key='mapping_widen_fields')
+        if not choices:
+            return
+        forecast, actual_ranges = filter_review_preview(filters, bundled, mapped, choices)
+        # A dependency between slider bounds can otherwise reset an unchecked
+        # field. Require any such change to be selected explicitly.
+        unchecked = [key for key in actual_ranges if key not in choices
+                     and set(actual_ranges[key]) != set(filters[key])]
+        if unchecked:
+            st.info('Also select these filters to keep a valid range: '
+                    + ', '.join(labels[key] for key in unchecked))
+            return
+        additions = 0 if forecast is None or forecast.empty else int(forecast['reference'].isin(targets).sum())
+        if st.button(f'Widen selected filters (+{additions:,} observations)',
+                     disabled=additions == 0, key='mapping_confirm_widen'):
+            after = {**filters, **{key: actual_ranges[key] for key in choices}}
+            st.session_state['mapping_filter_review_undo'] = (source, filters, after)
+            st.session_state['mapping_pending_filter_review'] = (source, after)
+            st.rerun()
+
+
 def clear_restored_settings():
     """Clear restored filters and JSON while retaining figure and upload settings.
 
@@ -441,7 +585,8 @@ def clear_restored_settings():
         if key.startswith('mapping_restore::'):
             st.session_state.pop(key, None)
     for key in ('mapping_restored_filters', 'mapping_restored_source', 'mapping_restore_generation',
-                'mapping_seen_json', 'mapping_blocked_json', 'mapping_applied_json', 'mapping_pending_settings'):
+                'mapping_seen_json', 'mapping_blocked_json', 'mapping_applied_json', 'mapping_pending_settings',
+                'mapping_filter_review', 'mapping_filter_review_undo', 'mapping_pending_filter_review'):
         st.session_state.pop(key, None)
     st.session_state['mapping_settings_upload_generation'] = st.session_state.get('mapping_settings_upload_generation', 0) + 1
 
@@ -495,7 +640,7 @@ def render_settings_inspection(uploaded, app_version):
                     st.session_state['mapping_pending_settings'] = deepcopy(snapshot)
                     st.rerun()
                 else:
-                    st.success('The saved input data match. Settings were applied once; current filters and map settings are not compared.')
+                    st.success('Settings were applied once. You can edit the filters below.')
                     if 'exclude_nasa_x' not in snapshot['display']:
                         st.info('This JSON predates the NASA GISS (X) exclusion setting. '
                                 'The default (On) was applied for contour interpolation. '

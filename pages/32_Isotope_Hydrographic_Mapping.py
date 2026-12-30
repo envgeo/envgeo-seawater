@@ -446,6 +446,7 @@ def main():
     # 新しい結果の描画前に、前回の観測CSVボタンを無効にする。
     st.session_state[OBSERVATION_EXPORT_REVISION] = st.session_state.get(OBSERVATION_EXPORT_REVISION, 0) + 1
     envgeo_mapping_settings.apply_pending()
+    envgeo_mapping_settings.apply_pending_filter_review()
     envgeo_utils.page_heading('Isotope & Hydrographic Mapping', version)
     restore_slot = st.sidebar.empty()
     st.caption(
@@ -581,6 +582,9 @@ def main():
          enable_upload_spatial_ranges=True,
          on_demand_reports=True,
          preserve_reference_selection=True,
+         render_filter_review=lambda rows, filters: envgeo_mapping_settings.render_filter_review(
+             ref_data, bundled_original, uploaded_df, rows, filters
+         ),
          on_empty_upload_filters=(lambda filters: render_upload_decisions(upload_audit_inputs, filters))
          if has_uploaded_data else None,
      )

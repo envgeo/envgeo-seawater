@@ -324,12 +324,13 @@ def preview_saved_filter_rows(snapshot, bundled, uploaded):
     return check_selected_columns(snapshot, reference, upload), reference, upload
 
 
-def preview_filter_rows(filters, bundled, mapped, effective_ranges=None, *, initial_depth_range=None):
+def preview_filter_rows(filters, bundled, mapped, effective_ranges=None, *, initial_depth_range=None,
+                        widen_fields=()):
     """Preview shared sidebar filters on prepared inputs without changing them.
 
     整形済みデータで共通フィルターを試算し、入力は変更しない。
-    Optionally report effective numeric ranges after widget fallback.
-    必要に応じて入力範囲外の既定値を反映した数値範囲を返す。
+    Optionally preview one-time widening and report the effective widget values.
+    一度だけ条件を広げた場合の試算と、実際に使われる入力値の取得が可能。
     """
     frame = envgeo_utils.combine_reference_and_uploaded_for_filtering(bundled, mapped)
     frame = frame.copy()
@@ -347,8 +348,13 @@ def preview_filter_rows(filters, bundled, mapped, effective_ranges=None, *, init
         if column not in frame.columns:
             frame[column] = fallback
         frame[column] = frame[column].fillna(fallback).replace({'nan': fallback, 'None': fallback, '': fallback})
+    follow_data = set(widen_fields)
     for column, key in (('Dataset', 'selected_dataset'), ('reference', 'selected_references'), ('Transect', 'selected_cruise')):
-        frame = frame.loc[frame[column].isin(filters[key])].copy()
+        if key not in follow_data:
+            frame = frame.loc[frame[column].isin(filters[key])].copy()
+    if effective_ranges is not None:
+        effective_ranges['selected_cruise'] = (frame['Transect'].unique().tolist()
+                                               if 'selected_cruise' in follow_data else filters['selected_cruise'])
     def numeric(column):
         return pd.to_numeric(frame[column], errors='coerce').replace([float('inf'), float('-inf')], float('nan'))
     def restored_range(key, default, minimum, maximum):
@@ -356,6 +362,8 @@ def preview_filter_rows(filters, bundled, mapped, effective_ranges=None, *, init
 
         保存範囲が入力部品の範囲外ならサイドバーと同じ既定値を使う。
         """
+        if key in follow_data:
+            return default if key == 'd18o_range' and key in widen_fields else (minimum, maximum)
         low, high = filters[key]
         if low > high or low < minimum or high > maximum:
             return default
@@ -375,7 +383,10 @@ def preview_filter_rows(filters, bundled, mapped, effective_ranges=None, *, init
         year_range = restored_range('year_range', (year_min, year_max), minimum, maximum)
     apply_range('Year', year_range)
     months = numeric('Month')
-    frame = frame.loc[months.isin(filters['selected_months']) | months.isna()].copy()
+    months_selected = range(1, 13) if 'selected_months' in follow_data else filters['selected_months']
+    if effective_ranges is not None:
+        effective_ranges.update(year_range=year_range, selected_months=list(months_selected))
+    frame = frame.loc[months.isin(months_selected) | months.isna()].copy()
     if frame.empty:
         return 'The saved filters select no data. Settings were not applied.', frame, frame.copy()
     lon, lat = numeric('Longitude_degE'), numeric('Latitude_degN')
@@ -397,6 +408,8 @@ def preview_filter_rows(filters, bundled, mapped, effective_ranges=None, *, init
     default_lat = (math.floor(defaults[2]), math.ceil(defaults[3]))
     lon_range = restored_range('longitude_range', default_lon, lon_min, lon_max)
     lat_range = restored_range('latitude_range', default_lat, lat_min, lat_max)
+    if effective_ranges is not None:
+        effective_ranges.update(longitude_range=lon_range, latitude_range=lat_range)
     lon_mask = pd.Series(True, index=frame.index)
     if not envgeo_utils.region_preset_crosses_dateline(preset):
         lon_mask &= lon.between(*lon_range)

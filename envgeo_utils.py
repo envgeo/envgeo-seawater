@@ -3997,6 +3997,7 @@ def sidebar_filter_and_display(
     on_empty_upload_filters=None,
     on_demand_reports=False,
     preserve_reference_selection=False,
+    render_filter_review=None,
 ):
     """Render shared sidebar filters and return filtered data plus UI settings.
 
@@ -4566,6 +4567,19 @@ def sidebar_filter_and_display(
             finite_numeric('Depth_m').dropna(), initial_depth_range
         )
         depth_initial = restored_range("depth_range", default_value, min_depth, slider_max)
+        if depth_widget_key is not None:
+            # Carry a valid submitted range across a change to the slider's bounds.
+            # 上下限が変わっても、範囲内の指定水深を引き継ぐ。
+            bounds_key = "mapping_depth_widget_bounds"
+            context = (ref_data, depth_widget_key)
+            bounds = (min_depth, slider_max)
+            previous_context, previous_bounds = st.session_state.get(bounds_key, (None, None))
+            if previous_context == context and previous_bounds != bounds and depth_widget_key in st.session_state:
+                selected_min, selected_max = st.session_state[depth_widget_key]
+                if min_depth <= selected_min <= selected_max <= slider_max:
+                    st.session_state[depth_widget_key] = (selected_min, selected_max)
+                    depth_initial = None
+            st.session_state[bounds_key] = (context, bounds)
         sld_depth_min, sld_depth_max = st.slider(
             label='Water Depth (m)',
             min_value=min_depth,
@@ -4874,6 +4888,8 @@ def sidebar_filter_and_display(
             )
         else:
             st.write(data_found_num,'data found')
+    if render_filter_review is not None:
+        render_filter_review(df1, st.session_state[_uploaded_filter_state_key(uploaded_filter_key)])
         
         
         
