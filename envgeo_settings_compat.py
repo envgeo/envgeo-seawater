@@ -67,12 +67,24 @@ def sidebar_load_settings(slot, *, key):
 def render_settings_text(data, filename, *, key):
     """Show and save the same bytes as the JSON export. / JSONと同じ内容を表示・保存する。"""
     with st.expander('Current settings (text)', expanded=False):
-        st.code(data.decode('utf-8'), language='json', height=320, wrap_lines=True)
-        st.download_button(
-            'Download settings (TXT)', data,
-            file_name=f"{filename.removesuffix('.json')}.txt", mime='text/plain',
-            key=f'{key}_text', on_click='ignore',
-        )
+        _render_settings_text_body(data, filename, key=key)
+
+
+def _render_settings_text_body(data, filename, *, key):
+    st.code(data.decode('utf-8'), language='json', height=320, wrap_lines=True)
+    st.download_button(
+        'Download settings (TXT)', data,
+        file_name=f"{filename.removesuffix('.json')}.txt", mime='text/plain',
+        key=f'{key}_text', on_click='ignore',
+    )
+
+
+def _show_prepared_settings_dialog(label, data, filename, *, key):
+    @st.dialog('Download prepared settings')
+    def download_dialog():
+        st.caption('This file contains the settings just prepared. Close this window to change settings.')
+        st.download_button(label, data, file_name=filename, mime='application/json', key=key)
+    download_dialog()
 
 
 def render_settings_download(label, data, filename, *, key):
@@ -81,9 +93,28 @@ def render_settings_download(label, data, filename, *, key):
     準備した設定をダイアログ内で固定し、更新中の古いJSONの保存を防ぐ。
     """
     if st.button('Export current settings as JSON', key=f'{key}_prepare'):
-        @st.dialog('Download prepared settings')
-        def download_dialog():
-            st.caption('This file contains the settings just prepared. Close this window to change settings.')
-            st.download_button(label, data, file_name=filename, mime='application/json', key=key)
-        download_dialog()
+        _show_prepared_settings_dialog(label, data, filename, key=key)
     render_settings_text(data, filename, key=key)
+
+
+def render_settings_download_on_demand(label, prepare, *, key):
+    """Prepare both formats on request. / 要求時に両形式で共用する設定を用意する。"""
+    # Share the payload until a full page rerun. / ページ全体が再実行されるまで同じ出力を使う。
+    payload = None
+    show_text = False
+
+    @st.fragment
+    def render_panel():
+        nonlocal payload, show_text
+        export_json = st.button('Export current settings as JSON', key=f'{key}_prepare')
+        with st.expander('Current settings (text)', expanded=False):
+            prepare_text = st.button('Prepare settings text', key=f'{key}_prepare_text')
+            if payload is None and (export_json or prepare_text):
+                payload = prepare()
+            if payload is not None and (show_text or prepare_text):
+                show_text = True
+                _render_settings_text_body(*payload, key=key)
+        if export_json and payload is not None:
+            _show_prepared_settings_dialog(label, *payload, key=key)
+
+    render_panel()

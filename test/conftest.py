@@ -29,7 +29,14 @@ def direct_settings_download_for_existing_tests(monkeypatch):
     def render(label, data, filename, *, key):
         st.download_button(label, data, file_name=filename, mime='application/json', key=key)
         envgeo_settings_compat.render_settings_text(data, filename, key=key)
+
+    def render_on_demand(label, prepare, *, key):
+        payload = prepare()
+        if payload is not None:
+            render(label, *payload, key=key)
+
     monkeypatch.setattr(envgeo_settings_compat, 'render_settings_download', render)
+    monkeypatch.setattr(envgeo_settings_compat, 'render_settings_download_on_demand', render_on_demand)
 
 
 @pytest.fixture

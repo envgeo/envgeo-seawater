@@ -448,13 +448,13 @@ def test_mapping_contour_upload_markers_do_not_change_interpolation(
             markers.extend(zip(x, y))
         return draw_markers(axes, x, y, *args, **kwargs)
 
-    def capture_settings(label, data, *args, **kwargs):
-        exports["settings"] = data
+    def capture_settings(label, prepare, *, key):
+        exports["settings"], _ = prepare()
 
     monkeypatch.setattr(st, "file_uploader", uploader)
     monkeypatch.setattr(st, "download_button", capture_download)
     monkeypatch.setattr(GeoAxes, "scatter", capture_markers)
-    monkeypatch.setattr(envgeo_settings_compat, "render_settings_download", capture_settings)
+    monkeypatch.setattr(envgeo_settings_compat, "render_settings_download_on_demand", capture_settings)
 
     app = _app_test().from_file(str(ROOT / "pages" / "32_Isotope_Hydrographic_Mapping.py"))
     app.session_state["mapping_map_type"] = "Contour Map"
@@ -588,13 +588,13 @@ def test_mapping_contour_color_bands_round_trip(
             return BytesIO(restore)
         return uploader(label, *args, **kwargs)
 
-    def capture_settings(label, data, *args, **kwargs):
-        output["settings"] = data
+    def capture_settings(label, prepare, *, key):
+        output["settings"], _ = prepare()
 
     monkeypatch.setattr(st, "download_button", capture_download)
     monkeypatch.setattr(st, "pyplot", capture_preview)
     monkeypatch.setattr(st, "file_uploader", restore_file)
-    monkeypatch.setattr(envgeo_settings_compat, "render_settings_download", capture_settings)
+    monkeypatch.setattr(envgeo_settings_compat, "render_settings_download_on_demand", capture_settings)
     app, (lon, lat, grid) = run_mapping_contour(mapping_surface_reference, show_reference_points=False)
     key = "mapping_contour_color_bands"
     assert app.selectbox(key=key).value == 50
@@ -673,13 +673,13 @@ def test_mapping_contour_reference_points_can_be_hidden_and_restored(
             return BytesIO(restore)
         return uploader(label, *args, **kwargs)
 
-    def capture_settings(label, data, *args, **kwargs):
-        output["settings"] = data
+    def capture_settings(label, prepare, *, key):
+        output["settings"], _ = prepare()
 
     monkeypatch.setattr(st, "download_button", capture_download)
     monkeypatch.setattr(st, "pyplot", capture_preview)
     monkeypatch.setattr(st, "file_uploader", restore_file)
-    monkeypatch.setattr(envgeo_settings_compat, "render_settings_download", capture_settings)
+    monkeypatch.setattr(envgeo_settings_compat, "render_settings_download_on_demand", capture_settings)
     app, (lon, lat, grid) = run_mapping_contour(mapping_surface_reference)
     checkbox_key = "mapping_show_contour_reference_markers"
     settings_key = "show_contour_reference_markers"

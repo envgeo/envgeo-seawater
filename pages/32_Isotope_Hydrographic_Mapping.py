@@ -496,7 +496,8 @@ def main():
     if df1.empty:
         st.warning("No data available for the selected conditions.")
         return
-    bundled_original = df1.copy()
+    # The sidebar copies its input before filtering. / サイドバーは絞り込み前に入力表をコピーする。
+    bundled_original = df1
 
     embedded_in_integrated = (
         st.session_state.get(envgeo_utils.INTEGRATED_EMBEDDED_PAGE_KEY)
@@ -555,8 +556,11 @@ def main():
     # =============================================================================
     # Shared sidebar filtering / 共通サイドバーによるデータ絞り込み
     # =============================================================================
-    filter_inputs = envgeo_utils.combine_reference_and_uploaded_for_filtering(df1, uploaded_df)
-    _, upload_audit_inputs = envgeo_utils.split_uploaded_rows(filter_inputs)
+    if has_uploaded_data:
+        filter_inputs = envgeo_utils.combine_reference_and_uploaded_for_filtering(df1, uploaded_df)
+        upload_audit_inputs = filter_inputs.loc[filter_inputs["Dataset"].eq(envgeo_utils.UPLOADED_DATA_LABEL)]
+    else:
+        filter_inputs = df1
     (df1,
      sld_year_min, sld_year_max,
      selected_months,
@@ -602,11 +606,10 @@ def main():
         st.session_state["mapping_last_filter_area_preset"] = filter_area
     # Use the selected integrated table for map and contour calculations.
     # アップロード行は、選択したマーカー書式で前景に重ね描きするために別途保持する。
-    filtered_integrated_df = df1.copy()
-    _, uploaded_df = envgeo_utils.split_uploaded_rows(
-        filtered_integrated_df, envgeo_utils.UPLOADED_DATA_LABEL
-    )
-    df1 = filtered_integrated_df
+    filtered_integrated_df = df1
+    uploaded_df = filtered_integrated_df.loc[
+        filtered_integrated_df["Dataset"].eq(envgeo_utils.UPLOADED_DATA_LABEL)
+    ]
 
     map_parameter_candidates = [
         "d18O",
@@ -1146,11 +1149,6 @@ def main():
     # -----------------------------------------------------------------------------
     # Parameter availability / 選択パラメーターの有効値
     # -----------------------------------------------------------------------------
-    static_rows = df1 if upload_only_color else df1.dropna(subset=[selected_parameter])
-    # Draw reference and uploaded markers separately.
-    # 同梱地点とアップロード地点を別々に描画する。
-    reference_map_rows = static_rows.loc[static_rows['Dataset'].ne(envgeo_utils.UPLOADED_DATA_LABEL)].copy()
-
     # A static parameter map needs at least one finite value with valid
     # coordinates. Keep all filtered rows for the location map and CSV.
     _mapped_values = pd.to_numeric(
@@ -1364,6 +1362,9 @@ def main():
         # -------------------------------------------------------------------------
         # Scatter map / 散布図
         # -------------------------------------------------------------------------
+        # Build scatter-only rows here. / 散布図専用の行はここで抽出する。
+        static_rows = df1 if upload_only_color else df1.dropna(subset=[selected_parameter])
+        reference_map_rows = static_rows.loc[static_rows['Dataset'].ne(envgeo_utils.UPLOADED_DATA_LABEL)]
         fig = envgeo_utils.new_matplotlib_figure(figsize=(12, 8), facecolor="white", dpi=150)
         
         ax = fig.add_subplot(
@@ -2069,27 +2070,31 @@ def main():
                    'show_legend': show_source_legend, 'legend_position': source_legend_position,
                    'longitude_tick_spacing': longitude_tick_spacing, 'latitude_tick_spacing': latitude_tick_spacing,
                    'tick_font_size': grid_tick_font_size, 'map_style': map_mode}
-        try:
-            snapshot = envgeo_mapping_settings.make_snapshot(
-                ref_data, bundled_original, uploaded_original,
-                st.session_state.get(envgeo_utils._uploaded_filter_state_key('isotope_mapping'), {}),
-                display, st.session_state, version)
-            prepared = datetime.now(timezone.utc)
-            snapshot['settings_prepared_at_utc'] = prepared.isoformat(timespec='microseconds')
-            envgeo_settings_compat.record_uploaded_filename(snapshot, envgeo_utils.get_uploaded_filename())
-            settings_text = json.dumps(
-                snapshot, ensure_ascii=False, allow_nan=False, indent=2,
-                default=lambda value: value.item(),
-            )
-            data = settings_text.encode('utf-8')
-            envgeo_mapping_settings.validate(json.loads(data))
-        except (ValueError, TypeError, OverflowError) as exc:
-            st.warning(f'Settings cannot be saved yet: {exc}')
-        else:
+        def prepare_settings():
+            # Defer the full-data fingerprint to export. / 全データの照合値は保存要求時に計算する。
+            try:
+                snapshot = envgeo_mapping_settings.make_snapshot(
+                    ref_data, bundled_original, uploaded_original,
+                    st.session_state.get(envgeo_utils._uploaded_filter_state_key('isotope_mapping'), {}),
+                    display, st.session_state, version)
+                prepared = datetime.now(timezone.utc)
+                snapshot['settings_prepared_at_utc'] = prepared.isoformat(timespec='microseconds')
+                envgeo_settings_compat.record_uploaded_filename(snapshot, envgeo_utils.get_uploaded_filename())
+                settings_text = json.dumps(
+                    snapshot, ensure_ascii=False, allow_nan=False, indent=2,
+                    default=lambda value: value.item(),
+                )
+                data = settings_text.encode('utf-8')
+                envgeo_mapping_settings.validate(json.loads(data))
+            except (ValueError, TypeError, OverflowError) as exc:
+                st.warning(f'Settings cannot be saved yet: {exc}')
+                return None
             filename = f"mapping_settings_{prepared.strftime('%Y%m%dT%H%M%S_%fZ')}.json"
-            envgeo_settings_compat.render_settings_download(
-                'Download mapping settings (JSON)', data, filename, key='mapping_settings_json',
-            )
+            return data, filename
+
+        envgeo_settings_compat.render_settings_download_on_demand(
+            'Download mapping settings (JSON)', prepare_settings, key='mapping_settings_json',
+        )
 
 
 

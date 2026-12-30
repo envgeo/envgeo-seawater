@@ -383,11 +383,11 @@ def test_wakita_json_restore_can_widen_and_undo_filters(monkeypatch):
             return io.BytesIO(transfer['restore']) if 'restore' in transfer else None
         return original_uploader(label, *args, **kwargs)
 
-    def export(label, data, filename, *, key):
-        transfer['export'] = data
+    def export(label, prepare, *, key):
+        transfer['export'], _ = prepare()
 
     monkeypatch.setattr(st, 'file_uploader', uploader)
-    monkeypatch.setattr(envgeo_settings_compat, 'render_settings_download', export)
+    monkeypatch.setattr(envgeo_settings_compat, 'render_settings_download_on_demand', export)
     page = Path(__file__).resolve().parents[1] / 'pages/32_Isotope_Hydrographic_Mapping.py'
     app = AppTest.from_file(str(page), default_timeout=120).run()
 
@@ -690,7 +690,8 @@ def test_restored_filter_preset_preserves_map_outputs(monkeypatch, source, prese
         if label == 'Saved mapping settings':
             return io.BytesIO(selected['json']) if selected['json'] is not None else None
         return old_upload(label, *args, **kwargs)
-    def download(label, data, filename, *, key):
+    def download(label, prepare, *, key):
+        data, _ = prepare()
         captured['json'] = bytes(data)
         st.button('Export current settings as JSON', key=f'{key}_prepare')
     def sidebar(*args, **kwargs):
@@ -710,7 +711,7 @@ def test_restored_filter_preset_preserves_map_outputs(monkeypatch, source, prese
     monkeypatch.setattr(st, 'pyplot', pyplot)
     monkeypatch.setattr(st, 'plotly_chart', plotly)
     monkeypatch.setattr(envgeo_utils, 'sidebar_filter_and_display', sidebar)
-    monkeypatch.setattr(envgeo_settings_compat, 'render_settings_download', download)
+    monkeypatch.setattr(envgeo_settings_compat, 'render_settings_download_on_demand', download)
     page = Path(__file__).resolve().parents[1] / 'pages/32_Isotope_Hydrographic_Mapping.py'
     app = AppTest.from_file(str(page), default_timeout=180)
     app.session_state["mapping_sampling_location_panel"] = True
