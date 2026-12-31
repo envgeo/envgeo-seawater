@@ -503,10 +503,10 @@ def render_filter_review(source, bundled, mapped, filtered, filters):
             st.session_state.pop('mapping_filter_review_undo', None)
         else:
             st.success(f'Filters widened. {len(filtered):,} observations selected.')
-            if st.button('Undo widening', key='mapping_undo_widen'):
+            def undo_widening():
                 st.session_state.pop('mapping_filter_review_undo', None)
                 st.session_state['mapping_pending_filter_review'] = (source, before)
-                st.rerun()
+            st.button('Undo widening', key='mapping_undo_widen', on_click=undo_widening)
             return
 
     if not targets or 'reference' not in filtered or filtered['reference'].isin(targets).any():
@@ -568,12 +568,13 @@ def render_filter_review(source, bundled, mapped, filtered, filters):
                     + ', '.join(labels[key] for key in unchecked))
             return
         additions = 0 if forecast is None or forecast.empty else int(forecast['reference'].isin(targets).sum())
-        if st.button(f'Widen selected filters (+{additions:,} observations)',
-                     disabled=additions == 0, key='mapping_confirm_widen'):
-            after = {**filters, **{key: actual_ranges[key] for key in choices}}
+        after = {**filters, **{key: actual_ranges[key] for key in choices}}
+
+        def widen():
             st.session_state['mapping_filter_review_undo'] = (source, filters, after)
             st.session_state['mapping_pending_filter_review'] = (source, after)
-            st.rerun()
+        st.button(f'Widen selected filters (+{additions:,} observations)', disabled=additions == 0,
+                  key='mapping_confirm_widen', on_click=widen)
 
 
 def clear_restored_settings():
