@@ -23,6 +23,7 @@
 - **Data Overlap Check。** 来歴に基づく補助候補を既存候補と分け、表に照合根拠と欠測項目を表示します。原観測は候補表示後も利用できます。
 - **データセットの追加。** Wakitaの津軽海峡船舶観測**1,604件**をAround JapanとGlobalに、CISE-LOCEAN V6の**15,566件**をGlobalに収録しています。 Wakita, M., Sasaki, K., Abe, H., and Okunishi, T. (2023). *Ship-based Time-series Data at the Tsugaru Strait*. JAMSTEC. [データセットDOI 10.17596/0002745](https://doi.org/10.17596/0002745)・[waterisotopes-CISE-LOCEAN (2026)、SEANOE、DOI 10.17882/71186](https://doi.org/10.17882/71186) Globalでは、CoralHydro2kに収録された旧版のCISE-LOCEANと照合した27組に限り、V6の記録を優先します。Data Overlap Checkでは両出典の元記録を確認できます。原試料IDでの同一性は未確認です。
 
+- **コンターのZIP保存。** MappingとVertical Section Visualizerで、図・設定・格子・観測の採否をまとめて保存できます。ZIPには日英のREADMEが入り、保存画面からもファイルの説明を確認できます。
 
 ## 1.3.6
 

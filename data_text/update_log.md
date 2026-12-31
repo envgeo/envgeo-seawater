@@ -25,6 +25,7 @@ These updates were made in the source after the 1.3.6 release. The Streamlit req
 - **Data Overlap Check.** Provenance-based candidates are shown separately from the existing candidates. The table shows the matching evidence and missing fields. Candidate display leaves the original observations available.
 - **Dataset additions.** Wakita’s **1,604** Tsugaru Strait ship-based records are available in Around Japan and Global. CISE-LOCEAN V6 contributes **15,566** records to Global. Wakita, M., Sasaki, K., Abe, H., and Okunishi, T. (2023). *Ship-based Time-series Data at the Tsugaru Strait*. JAMSTEC. [Dataset DOI 10.17596/0002745](https://doi.org/10.17596/0002745) · [waterisotopes-CISE-LOCEAN (2026), SEANOE, DOI 10.17882/71186](https://doi.org/10.17882/71186) The Global selection gives V6 priority in 27 reviewed correspondences with older CISE-LOCEAN records in CoralHydro2k. Data Overlap Check retains access to the records from both sources. The original sample IDs remain unconfirmed.
 
+- **Contour ZIP export.** Mapping and Vertical Section Visualizer can save the figure, settings, grid and observation decisions together. The archive includes English and Japanese READMEs, and the ZIP controls link to the file guide.
 
 ## 1.3.6
 

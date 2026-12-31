@@ -10,6 +10,8 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import numpy as np
 from PIL import Image
 
+from envgeo_contour_package_guide import contour_package_readmes
+
 
 def build_section_package(figure, png, *, raw, bottom, bottom_source, inputs, observations,
                           settings, chart_kind, x_column, variable, unit):
@@ -58,6 +60,7 @@ def build_section_package(figure, png, *, raw, bottom, bottom_source, inputs, ob
         'interpolation_inputs.csv': inputs.to_csv(index=False).encode(),
         'settings.json': settings,
         'figure.png': png,
+        **contour_package_readmes(),
     }
     with Image.open(io.BytesIO(png)) as img:
         size = list(img.size)

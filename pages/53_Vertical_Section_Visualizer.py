@@ -29,6 +29,7 @@ from scipy.io import netcdf_file
 from hashlib import sha256
 
 import envgeo_assets
+from envgeo_contour_package_guide import show_contour_package_guide
 import envgeo_settings_compat
 import envgeo_user_data
 from envgeo_section_zip import build_section_package
@@ -3355,6 +3356,7 @@ def main():
                                                             key='vertical_section_settings_json')
 
             if np.isfinite(z_grid).any():
+                show_contour_package_guide("53_vertical_section.md")
                 chart_kind = st.radio("Section package figure", ["Color", "Line"], horizontal=True,
                                       key="vertical_section_package_figure")
                 fixed_figure = color_figure if chart_kind == "Color" else line_figure

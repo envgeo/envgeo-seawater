@@ -10,6 +10,8 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from PIL import Image
 
+from envgeo_contour_package_guide import contour_package_readmes
+
 FINITE, OUTSIDE_SUPPORT, LAND_MASKED, SIMPLEX_UNRESOLVED, LAND_CROSSING, UNCLASSIFIED_BLANK = range(6)
 REASONS = (
     '', 'outside_support', 'land_masked', 'simplex_unresolved',
@@ -43,6 +45,8 @@ def build_contour_package(x, y, grid, codes, observations, inputs, settings, png
                     table.to_csv(stream, index=False)
         bundle.writestr('settings.json', settings)
         bundle.writestr('figure.png', png)
+        for name, content in contour_package_readmes().items():
+            bundle.writestr(name, content)
         hashes = {}
         for name in bundle.namelist():
             digest = hashlib.sha256()

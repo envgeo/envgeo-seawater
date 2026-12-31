@@ -104,6 +104,25 @@ For an open-ocean contour, **Static map controls → Exclude observations with c
 | `CoralHydro2k environmental metadata` | The enabled environmental-note filter excluded a CoralHydro2k observation with corresponding metadata. |
 | `No contour area for linear interpolation` | The observation was eligible, but linear interpolation produced no drawable contour. |
 
+<a id="contour-zip"></a>
+
+## Save a contour ZIP
+
+Draw a **Contour Map**. In **Save mapping settings**, select **Prepare contour package (ZIP)**, then **Download contour package (ZIP)**.
+
+After changing the conditions, prepare a new ZIP to save the latest figure. Open **What's in the ZIP? / ZIPの内容** near the preparation button to read the included guide. The ZIP contains `README.md` and `README_Japanese.md`.
+
+| File | Contents |
+|---|---|
+| `figure.png` | The saved figure. A vertical section contains the selected Color or Line figure. |
+| `settings.json` | The filters and display settings used for the figure. |
+| `grid.csv` | One row per grid node, with coordinates and the final plotted value. See `is_finite` and `blank_reason` for missing values. |
+| `observations.csv` | The filtered observations and their use in the plot or interpolation. See `Used in interpolation` and `Interpolation exclusion reason`. |
+| `interpolation_inputs.csv` | The coordinates and values actually passed to interpolation. Horizontal contours combine observations at the same location before interpolation. |
+| `manifest.json` | The UTC preparation time, render ID, grid information and file checksums. |
+
+An empty grid value with `is_finite=false` indicates a blank node. For example, `outside_support` indicates a node outside the interpolation support, and `land_crossing` indicates exclusion by the land-crossing filter.
+
 ## Notes And Limitations
 
 - For interpolation inputs, methods, and limitations, see the [Mapping contour calculation notes](../Mapping_Contour_Method.md).

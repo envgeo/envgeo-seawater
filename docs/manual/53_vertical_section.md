@@ -70,6 +70,26 @@ The default seafloor source is **Built-in GEBCO**. Uploaded bathymetry and GEBCO
 - A Section Overview Map showing the line, corridor, and observations used
 - Expandable table of the rows used for the section calculation
 
+<a id="contour-zip"></a>
+
+## Save a contour ZIP
+
+Draw a section. In **Save vertical section settings**, choose **Color** or **Line**, select **Prepare section package (ZIP)**, then choose **Prepare PNG** in the preview dialog. Select **Download section package (ZIP)** when it appears.
+
+After changing the conditions, prepare a new ZIP to save the latest figure. Open **What's in the ZIP? / ZIPの内容** near the preparation button to read the included guide. The ZIP contains `README.md` and `README_Japanese.md`.
+
+| File | Contents |
+|---|---|
+| `figure.png` | The saved figure. A vertical section contains the selected Color or Line figure. |
+| `settings.json` | The filters and display settings used for the figure. |
+| `grid.csv` | One row per grid node, with coordinates and the final plotted value. See `is_finite` and `blank_reason` for missing values. |
+| `observations.csv` | The filtered observations and their use in the plot or interpolation. See `Used in interpolation` and `Interpolation exclusion reason`. |
+| `interpolation_inputs.csv` | The coordinates and values actually passed to interpolation. Horizontal contours combine observations at the same location before interpolation. |
+| `section_axis.csv` | Vertical sections only. The horizontal coordinate, bottom depth and bottom-depth status for each column. Join to `grid.csv` by `col`. |
+| `manifest.json` | The UTC preparation time, render ID, grid information and file checksums. |
+
+An empty grid value with `is_finite=false` indicates a blank node. For example, `outside_support` indicates a node outside the interpolation support, and `land_crossing` indicates exclusion by the horizontal land-crossing filter. Vertical sections record `outside_support` and `below_bottom` in separate columns so both reasons can be tracked for the same node. An unavailable bottom depth is also recorded separately and can coexist with a finite value.
+
 ## Notes And Limitations
 
 - For interpolation, extrapolation, bathymetry, and reproducibility details, see the [Vertical Section calculation notes](../vertical_section_interpolation.md).

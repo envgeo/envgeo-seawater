@@ -97,6 +97,25 @@ JSONにはデータ選択・フィルター、地図の種類と描画項目、�
 | `CoralHydro2k environmental metadata` | 対応する環境注記を持つCoralHydro2kの観測を除外。 |
 | `No contour area for linear interpolation` | 補間候補に入ったが、線形補間で描画できる面がなかった。 |
 
+<a id="contour-zip"></a>
+
+## コンターをZIPで保存する
+
+**Contour Map**を描画し、**Save mapping settings**で **Prepare contour package (ZIP)** を押します。準備後に **Download contour package (ZIP)** を押して保存します。
+
+条件を変えたら、最新の図を保存するためZIPを再準備します。準備ボタンの近くにある **What's in the ZIP? / ZIPの内容** からも説明を読めます。ZIPには `README.md` と `README_Japanese.md` が入ります。
+
+| ファイル | 内容 |
+|---|---|
+| `figure.png` | 保存図。鉛直断面では選択したColorまたはLineの図です。 |
+| `settings.json` | 図の作成に使ったフィルターと表示設定です。 |
+| `grid.csv` | 格子節点1点につき1行で、座標と描画に使った最終値を収録します。空白は `is_finite` と `blank_reason` で確認できます。 |
+| `observations.csv` | 絞り込み後の観測と、描画・補間での扱いを記録します。補間の採否は `Used in interpolation`、除外理由は `Interpolation exclusion reason` で確認できます。 |
+| `interpolation_inputs.csv` | 実際に補間へ渡した座標と値です。水平コンターでは同じ地点の観測をまとめてから補間します。 |
+| `manifest.json` | 準備時のUTC日時、描画ID、格子情報、各ファイルの照合値です。 |
+
+`is_finite=false` で値が空欄の行は、その節点のコンター値が空白です。 たとえば `outside_support` は補間範囲外、`land_crossing` は陸横断判定による除外です。
+
 ## 注意点
 
 - 補間に使うデータ、計算方法、制約の詳細は[Mappingのコンター計算メモ](../Mapping_Contour_Method_Japanese.md)を参照してください。

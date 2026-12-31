@@ -35,6 +35,7 @@ from scipy.spatial import QhullError
 from shapely.affinity import translate
 
 import envgeo_assets
+from envgeo_contour_package_guide import show_contour_package_guide
 from envgeo_contour_zip import (
     LAND_CROSSING,
     LAND_MASKED,
@@ -2140,6 +2141,8 @@ def main():
         )
 
         if map_type == "Contour Map" and contour_has_cells:
+            show_contour_package_guide("32_isotope_hydrographic_mapping.md")
+
             @st.fragment
             def render_contour_zip():
                 if st.session_state.get(OBSERVATION_EXPORT_REVISION) != export_revision:
