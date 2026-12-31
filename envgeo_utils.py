@@ -88,9 +88,10 @@ def render_prepared_export(label, data, file_name, mime, *, key, help=None,
         show_prepared_export()
 
 
-def render_prepared_plotly_image(figure, *, key):
+def render_prepared_plotly_image(figure, *, key, package_factory=None, is_current=None):
     """Prepare a fresh Plotly figure with an explicit PNG button."""
-    if st.button("Prepare image (PNG)", key=f"{key}_prepare_png"):
+    label = "Prepare section package (ZIP)" if package_factory else "Prepare image (PNG)"
+    if st.button(label, key=f"{key}_prepare_png") and (is_current is None or is_current()):
         import base64
         import binascii
         from pathlib import Path
@@ -107,13 +108,19 @@ def render_prepared_plotly_image(figure, *, key):
 
         @st.dialog("Save prepared image", width="large")
         def show_prepared_image():
+            if is_current is not None and not is_current():
+                st.info("Close this dialog and prepare a package for the current section.")
+                return
             st.warning(SAFARI_PNG_NOTICE)
-            st.caption("Adjust the figure if needed, choose Prepare PNG, then Download PNG. Close this dialog before changing page settings.")
+            if package_factory:
+                st.caption("Prepare PNG to save the section as currently drawn. Close this dialog before changing page settings.")
+            else:
+                st.caption("Adjust the figure if needed, choose Prepare PNG, then Download PNG. Close this dialog before changing page settings.")
             preview = st.empty()
             with preview:
                 encoded = prepare_png(
                     library=get_plotlyjs(), figure=figure.to_json(),
-                    height=int(figure.layout.height or 450), key=export_key,
+                    height=int(figure.layout.height or 450), fixed=package_factory is not None, key=export_key,
                 )
             if encoded:
                 try:
@@ -128,6 +135,18 @@ def render_prepared_plotly_image(figure, *, key):
                     "Download PNG", png, build_figure_filename(key), "image/png",
                     key=f"{export_key}_download", on_click="ignore",
                 )
+                if package_factory:
+                    try:
+                        data, filename = package_factory(png)
+                    except ValueError as exc:
+                        st.warning(f"Section package could not be prepared: {exc}")
+                    else:
+                        if is_current is None or is_current():
+                            with st.container(key="vertical_section_zip_download"):
+                                st.download_button(
+                                    "Download section package (ZIP)", data, filename,
+                                    "application/zip", key=f"{export_key}_zip", on_click="ignore",
+                                )
                 st.image(png)
         show_prepared_image()
 

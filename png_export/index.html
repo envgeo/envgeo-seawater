@@ -17,7 +17,7 @@ let initialized=false;
 window.addEventListener('message', async event=>{
   if(event.source!==parent || event.data?.type!=='streamlit:render'||initialized)return;
   initialized=true;
-  const {library,figure,height}=event.data.args;
+  const {library,figure,height,fixed}=event.data.args;
   try {
     const script=document.createElement('script');
     script.textContent=library;
@@ -33,7 +33,7 @@ window.addEventListener('message', async event=>{
     const h=Math.round(height*scale);
     send('setFrameHeight',{height:h+55});
     await Plotly.newPlot(plot,data,{...layout,width:Math.round(width*scale),height:h,autosize:false},
-      {displaylogo:false,modeBarButtonsToRemove:['toImage']});
+      {staticPlot:Boolean(fixed),displaylogo:false,modeBarButtonsToRemove:['toImage']});
     let revision=0;
     for(const name of ['plotly_relayout','plotly_restyle'])plot.on(name,()=>revision++);
     button.disabled=false;

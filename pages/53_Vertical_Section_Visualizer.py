@@ -31,6 +31,7 @@ from hashlib import sha256
 import envgeo_assets
 import envgeo_settings_compat
 import envgeo_user_data
+from envgeo_section_zip import build_section_package
 import envgeo_utils
 import envgeo_vertical_section_settings
 from envgeo_ts_settings import select_default, widget_default
@@ -39,6 +40,11 @@ from envgeo_ts_settings import select_default, widget_default
 # Page configuration and scientific-data constants / ページ設定と科学データ定数
 # =============================================================================
 DEFAULT_GEBCO_PATH = envgeo_assets.asset_path("bathymetry/GEBCO_2025_6min.nc", required=False)
+SECTION_EXPORT_REVISION = "vertical_section_export_revision"
+SECTION_UNITS = {
+    "d18O": "‰", "dD": "‰", "d-excess": "‰",
+    "Temperature_degC": "°C", "Salinity": "PSS-78",
+}
 MAX_MAP_POINTS = 50000
 # Keep a configurable limit for interactive maps and section interpolation.
 # 対話地図と断面補間の負荷を抑えるため、設定可能な上限を設ける。
@@ -1929,6 +1935,19 @@ def main():
     st.markdown('<style>[data-testid="stElementToolbar"] button[aria-label="Download as CSV"] '
                 '{ display: none !important; }</style>', unsafe_allow_html=True)
     version = envgeo_utils.APP_VERSION
+    export_revision = st.session_state.get(SECTION_EXPORT_REVISION, 0) + 1
+    st.session_state[SECTION_EXPORT_REVISION] = export_revision
+    # Streamlit keeps stale elements visible until a rerun has completed.
+    st.html("""
+        <style>
+        [data-testid="stApp"][data-test-script-state]:not([data-test-script-state="notRunning"])
+            .st-key-vertical_section_zip_download,
+        [data-stale="true"] .st-key-vertical_section_zip_download,
+        .st-key-vertical_section_zip_download[data-stale="true"] {
+            display: none !important;
+        }
+        </style>
+    """)
     apply_pending_section_settings()
     envgeo_utils.page_heading('Vertical Section Visualizer', version)
     st.caption("Interpret interpolated sections in light of sample locations, data coverage, and the selected settings.")
@@ -2832,6 +2851,7 @@ def main():
             else:
                 bottom_profile = None
 
+            raw_contour_grid = z_grid
             z_grid = prepare_section_grid(z_grid, yi, bottom_profile, smoothness)
 
             valid_vals = df_section[target_col].dropna()
@@ -3206,12 +3226,7 @@ def main():
         "Filtered datasets contain all rows after filtering, including rows not used in the section. "
         "Section plot data contains interpolation inputs and uploaded overlay points."
     )
-    for label, frame, plotted_frame, suffix in (
-        ('Filtered reference dataset (CSV)', reference_df_f, df_section, 'reference'),
-        ('Filtered uploaded dataset (CSV)', uploaded_df, uploaded_overlay_section, 'uploaded'),
-    ):
-        if suffix == 'uploaded' and frame.empty:
-            continue
+    def build_filtered_section_table(frame, plotted_frame):
         table = frame.copy()
         plotted_ids = plotted_frame.get('_section_export_row_id', pd.Series(dtype=int))
         table['Plotted'] = table['_section_export_row_id'].isin(plotted_ids) & section_rendered
@@ -3240,6 +3255,15 @@ def main():
         )
         table['Plot exclusion reason'] = reasons.where(not_plotted, '')
         table = add_section_range_columns(table, plotted_frame, initial_plot_bounds, section_rendered)
+        return table
+
+    for label, frame, plotted_frame, suffix in (
+        ('Filtered reference dataset (CSV)', reference_df_f, df_section, 'reference'),
+        ('Filtered uploaded dataset (CSV)', uploaded_df, uploaded_overlay_section, 'uploaded'),
+    ):
+        if suffix == 'uploaded' and frame.empty:
+            continue
+        table = build_filtered_section_table(frame, plotted_frame)
         table = table.drop(columns=['_section_export_row_id'])
         with st.expander(label, expanded=False):
             st.caption('Plotted means added to the section plot, not necessarily visible. Within plot range compares point centres with the initial axis limits; zoom and legend changes are not included. Blank means no point was added.')
@@ -3329,6 +3353,52 @@ def main():
             filename = f"vertical_section_settings_{prepared.strftime('%Y%m%dT%H%M%S_%fZ')}.json"
             envgeo_settings_compat.render_settings_download('Download vertical section settings (JSON)', data, filename,
                                                             key='vertical_section_settings_json')
+
+            if np.isfinite(z_grid).any():
+                chart_kind = st.radio("Section package figure", ["Color", "Line"], horizontal=True,
+                                      key="vertical_section_package_figure")
+                fixed_figure = color_figure if chart_kind == "Color" else line_figure
+
+                def make_package(png):
+                    key = "_section_export_row_id"
+                    source_id = [envgeo_utils.OVERLAP_SOURCE_COLUMN, envgeo_utils.OVERLAP_SOURCE_ROW_COLUMN]
+                    columns = [key, "Dataset", *source_id, "Source_row", "Cruise", "Transect", "Station",
+                               "Year", "Month", "Day", "Longitude_degE", "Latitude_degN", "Depth_m", target_col]
+                    columns = list(dict.fromkeys(columns))
+                    x_column = (x_axis_option if x_axis_option in ("Longitude_degE", "Latitude_degN")
+                                else "section_distance_km")
+                    observations = build_filtered_section_table(reference_df_f.reindex(columns=columns), df_section)
+                    if not uploaded_df.empty:
+                        uploaded = build_filtered_section_table(uploaded_df.reindex(columns=columns),
+                                                               uploaded_overlay_section)
+                        observations = pd.concat([observations, uploaded], ignore_index=True)
+                    observations["Used in interpolation"] = observations[key].isin(df_section[key])
+                    observations["Interpolation exclusion reason"] = observations["Plot exclusion reason"].mask(
+                        observations["Plotted"] & ~observations["Used in interpolation"],
+                        "Displayed as overlay only",
+                    ).mask(observations["Used in interpolation"], "")
+                    observations = observations.rename(columns={key: "Section row ID"})
+                    inputs = df_section.reindex(columns=[key, *source_id, "SectionDistance_km", "Depth_m", target_col])
+                    inputs = inputs.rename(columns={key: "Section row ID", "SectionDistance_km": x_column})
+                    if not show_seafloor:
+                        used_bottom = "not_applied"
+                    elif bottom_is_observed:
+                        used_bottom = "observed_proxy"
+                    else:
+                        used_bottom = bathy_source
+                    return build_section_package(
+                        fixed_figure, png, raw=raw_contour_grid, bottom=bottom_profile,
+                        bottom_source=used_bottom, inputs=inputs, observations=observations,
+                        settings=data, chart_kind=chart_kind, x_column=x_column,
+                        variable=target_col, unit=SECTION_UNITS[target_col],
+                    )
+
+                envgeo_utils.render_prepared_plotly_image(
+                    fixed_figure, key="vertical_section_zip",
+                    package_factory=make_package,
+                    is_current=lambda: st.session_state.get(SECTION_EXPORT_REVISION) == export_revision,
+                )
+
 
 
 if __name__ == "__main__":

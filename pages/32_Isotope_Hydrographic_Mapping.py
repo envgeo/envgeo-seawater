@@ -35,6 +35,14 @@ from scipy.spatial import QhullError
 from shapely.affinity import translate
 
 import envgeo_assets
+from envgeo_contour_zip import (
+    LAND_CROSSING,
+    LAND_MASKED,
+    OUTSIDE_SUPPORT,
+    SIMPLEX_UNRESOLVED,
+    UNCLASSIFIED_BLANK,
+    build_contour_package,
+)
 import envgeo_mapping_settings
 import envgeo_settings_compat
 import envgeo_user_data
@@ -50,6 +58,14 @@ OBSERVATION_EXPORT_REVISION = "mapping_observation_export_revision"
 NASA_ENVIRONMENT_REASON = "NASA GISS environmental note (L)"
 CORAL_ENVIRONMENT_REASON = "CoralHydro2k environmental metadata"
 COASTAL_ENVIRONMENT_REASON = "Coastal shallow-water sampling (environmental note)"
+
+CONTOUR_UNITS = {
+    "d18O": "‰",
+    "dD": "‰",
+    "d-excess": "‰",
+    "Temperature_degC": "°C",
+    "Salinity": "PSS-78",
+}
 
 MAP_PARAMETER_LABELS = {
     "d18O": r"$\delta^{18}$O (VSMOW)",
@@ -305,10 +321,16 @@ def _load_ne50m_land_geometries():
         )
         return []
 
-def interpolate_contour_grid(points, values, longitude, latitude, land_geometries, lon_center, *, exclude_land_crossings=True):
+def interpolate_contour_grid(points, values, longitude, latitude, land_geometries, lon_center, *, exclude_land_crossings=True, blank_codes=None):
     """Mask land-crossing contributions / 寄与点への経路が陸を横切る格子を空白にする。"""
     interpolator = LinearNDInterpolator(points, values)
     grid = interpolator(longitude, latitude)
+    if blank_codes is not None:
+        invalid = ~np.isfinite(grid)
+        targets = np.column_stack((longitude[invalid], latitude[invalid]))
+        blank_codes[invalid] = np.where(
+            interpolator.tri.find_simplex(targets) < 0, OUTSIDE_SUPPORT, UNCLASSIFIED_BLANK,
+        )
     if not exclude_land_crossings:
         return grid
     triangulation = interpolator.tri
@@ -325,7 +347,10 @@ def interpolate_contour_grid(points, values, longitude, latitude, land_geometrie
     land_parts = land_index.geometries
     shapely.prepare(land_parts)
     shapely.prepare(land)
-    grid[shapely.contains_xy(land, longitude, latitude)] = np.nan
+    land_mask = shapely.contains_xy(land, longitude, latitude)
+    grid[land_mask] = np.nan
+    if blank_codes is not None:
+        blank_codes[land_mask] = LAND_MASKED
     finite_rows, finite_cols = np.nonzero(np.isfinite(grid))
     for start in range(0, len(finite_rows), 2048):
         rows = finite_rows[start:start + 2048]
@@ -335,6 +360,8 @@ def interpolate_contour_grid(points, values, longitude, latitude, land_geometrie
         # Leave unresolved boundary points blank. / 所属三角形が特定できない境界点は空白にする。
         inside = simplices >= 0
         grid[rows[~inside], cols[~inside]] = np.nan
+        if blank_codes is not None:
+            blank_codes[rows[~inside], cols[~inside]] = SIMPLEX_UNRESOLVED
         rows, cols = rows[inside], cols[inside]
         targets, simplices = targets[inside], simplices[inside]
         transforms = triangulation.transform[simplices]
@@ -354,6 +381,8 @@ def interpolate_contour_grid(points, values, longitude, latitude, land_geometrie
         crossing = (shapely.length(paths[path_ids]) > 0) & ~shapely.touches(land_parts[part_ids], paths[path_ids])
         blocked = target_ids[path_ids[crossing]]
         grid[rows[blocked], cols[blocked]] = np.nan
+        if blank_codes is not None:
+            blank_codes[rows[blocked], cols[blocked]] = LAND_CROSSING
     return grid
 
 
@@ -444,7 +473,20 @@ def main():
     # =============================================================================
     # Invalidate observation CSV controls before drawing new results.
     # 新しい結果の描画前に、前回の観測CSVボタンを無効にする。
-    st.session_state[OBSERVATION_EXPORT_REVISION] = st.session_state.get(OBSERVATION_EXPORT_REVISION, 0) + 1
+    export_revision = st.session_state.get(OBSERVATION_EXPORT_REVISION, 0) + 1
+    st.session_state[OBSERVATION_EXPORT_REVISION] = export_revision
+    # Streamlit retains old elements while Apply is pending. Hide only the ZIP
+    # download in that interval and while its fragment is refreshing.
+    st.html("""
+        <style>
+        [data-testid="stApp"][data-test-script-state]:not([data-test-script-state="notRunning"])
+            .st-key-mapping_contour_zip_download,
+        [data-stale="true"] .st-key-mapping_contour_zip_download,
+        .st-key-mapping_contour_zip_download[data-stale="true"] {
+            display: none !important;
+        }
+        </style>
+    """)
     envgeo_mapping_settings.apply_pending()
     envgeo_mapping_settings.apply_pending_filter_review()
     envgeo_utils.page_heading('Isotope & Hydrographic Mapping', version)
@@ -1350,6 +1392,7 @@ def main():
     # =============================================================================
     # Scatter or contour map / 散布図またはコンター地図
     # =============================================================================
+    contour_has_cells = False
     if not static_map_available:
         st.info(
             f"The static map cannot be drawn: no rows have both a valid {parameter_display} "
@@ -1534,18 +1577,18 @@ def main():
         
         # Attempt linear interpolation only. / 線形補間のみを試す。
         Z = None
+        blank_codes = np.zeros(X.shape, dtype=np.uint8)
         land_geometries = _load_ne50m_land_geometries()
         if len(contour_df) >= 3 and (land_geometries or not exclude_land_crossings):
             try:
                 points = np.column_stack((lon_for_interp, lat_vals))
                 Z = interpolate_contour_grid(
                     points, val, X, Y, land_geometries, lon_center,
-                    exclude_land_crossings=exclude_land_crossings,
+                    exclude_land_crossings=exclude_land_crossings, blank_codes=blank_codes,
                 )
             except QhullError:
                 # Degenerate geometry cannot form triangles. / 共線などでは三角形を作れない。
                 pass
-        contour_has_cells = False
         narrow_contour = False
         if Z is not None:
             # Each drawable cell needs three finite corners. / 描画に有限な隅が3つ必要。
@@ -2096,6 +2139,47 @@ def main():
             'Download mapping settings (JSON)', prepare_settings, key='mapping_settings_json',
         )
 
+        if map_type == "Contour Map" and contour_has_cells:
+            @st.fragment
+            def render_contour_zip():
+                if st.session_state.get(OBSERVATION_EXPORT_REVISION) != export_revision:
+                    return
+                if not st.button("Prepare contour package (ZIP)", key=f"mapping_contour_zip_{export_revision}"):
+                    return
+                payload = prepare_settings()
+                if payload is None:
+                    return
+                columns = [
+                    "Dataset", envgeo_utils.OVERLAP_SOURCE_COLUMN,
+                    envgeo_utils.OVERLAP_SOURCE_ROW_COLUMN, "Source_row",
+                    "Longitude_degE", "Latitude_degN", "Depth_m", selected_parameter,
+                    "Used in interpolation", "Interpolation exclusion reason",
+                ]
+                tables = []
+                for rows, visible in ((reference_rows, reference_visible), (upload_rows, upload_visible)):
+                    if not rows.empty:
+                        table = rows.reindex(columns=list(dict.fromkeys(columns)))
+                        table["Plotted"] = visible
+                        tables.append(table)
+                observations = pd.concat(tables, ignore_index=True)
+                data, filename = build_contour_package(
+                    grid_lon, grid_lat, Z, blank_codes, observations, contour_df,
+                    payload[0], img_contour.getvalue(),
+                    {"parameter": selected_parameter, "unit": CONTOUR_UNITS.get(selected_parameter),
+                     "app_version": version, "central_longitude": lon_center,
+                     "land_crossing_exclusion": exclude_land_crossings,
+                     "projection": type(ax2.projection).__name__,
+                     "color_range": [float(parameter_min), float(parameter_max)],
+                     "color_bands": int(contour_color_bands),
+                     "corner_mask": True, "color_extend": "both"},
+                )
+                if st.session_state.get(OBSERVATION_EXPORT_REVISION) == export_revision:
+                    st.download_button(
+                        "Download contour package (ZIP)", data, filename,
+                        "application/zip", key="mapping_contour_zip_download", on_click="ignore",
+                    )
+
+            render_contour_zip()
 
 
 if __name__ == '__main__':
