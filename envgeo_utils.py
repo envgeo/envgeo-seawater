@@ -5018,18 +5018,27 @@ def sidebar_filter_and_display(
     )
 
 
+from contextlib import contextmanager
 from functools import wraps
 from threading import RLock
 
 _matplotlib_page_lock = RLock()
 
 
+@contextmanager
+def synchronized_matplotlib_render():
+    """Serialize figure rendering and restore temporary Matplotlib settings. / 図の描画を順次処理し、一時的な設定を戻す。"""
+    import matplotlib
+
+    with _matplotlib_page_lock, matplotlib.rc_context():
+        yield
+
+
 def synchronized_matplotlib_page(function):
     """Serialize static-figure pages and restore their temporary Matplotlib settings. / 静的図のページ処理を直列化し、一時的な描画設定を戻す。"""
     @wraps(function)
     def wrapped(*args, **kwargs):
-        import matplotlib
-        with _matplotlib_page_lock, matplotlib.rc_context():
+        with synchronized_matplotlib_render():
             return function(*args, **kwargs)
     return wrapped
 

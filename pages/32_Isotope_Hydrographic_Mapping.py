@@ -1274,8 +1274,6 @@ def main():
                 .copy()
             )
 
-    plt.rcParams["font.size"] = 15
-
     # Keep the requested extent inside the current longitude domain.
     # 完全な全球範囲によるCartopyの投影境界エラーを、安全な範囲へ調整して防ぐ。
     map_lon_min, map_lon_max, map_lat_min, map_lat_max = safe_cartopy_extent(
@@ -1409,107 +1407,122 @@ def main():
         # Build scatter-only rows here. / 散布図専用の行はここで抽出する。
         static_rows = df1 if upload_only_color else df1.dropna(subset=[selected_parameter])
         reference_map_rows = static_rows.loc[static_rows['Dataset'].ne(envgeo_utils.UPLOADED_DATA_LABEL)]
-        fig = envgeo_utils.new_matplotlib_figure(figsize=(12, 8), facecolor="white", dpi=150)
-        
-        ax = fig.add_subplot(
-            1, 1, 1,
-            projection=ccrs.PlateCarree(central_longitude=lon_center)
-        )
-        
-        set_cartopy_extent_safely(
-            ax,
-            [map_lon_min, map_lon_max, map_lat_min, map_lat_max],
-        )
-        
-        # Offline land mask from bundled NE 50m. / 同梱NE 50mの陸域マスクを使う。
-        # Draw land below coastlines, gridlines and markers. / 陸域の上に海岸線・格子線・観測点を描く。
-        _ne_geoms_sc = _load_ne50m_land_geometries()
-        if _ne_geoms_sc:
-            ax.add_geometries(
-                _ne_geoms_sc,
-                crs=ccrs.PlateCarree(),
-                facecolor="white",
-                edgecolor="none",
-                zorder=2,
-            )
-        envgeo_utils.plot_bundled_coastline(
-            ax,
-            transform=ccrs.PlateCarree(),
-            zorder=3,
-            color="0.35",
-            linewidth=0.6,
-        )
-        configure_map_gridlines(ax, longitude_tick_spacing, latitude_tick_spacing, grid_tick_font_size)
-        
-        # Plot points in the longitude frame used by the selected map extent.
-        # 選択した表示範囲と同じ経度系に変換して観測点を描画する。
-        lon_wrapped = normalize_lon_to_center(reference_map_rows["Longitude_degE"].values, lon_center)
-        
-        if upload_only_color:
-            ax.scatter(lon_wrapped, reference_map_rows["Latitude_degN"], c="#8C8C8C",
-                       s=10, alpha=0.7, transform=ccrs.PlateCarree(), zorder=1)
-            ax_scatter = plt.cm.ScalarMappable(
-                norm=plt.Normalize(vmin=parameter_min, vmax=parameter_max),
-                cmap=map_matplotlib_colormap,
-            )
-        else:
-            ax_scatter = ax.scatter(
-                lon_wrapped, reference_map_rows["Latitude_degN"],
-                c=reference_map_rows[selected_parameter], cmap=map_matplotlib_colormap,
-                s=10, alpha=0.7, vmin=parameter_min, vmax=parameter_max,
-                transform=ccrs.PlateCarree(), zorder=1,
-            )
-        
-        # Parameter colorbar / パラメーターのカラーバー
-        cbar_scatter = fig.colorbar(
-            ax_scatter,
-            ax=ax,
-            orientation="horizontal",
-            pad=0.08,
-            fraction=colorbar_thickness,
-            shrink=colorbar_length,
-            aspect=25,
-            extend="neither",
-        )
-        cbar_scatter.set_label(parameter_label, fontsize=colorbar_font_size)
-        cbar_scatter.ax.tick_params(labelsize=colorbar_font_size)
+        with envgeo_utils.synchronized_matplotlib_render():
+            plt.rcParams["font.size"] = 15
+            fig = envgeo_utils.new_matplotlib_figure(figsize=(12, 8), facecolor="white", dpi=150)
 
-        # Uploaded overlay, drawn in the foreground / 前景に描くアップロードデータ
-        if not uploaded_map_valid.empty:
-            # Match map sample markers / 同梱地点の地図マーカーに合わせる。
-            plot_upload_style = envgeo_user_data.reference_marker_style(uploaded_style, size=10, marker="o", alpha=0.7, color="#8C8C8C", outline_color="face", outline_width=1.0)
-            _lon_up_sc = normalize_lon_to_center(
-                uploaded_map_valid["Longitude_degE"].values, lon_center
+            ax = fig.add_subplot(
+                1, 1, 1,
+                projection=ccrs.PlateCarree(central_longitude=lon_center)
             )
-            _use_color_sc = (
-                (upload_only_color or plot_upload_style["color_mode"] == "Use current colorbar when possible")
-                and selected_parameter in uploaded_map_valid.columns
+
+            set_cartopy_extent_safely(
+                ax,
+                [map_lon_min, map_lon_max, map_lat_min, map_lat_max],
             )
-            if _use_color_sc:
-                _up_cv_sc = pd.to_numeric(
-                    uploaded_map_valid[selected_parameter], errors="coerce"
+
+            # Offline land mask from bundled NE 50m. / 同梱NE 50mの陸域マスクを使う。
+            # Draw land below coastlines, gridlines and markers. / 陸域の上に海岸線・格子線・観測点を描く。
+            _ne_geoms_sc = _load_ne50m_land_geometries()
+            if _ne_geoms_sc:
+                ax.add_geometries(
+                    _ne_geoms_sc,
+                    crs=ccrs.PlateCarree(),
+                    facecolor="white",
+                    edgecolor="none",
+                    zorder=2,
                 )
-                _up_valid_sc = np.isfinite(_up_cv_sc).fillna(False)
-                if _up_valid_sc.any():
-                    ax.scatter(
-                        _lon_up_sc[_up_valid_sc.values],
-                        uploaded_map_valid.loc[_up_valid_sc, "Latitude_degN"],
-                        c=_up_cv_sc[_up_valid_sc],
-                        cmap=map_matplotlib_colormap,
-                        s=plot_upload_style["size"],
-                        alpha=plot_upload_style["alpha"],
-                        vmin=parameter_min,
-                        vmax=parameter_max,
-                        marker=plot_upload_style["marker"],
-                        linewidths=plot_upload_style["outline_width"],
-                        edgecolors=plot_upload_style["outline_color"],
-                        transform=ccrs.PlateCarree(),
-                        zorder=10,
+            envgeo_utils.plot_bundled_coastline(
+                ax,
+                transform=ccrs.PlateCarree(),
+                zorder=3,
+                color="0.35",
+                linewidth=0.6,
+            )
+            configure_map_gridlines(ax, longitude_tick_spacing, latitude_tick_spacing, grid_tick_font_size)
+
+            # Plot points in the longitude frame used by the selected map extent.
+            # 選択した表示範囲と同じ経度系に変換して観測点を描画する。
+            lon_wrapped = normalize_lon_to_center(reference_map_rows["Longitude_degE"].values, lon_center)
+
+            if upload_only_color:
+                ax.scatter(lon_wrapped, reference_map_rows["Latitude_degN"], c="#8C8C8C",
+                           s=10, alpha=0.7, transform=ccrs.PlateCarree(), zorder=1)
+                ax_scatter = plt.cm.ScalarMappable(
+                    norm=plt.Normalize(vmin=parameter_min, vmax=parameter_max),
+                    cmap=map_matplotlib_colormap,
+                )
+            else:
+                ax_scatter = ax.scatter(
+                    lon_wrapped, reference_map_rows["Latitude_degN"],
+                    c=reference_map_rows[selected_parameter], cmap=map_matplotlib_colormap,
+                    s=10, alpha=0.7, vmin=parameter_min, vmax=parameter_max,
+                    transform=ccrs.PlateCarree(), zorder=1,
+                )
+
+            # Parameter colorbar / パラメーターのカラーバー
+            cbar_scatter = fig.colorbar(
+                ax_scatter,
+                ax=ax,
+                orientation="horizontal",
+                pad=0.08,
+                fraction=colorbar_thickness,
+                shrink=colorbar_length,
+                aspect=25,
+                extend="neither",
+            )
+            cbar_scatter.set_label(parameter_label, fontsize=colorbar_font_size)
+            cbar_scatter.ax.tick_params(labelsize=colorbar_font_size)
+
+            # Uploaded overlay, drawn in the foreground / 前景に描くアップロードデータ
+            if not uploaded_map_valid.empty:
+                # Match map sample markers / 同梱地点の地図マーカーに合わせる。
+                plot_upload_style = envgeo_user_data.reference_marker_style(uploaded_style, size=10, marker="o", alpha=0.7, color="#8C8C8C", outline_color="face", outline_width=1.0)
+                _lon_up_sc = normalize_lon_to_center(
+                    uploaded_map_valid["Longitude_degE"].values, lon_center
+                )
+                _use_color_sc = (
+                    (upload_only_color or plot_upload_style["color_mode"] == "Use current colorbar when possible")
+                    and selected_parameter in uploaded_map_valid.columns
+                )
+                if _use_color_sc:
+                    _up_cv_sc = pd.to_numeric(
+                        uploaded_map_valid[selected_parameter], errors="coerce"
                     )
-                if (~_up_valid_sc).any() and show_nodata_uploaded:
+                    _up_valid_sc = np.isfinite(_up_cv_sc).fillna(False)
+                    if _up_valid_sc.any():
+                        ax.scatter(
+                            _lon_up_sc[_up_valid_sc.values],
+                            uploaded_map_valid.loc[_up_valid_sc, "Latitude_degN"],
+                            c=_up_cv_sc[_up_valid_sc],
+                            cmap=map_matplotlib_colormap,
+                            s=plot_upload_style["size"],
+                            alpha=plot_upload_style["alpha"],
+                            vmin=parameter_min,
+                            vmax=parameter_max,
+                            marker=plot_upload_style["marker"],
+                            linewidths=plot_upload_style["outline_width"],
+                            edgecolors=plot_upload_style["outline_color"],
+                            transform=ccrs.PlateCarree(),
+                            zorder=10,
+                        )
+                    if (~_up_valid_sc).any() and show_nodata_uploaded:
+                        ax.scatter(
+                            _lon_up_sc[~_up_valid_sc.values],
+                            uploaded_map_valid.loc[~_up_valid_sc, "Latitude_degN"],
+                            c=plot_upload_style["color"],
+                            s=plot_upload_style["size"],
+                            alpha=plot_upload_style["alpha"],
+                            marker=plot_upload_style["marker"],
+                            linewidths=plot_upload_style["outline_width"],
+                            edgecolors=plot_upload_style["outline_color"],
+                            transform=ccrs.PlateCarree(),
+                            zorder=10,
+                        )
+                else:
                     ax.scatter(
-                        _lon_up_sc[~_up_valid_sc.values],
-                        uploaded_map_valid.loc[~_up_valid_sc, "Latitude_degN"],
+                        _lon_up_sc,
+                        uploaded_map_valid["Latitude_degN"],
                         c=plot_upload_style["color"],
                         s=plot_upload_style["size"],
                         alpha=plot_upload_style["alpha"],
@@ -1519,38 +1532,25 @@ def main():
                         transform=ccrs.PlateCarree(),
                         zorder=10,
                     )
-            else:
-                ax.scatter(
-                    _lon_up_sc,
-                    uploaded_map_valid["Latitude_degN"],
-                    c=plot_upload_style["color"],
-                    s=plot_upload_style["size"],
-                    alpha=plot_upload_style["alpha"],
-                    marker=plot_upload_style["marker"],
-                    linewidths=plot_upload_style["outline_width"],
-                    edgecolors=plot_upload_style["outline_color"],
-                    transform=ccrs.PlateCarree(),
-                    zorder=10,
-                )
 
-        add_source_legend(ax, reference_map_rows, uploaded_map_valid, uploaded_style,
-                          selected_parameter, show_nodata_uploaded, show_source_legend,
-                          source_legend_position, upload_only_color=upload_only_color)
-        if show_map_title:
-            # Leave room between the title and geographic labels.
-            # タイトルと経度目盛りの間に余白を設ける。
-            ax.set_title(title_head2, fontsize=15, pad=16)
-        
-        # Apply Japanese font fallback before display and export.
-        # 画面表示と保存の前に日本語フォントを補完する。
-        if not envgeo_utils.apply_japanese_font_fallback(fig):
-            st.warning("A Japanese font is needed to display Japanese labels in the figure.")
-        # Save scatter PNG. / 散布図をPNGで保存する。
-        img_scatter = io.BytesIO()
-        fig.savefig(img_scatter, format="png", dpi=300, bbox_inches="tight")
-        img_scatter.seek(0)
+            add_source_legend(ax, reference_map_rows, uploaded_map_valid, uploaded_style,
+                              selected_parameter, show_nodata_uploaded, show_source_legend,
+                              source_legend_position, upload_only_color=upload_only_color)
+            if show_map_title:
+                # Leave room between the title and geographic labels.
+                # タイトルと経度目盛りの間に余白を設ける。
+                ax.set_title(title_head2, fontsize=15, pad=16)
 
-        st.pyplot(fig)
+            # Apply Japanese font fallback before display and export.
+            # 画面表示と保存の前に日本語フォントを補完する。
+            if not envgeo_utils.apply_japanese_font_fallback(fig):
+                st.warning("A Japanese font is needed to display Japanese labels in the figure.")
+            # Save scatter PNG. / 散布図をPNGで保存する。
+            img_scatter = io.BytesIO()
+            fig.savefig(img_scatter, format="png", dpi=300, bbox_inches="tight")
+            img_scatter.seek(0)
+
+            st.pyplot(fig)
         
         st.download_button(
             "Download Scatter Map",
@@ -1607,141 +1607,158 @@ def main():
                     False, "No contour area for linear interpolation"
                 )
 
-        fig_contour = envgeo_utils.new_matplotlib_figure(figsize=(12, 8), facecolor="white", dpi=150)
-        ax2 = fig_contour.add_subplot(
-            1, 1, 1,
-            projection=ccrs.PlateCarree(central_longitude=lon_center)
-        )
-        
-        set_cartopy_extent_safely(
-            ax2,
-            [map_lon_min, map_lon_max, map_lat_min, map_lat_max],
-        )
-        
-        if contour_has_cells:
-            # Band count affects rendering only. / 色の段階数は描画にのみ使う。
-            levels = np.linspace(parameter_min, parameter_max, contour_color_bands + 1)
-            # Darken pale endpoints. / 淡い端色を暗くして白い空白と区別する。
-            end_colors = map_matplotlib_colormap(np.array([0.0, 1.0]))
-            brightness = end_colors[:, :3] @ np.array([0.2126, 0.7152, 0.0722])
-            end_colors[:, :3] *= (0.72 / np.maximum(brightness, 0.72))[:, None]
-            contour_colormap = map_matplotlib_colormap.with_extremes(
-                under=end_colors[0], over=end_colors[1]
-            )
-            ax_cntr = ax2.contourf(
-                grid_lon,
-                grid_lat,
-                np.ma.masked_invalid(Z),
-                levels=levels,
-                cmap=contour_colormap,
-                corner_mask=True,
-                extend="both",
-                transform=ccrs.PlateCarree(),
-                alpha=0.85,
-                zorder=1
+        # Keep interpolation outside the shared rendering lock.
+        # 補間は共有の描画ロックの外で実行する。
+        with envgeo_utils.synchronized_matplotlib_render():
+            plt.rcParams["font.size"] = 15
+            fig_contour = envgeo_utils.new_matplotlib_figure(figsize=(12, 8), facecolor="white", dpi=150)
+            ax2 = fig_contour.add_subplot(
+                1, 1, 1,
+                projection=ccrs.PlateCarree(central_longitude=lon_center)
             )
 
-        # Offline land mask from bundled NE 50m. / 同梱NE 50mの陸域マスクを使う。
-        # Draw land over contours, below markers. / コンターの上、観測点の下に陸域を描く。
-        if land_geometries:
-            ax2.add_geometries(
-                land_geometries,
-                crs=ccrs.PlateCarree(),
-                facecolor="white",
-                edgecolor="none",
-                zorder=2,
+            set_cartopy_extent_safely(
+                ax2,
+                [map_lon_min, map_lon_max, map_lat_min, map_lat_max],
             )
-        envgeo_utils.plot_bundled_coastline(
-            ax2,
-            transform=ccrs.PlateCarree(),
-            zorder=3,
-            color="0.35",
-            linewidth=0.6,
-        )
-        configure_map_gridlines(ax2, longitude_tick_spacing, latitude_tick_spacing, grid_tick_font_size)
-        
-        # Keep points when no contour can be drawn. / コンターが描けないときは観測点を残す。
-        hide_contour_reference_markers = contour_has_cells and not show_contour_reference_markers
-        reference_contour = pd.DataFrame({
-            "Longitude_degE": _mapped_lon, "Latitude_degN": _mapped_lat,
-            "Dataset": filtered_integrated_df["Dataset"],
-        }).loc[_mapped_valid & filtered_integrated_df["Dataset"].ne(envgeo_utils.UPLOADED_DATA_LABEL)]
-        if hide_contour_reference_markers:
-            reference_contour = reference_contour.iloc[:0]
-        if not reference_contour.empty:
-            lon_wrapped = normalize_lon_to_center(reference_contour["Longitude_degE"].values, lon_center)
-            ax2.scatter(
-                lon_wrapped,
-                reference_contour["Latitude_degN"],
-                c="black",
-                s=2 if contour_has_cells else 10,
-                alpha=0.3 if contour_has_cells else 0.7,
-                transform=ccrs.PlateCarree(),
-                zorder=5
-            )
-        if show_map_title:
-            # Match the title spacing used on the scatter map.
-            # 散布地図と同じタイトル間隔にする。
-            ax2.set_title(title_head2, fontsize=15, pad=16)
-        
-        if contour_has_cells:
-            num_ticks = 6
-            raw_ticks = np.linspace(parameter_min, parameter_max, num_ticks)
-            fixed_ticks = [round(t, 1) for t in raw_ticks]
 
-            cbar = fig_contour.colorbar(
-                ax_cntr,
-                ax=ax2,
-                orientation="horizontal",
-                pad=0.08,
-                fraction=colorbar_thickness,
-                shrink=colorbar_length,
-                ticks=fixed_ticks,
-            )
-            cbar.ax.set_xticklabels([f"{t:.1f}" for t in fixed_ticks])
-            cbar.set_label(
-                f"{parameter_label}\nTriangles show values outside the color range",
-                fontsize=colorbar_font_size,
-            )
-            cbar.ax.tick_params(labelsize=colorbar_font_size)
-
-        # Apply marker visibility only here. / 点の表示設定は補間に適用しない。
-        contour_upload_markers = uploaded_map_valid.iloc[:0] if hide_contour_upload_markers else uploaded_map_valid
-        if not contour_upload_markers.empty:
-            # Match map sample markers / 同梱地点の地図マーカーに合わせる。
-            plot_upload_style = envgeo_user_data.reference_marker_style(uploaded_style, size=10, marker="o", alpha=0.7, color="#8C8C8C", outline_color="face", outline_width=1.0)
-            _lon_up_ct = normalize_lon_to_center(
-                contour_upload_markers["Longitude_degE"].values, lon_center
-            )
-            _use_color_ct = (
-                plot_upload_style["color_mode"] == "Use current colorbar when possible"
-                and selected_parameter in contour_upload_markers.columns
-            )
-            if _use_color_ct:
-                _up_cv_ct = pd.to_numeric(
-                    contour_upload_markers[selected_parameter], errors="coerce"
+            if contour_has_cells:
+                # Band count affects rendering only. / 色の段階数は描画にのみ使う。
+                levels = np.linspace(parameter_min, parameter_max, contour_color_bands + 1)
+                # Darken pale endpoints. / 淡い端色を暗くして白い空白と区別する。
+                end_colors = map_matplotlib_colormap(np.array([0.0, 1.0]))
+                brightness = end_colors[:, :3] @ np.array([0.2126, 0.7152, 0.0722])
+                end_colors[:, :3] *= (0.72 / np.maximum(brightness, 0.72))[:, None]
+                contour_colormap = map_matplotlib_colormap.with_extremes(
+                    under=end_colors[0], over=end_colors[1]
                 )
-                _up_valid_ct = np.isfinite(_up_cv_ct).fillna(False)
-                if _up_valid_ct.any():
-                    ax2.scatter(
-                        _lon_up_ct[_up_valid_ct.values],
-                        contour_upload_markers.loc[_up_valid_ct, "Latitude_degN"],
-                        c=_up_cv_ct[_up_valid_ct],
-                        cmap=map_matplotlib_colormap,
-                        s=plot_upload_style["size"],
-                        alpha=plot_upload_style["alpha"],
-                        vmin=parameter_min,
-                        vmax=parameter_max,
-                        marker=plot_upload_style["marker"],
-                        linewidths=plot_upload_style["outline_width"],
-                        edgecolors=plot_upload_style["outline_color"],
-                        transform=ccrs.PlateCarree(),
-                        zorder=10,
+                ax_cntr = ax2.contourf(
+                    grid_lon,
+                    grid_lat,
+                    np.ma.masked_invalid(Z),
+                    levels=levels,
+                    cmap=contour_colormap,
+                    corner_mask=True,
+                    extend="both",
+                    transform=ccrs.PlateCarree(),
+                    alpha=0.85,
+                    zorder=1
+                )
+
+            # Offline land mask from bundled NE 50m. / 同梱NE 50mの陸域マスクを使う。
+            # Draw land over contours, below markers. / コンターの上、観測点の下に陸域を描く。
+            if land_geometries:
+                ax2.add_geometries(
+                    land_geometries,
+                    crs=ccrs.PlateCarree(),
+                    facecolor="white",
+                    edgecolor="none",
+                    zorder=2,
+                )
+            envgeo_utils.plot_bundled_coastline(
+                ax2,
+                transform=ccrs.PlateCarree(),
+                zorder=3,
+                color="0.35",
+                linewidth=0.6,
+            )
+            configure_map_gridlines(ax2, longitude_tick_spacing, latitude_tick_spacing, grid_tick_font_size)
+
+            # Keep points when no contour can be drawn. / コンターが描けないときは観測点を残す。
+            hide_contour_reference_markers = contour_has_cells and not show_contour_reference_markers
+            reference_contour = pd.DataFrame({
+                "Longitude_degE": _mapped_lon, "Latitude_degN": _mapped_lat,
+                "Dataset": filtered_integrated_df["Dataset"],
+            }).loc[_mapped_valid & filtered_integrated_df["Dataset"].ne(envgeo_utils.UPLOADED_DATA_LABEL)]
+            if hide_contour_reference_markers:
+                reference_contour = reference_contour.iloc[:0]
+            if not reference_contour.empty:
+                lon_wrapped = normalize_lon_to_center(reference_contour["Longitude_degE"].values, lon_center)
+                ax2.scatter(
+                    lon_wrapped,
+                    reference_contour["Latitude_degN"],
+                    c="black",
+                    s=2 if contour_has_cells else 10,
+                    alpha=0.3 if contour_has_cells else 0.7,
+                    transform=ccrs.PlateCarree(),
+                    zorder=5
+                )
+            if show_map_title:
+                # Match the title spacing used on the scatter map.
+                # 散布地図と同じタイトル間隔にする。
+                ax2.set_title(title_head2, fontsize=15, pad=16)
+
+            if contour_has_cells:
+                num_ticks = 6
+                raw_ticks = np.linspace(parameter_min, parameter_max, num_ticks)
+                fixed_ticks = [round(t, 1) for t in raw_ticks]
+
+                cbar = fig_contour.colorbar(
+                    ax_cntr,
+                    ax=ax2,
+                    orientation="horizontal",
+                    pad=0.08,
+                    fraction=colorbar_thickness,
+                    shrink=colorbar_length,
+                    ticks=fixed_ticks,
+                )
+                cbar.ax.set_xticklabels([f"{t:.1f}" for t in fixed_ticks])
+                cbar.set_label(
+                    f"{parameter_label}\nTriangles show values outside the color range",
+                    fontsize=colorbar_font_size,
+                )
+                cbar.ax.tick_params(labelsize=colorbar_font_size)
+
+            # Apply marker visibility only here. / 点の表示設定は補間に適用しない。
+            contour_upload_markers = uploaded_map_valid.iloc[:0] if hide_contour_upload_markers else uploaded_map_valid
+            if not contour_upload_markers.empty:
+                # Match map sample markers / 同梱地点の地図マーカーに合わせる。
+                plot_upload_style = envgeo_user_data.reference_marker_style(uploaded_style, size=10, marker="o", alpha=0.7, color="#8C8C8C", outline_color="face", outline_width=1.0)
+                _lon_up_ct = normalize_lon_to_center(
+                    contour_upload_markers["Longitude_degE"].values, lon_center
+                )
+                _use_color_ct = (
+                    plot_upload_style["color_mode"] == "Use current colorbar when possible"
+                    and selected_parameter in contour_upload_markers.columns
+                )
+                if _use_color_ct:
+                    _up_cv_ct = pd.to_numeric(
+                        contour_upload_markers[selected_parameter], errors="coerce"
                     )
-                if (~_up_valid_ct).any() and show_nodata_uploaded:
+                    _up_valid_ct = np.isfinite(_up_cv_ct).fillna(False)
+                    if _up_valid_ct.any():
+                        ax2.scatter(
+                            _lon_up_ct[_up_valid_ct.values],
+                            contour_upload_markers.loc[_up_valid_ct, "Latitude_degN"],
+                            c=_up_cv_ct[_up_valid_ct],
+                            cmap=map_matplotlib_colormap,
+                            s=plot_upload_style["size"],
+                            alpha=plot_upload_style["alpha"],
+                            vmin=parameter_min,
+                            vmax=parameter_max,
+                            marker=plot_upload_style["marker"],
+                            linewidths=plot_upload_style["outline_width"],
+                            edgecolors=plot_upload_style["outline_color"],
+                            transform=ccrs.PlateCarree(),
+                            zorder=10,
+                        )
+                    if (~_up_valid_ct).any() and show_nodata_uploaded:
+                        ax2.scatter(
+                            _lon_up_ct[~_up_valid_ct.values],
+                            contour_upload_markers.loc[~_up_valid_ct, "Latitude_degN"],
+                            c=plot_upload_style["color"],
+                            s=plot_upload_style["size"],
+                            alpha=plot_upload_style["alpha"],
+                            marker=plot_upload_style["marker"],
+                            linewidths=plot_upload_style["outline_width"],
+                            edgecolors=plot_upload_style["outline_color"],
+                            transform=ccrs.PlateCarree(),
+                            zorder=10,
+                        )
+                else:
                     ax2.scatter(
-                        _lon_up_ct[~_up_valid_ct.values],
-                        contour_upload_markers.loc[~_up_valid_ct, "Latitude_degN"],
+                        _lon_up_ct,
+                        contour_upload_markers["Latitude_degN"],
                         c=plot_upload_style["color"],
                         s=plot_upload_style["size"],
                         alpha=plot_upload_style["alpha"],
@@ -1751,63 +1768,50 @@ def main():
                         transform=ccrs.PlateCarree(),
                         zorder=10,
                     )
-            else:
-                ax2.scatter(
-                    _lon_up_ct,
-                    contour_upload_markers["Latitude_degN"],
-                    c=plot_upload_style["color"],
-                    s=plot_upload_style["size"],
-                    alpha=plot_upload_style["alpha"],
-                    marker=plot_upload_style["marker"],
-                    linewidths=plot_upload_style["outline_width"],
-                    edgecolors=plot_upload_style["outline_color"],
-                    transform=ccrs.PlateCarree(),
-                    zorder=10,
-                )
 
-        add_source_legend(ax2, reference_contour, contour_upload_markers, uploaded_style,
-                          selected_parameter, show_nodata_uploaded, show_source_legend,
-                          source_legend_position, contour=contour_has_cells)
-        # Apply the same fallback to the contour map / 等値線図にも日本語フォントを補完する。
-        if not envgeo_utils.apply_japanese_font_fallback(fig_contour):
-            st.warning("A Japanese font is needed to display Japanese labels in the figure.")
-        img_contour = io.BytesIO()
-        fig_contour.savefig(img_contour, format="png", dpi=300, bbox_inches="tight")
-        img_contour.seek(0)
+            add_source_legend(ax2, reference_contour, contour_upload_markers, uploaded_style,
+                              selected_parameter, show_nodata_uploaded, show_source_legend,
+                              source_legend_position, contour=contour_has_cells)
+            # Apply the same fallback to the contour map / 等値線図にも日本語フォントを補完する。
+            if not envgeo_utils.apply_japanese_font_fallback(fig_contour):
+                st.warning("A Japanese font is needed to display Japanese labels in the figure.")
+            img_contour = io.BytesIO()
+            fig_contour.savefig(img_contour, format="png", dpi=300, bbox_inches="tight")
+            img_contour.seek(0)
 
-        # Explain the displayed map. / 表示した地図の内容を案内する。
-        if not exclude_land_crossings:
-            st.warning(
-                "Land-crossing exclusion is off. Observations on the other side of land "
-                "may contribute to contour interpolation."
-            )
-        if contour_has_cells:
-            land_note = (
-                "Grid points are left blank if a path to a contributing observation crosses land "
-                "on the bundled coastline. "
-                if exclude_land_crossings else ""
-            )
-            st.info(
-                "Contour colors are interpolated between sampling locations. "
-                f"{land_note}Interpret areas with sparse observations with caution."
-            )
-            if narrow_contour:
+            # Explain the displayed map. / 表示した地図の内容を案内する。
+            if not exclude_land_crossings:
                 st.warning(
-                    "The interpolated area is a narrow band because of the sampling "
-                    "locations. Interpret it with caution; a scatter map may be more informative."
+                    "Land-crossing exclusion is off. Observations on the other side of land "
+                    "may contribute to contour interpolation."
                 )
-        elif contour_df.empty:
-            st.info("No observations remain for contour interpolation. Only observation points are shown.")
-        else:
-            area_requirement = (
-                "the bundled land mask and a drawable area after screening for land crossings"
-                if exclude_land_crossings else "a drawable area in the selected map extent"
-            )
-            st.warning(
-                "Only observation points are shown. Linear interpolation needs at least "
-                f"three non-collinear locations and {area_requirement}."
-            )
-        st.pyplot(fig_contour)
+            if contour_has_cells:
+                land_note = (
+                    "Grid points are left blank if a path to a contributing observation crosses land "
+                    "on the bundled coastline. "
+                    if exclude_land_crossings else ""
+                )
+                st.info(
+                    "Contour colors are interpolated between sampling locations. "
+                    f"{land_note}Interpret areas with sparse observations with caution."
+                )
+                if narrow_contour:
+                    st.warning(
+                        "The interpolated area is a narrow band because of the sampling "
+                        "locations. Interpret it with caution; a scatter map may be more informative."
+                    )
+            elif contour_df.empty:
+                st.info("No observations remain for contour interpolation. Only observation points are shown.")
+            else:
+                area_requirement = (
+                    "the bundled land mask and a drawable area after screening for land crossings"
+                    if exclude_land_crossings else "a drawable area in the selected map extent"
+                )
+                st.warning(
+                    "Only observation points are shown. Linear interpolation needs at least "
+                    f"three non-collinear locations and {area_requirement}."
+                )
+            st.pyplot(fig_contour)
         
         st.download_button(
             "Download Contour Map" if contour_has_cells else "Download Observation Map",

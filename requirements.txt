@@ -34,11 +34,11 @@ streamlit-folium==0.26.1
 cmocean==4.0.3
 
 # --- Geospatial and oceanography / 地理空間・海洋学 ---
-# Pin pyproj to the release used for the stable package. Python 3.13 can require
-# a source build; see the README for its conditional-support requirements.
-# pyprojは安定パッケージで使用した版に固定する。Python 3.13ではソースビルドが
-# 必要になる場合があるため、条件付きサポートの要件はREADMEを参照する。
-pyproj==3.6.1
+# Keep one pyproj version for Python 3.10 and 3.12. The Apple Silicon
+# PyPI wheels require macOS 14 or later.
+# Python 3.10と3.12で同じpyprojを使う。Apple Silicon向けのPyPI wheelは
+# macOS 14以降に対応する。
+pyproj==3.7.1
 gsw==3.6.20
 cartopy==0.25.0
 
