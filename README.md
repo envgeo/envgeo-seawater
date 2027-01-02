@@ -471,7 +471,7 @@ Project checklists and longer development notes are kept under `docs/`.
 
 - [Roadmap](https://github.com/envgeo/seawater_map/blob/main/ROADMAP.md): planned directions for the project.
 
-- [Figure-supported online user guide](https://envgeo.github.io/seawater_map/): public English and Japanese, page-by-page operating guidance for the stable release.
+- User guides with screenshots: [English](https://envgeo.github.io/seawater_map/) and [日本語](https://envgeo.github.io/seawater_map/index_Japanese.html).
 
 - `docs/THIRD_PARTY_NOTICES.md`: concise source, attribution, and scope notice for bundled third-party data and geospatial assets.
 
@@ -611,7 +611,7 @@ Experimental features are included for development purposes and may change in fu
 
 ## Data Sources and Attribution
 
-Open the **Data Sources** tab on Home for citation details and links to the original datasets and individual studies. The [Bundled Asset and Data Provenance Inventory](https://github.com/envgeo/seawater_map/blob/main/docs/provenance_inventory.md) records the sources of bundled files and how they were prepared. When using figures or data from the app, cite EnvGeo-Seawater and the sources of the observations used.
+Open the **Data Sources** tab on Home for citation details and links to the original datasets and individual studies. The [Bundled Asset and Data Provenance Inventory](docs/provenance_inventory.md) records the sources of bundled files and how they were prepared. When using figures or data from the app, cite EnvGeo-Seawater and the sources of the observations used.
 
 ## Software and geospatial acknowledgements
 

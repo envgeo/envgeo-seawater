@@ -23,7 +23,7 @@ Globalでは、CoralHydro2kに収録された旧版のCISE-LOCEANと照合した
 2. CSV/XLSXを確認する場合は、まず **User Data Check Quick Visualizer** を開き、欠損値や品質情報を確認して簡単な2D–4D図を作成します。
 3. 対応するページでは、**Data filtering** で参照データセットを選び、条件を変えた後に **Apply settings** を選ぶと図が更新されます。
 
-Homeの **Manual** タブには簡潔な使い方を、[オンライン日本語利用ガイド](https://envgeo.github.io/seawater_map/index_Japanese.html)にはページごとの説明を掲載しています。
+Homeの **Manual** タブには簡潔な使い方を、**オンライン日本語利用ガイド**にはページごとの操作手順を掲載しています。このタブの冒頭からオンラインガイドを開けます。
 
 ## データと引用
 

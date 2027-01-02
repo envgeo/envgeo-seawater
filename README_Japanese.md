@@ -395,7 +395,7 @@ GitHub Actions の CI は push、pull request、手動起動時に Linux 上の 
 
 - [ロードマップ](https://github.com/envgeo/seawater_map/blob/main/ROADMAP_Japanese.md)：今後の方向性をまとめています。
 
-- [図付きオンライン利用ガイド](https://envgeo.github.io/seawater_map/): 安定版向けの英日ページ別操作手順を公開しています。
+- 図付きの利用ガイド：[日本語](https://envgeo.github.io/seawater_map/index_Japanese.html)・[英語](https://envgeo.github.io/seawater_map/)。
 
 - `docs/THIRD_PARTY_NOTICES_Japanese.md`: 同梱する第三者データ・地理空間資産の出典、帰属表示、適用範囲をまとめた簡潔な通知。
 
@@ -502,7 +502,7 @@ GitHub Actions の CI は push、pull request、手動起動時に Linux 上の 
 
 ## データソースと引用
 
-データセットや個別論文の出典は、Homeの **Data Sources** タブをご覧ください。同梱ファイルの元データや加工の経緯は、[同梱資産・データ来歴一覧](https://github.com/envgeo/seawater_map/blob/main/docs/provenance_inventory_Japanese.md)に記載しています。図やデータを利用する際は、EnvGeo-Seawaterと、使用した観測の出典を引用してください。
+データセットや個別論文の出典は、Homeの **Data Sources** タブをご覧ください。同梱ファイルの元データや加工の経緯は、[同梱資産・データ来歴一覧](docs/provenance_inventory_Japanese.md)に記載しています。図やデータを利用する際は、EnvGeo-Seawaterと、使用した観測の出典を引用してください。
 
 ## ソフトウェアと地理空間データの謝辞
 

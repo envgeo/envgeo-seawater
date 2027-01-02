@@ -24,10 +24,8 @@ BASE_DIR = Path(__file__).resolve().parent
 # =============================================================================
 # Online documentation / オンライン利用ガイド
 # =============================================================================
-# The stable site is the canonical public manual. Development clones may use a
-# clone-specific URL when they publish the same reviewed guide for testing.
-# 安定版siteを正規の公開マニュアルとする。開発cloneでは、同じ確認済みガイドを
-# テスト公開する場合にclone固有のURLへ差し替えられる。
+# Use the stable online guides and show provenance from the installed bundle.
+# 通常の利用ガイドは正式版を参照し、来歴は同梱文書を表示する。
 ONLINE_MANUAL_EN_URL = "https://envgeo.github.io/seawater_map/"
 ONLINE_MANUAL_JA_URL = "https://envgeo.github.io/seawater_map/index_Japanese.html"
 
@@ -48,13 +46,45 @@ st.set_page_config(
 # =============================================================================
 # Markdown and bundled-file rendering / Markdownと同梱ファイルの表示
 # =============================================================================
+def local_markdown_links_as_text(md_text: str) -> str:
+    """Show local document links and heading links as bold text in Streamlit.
+
+    Streamlitではローカル文書や見出しへのリンクを太字の文言として表示する。
+    """
+    return re.sub(
+        r"(?<!!)\[([^]\r\n]+)\]\((?:#[^)\s]+|[\w./-]+\.md(?:#[^)\s]+)?)\)",
+        r"**\1**",
+        md_text,
+    )
+
+
 def readme_links_for_app(md_text: str) -> str:
-    """Refer to local documents displayed with the README in the app. / アプリのREADMEと一緒に表示するローカル文書を参照する。"""
-    paths = ("docs/manual/06_data_overlap_check.md", "docs/testing.md",
-             "docs/manual_Japanese/06_data_overlap_check.md", "docs/testing_Japanese.md")
-    for path in paths:
-        md_text = re.sub(r"\[([^]]+)\]\(" + re.escape(path) + r"\)", r"**\1**", md_text)
-    return md_text
+    """Link Home’s README sections to the public installation and usage guides.
+
+    Point readers to the bundled inventory in Data Sources.
+
+    HomeのREADMEにあるインストールと使い方のリンクを公開ガイドに向ける。
+    同梱の来歴一覧はData Sourcesタブに案内する。
+    """
+    public_readme_base = "https://github.com/envgeo/seawater_map/blob/main/"
+    readme_sections = {
+        "README.md": ("installation--requirements", "usage"),
+        "README_Japanese.md": ("インストールと必要環境", "使い方"),
+    }
+    for filename, sections in readme_sections.items():
+        for section in sections:
+            md_text = md_text.replace(
+                f"](#{section})", f"]({public_readme_base}{filename}#{section})"
+            )
+
+    md_text = md_text.replace(
+        "[Bundled Asset and Data Provenance Inventory](docs/provenance_inventory.md)",
+        "**Bundled Asset and Data Provenance Inventory** in **Data Sources**",
+    ).replace(
+        "[同梱資産・データ来歴一覧](docs/provenance_inventory_Japanese.md)",
+        "**Data Sources** タブの **同梱資産・データ来歴一覧**",
+    )
+    return local_markdown_links_as_text(md_text)
 
 
 def render_markdown_streamlit(md_text: str, base_dir: Path | None = None) -> None:
@@ -121,7 +151,9 @@ def read_text_file(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def render_markdown_file(file_path: Path, not_found_message: str | None = None) -> None:
+def render_markdown_file(
+    file_path: Path, not_found_message: str | None = None, *, local_links_as_text: bool = False
+) -> None:
     """Render a bundled Markdown file with a safe user-facing failure message.
 
     同梱Markdownを表示し、読込失敗時は安全な利用者向けメッセージを出す。
@@ -131,7 +163,10 @@ def render_markdown_file(file_path: Path, not_found_message: str | None = None) 
         return
 
     try:
-        render_markdown_streamlit(read_text_file(file_path), base_dir=file_path.parent)
+        content = read_text_file(file_path)
+        if local_links_as_text:
+            content = local_markdown_links_as_text(content)
+        render_markdown_streamlit(content, base_dir=file_path.parent)
     except Exception:
         st.error(f"Could not load {file_path.name}.")
 
@@ -507,6 +542,16 @@ The development app may change; the laboratory page provides project background 
     # -------------------------------------------------------------------------
     with tab_sources:
         st.header("Data Sources")
+        with st.expander("Bundled Asset and Data Provenance Inventory"):
+            render_markdown_file(
+                resolve_path("docs", "provenance_inventory.md"),
+                local_links_as_text=True,
+            )
+        with st.expander("同梱資産・データ来歴一覧"):
+            render_markdown_file(
+                resolve_path("docs", "provenance_inventory_Japanese.md"),
+                local_links_as_text=True,
+            )
         ref_file_main = resolve_path('data_text', 'main_references.md')
         render_markdown_file(ref_file_main)
         ref_file_others = resolve_path('data_text', 'other_references.md')
