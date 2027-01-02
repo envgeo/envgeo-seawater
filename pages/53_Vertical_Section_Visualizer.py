@@ -1814,7 +1814,11 @@ def apply_pending_section_settings():
     state['vertical_section_data_source'] = saved['source']
     state['vertical_section_restored_filters'] = saved['filters']
     state['vertical_section_restored_source'] = saved['source']
-    state['vertical_section_restore_generation'] = state.get('vertical_section_restore_generation', 0) + 1
+    generation = state.get('vertical_section_restore_generation', 0) + 1
+    state['vertical_section_restore_generation'] = generation
+    # A fresh widget ID keeps the browser's previous slider value out of the restore.
+    # 復元時はスライダーのIDを変え、ブラウザに残った前の値の再送を防ぐ。
+    state[f'vertical_section_corridor::{generation}'] = d['corridor_km']
     fields = {'target': 'target_parameter', 'max_rows': 'max_rows',
               'include_unknown_month': 'include_unknown_month', 'include_uploaded_interpolation': 'include_uploaded_interpolation',
               'map_style': 'map_style', 'figure_height': 'figure_height', 'legend_position': 'legend_position',
@@ -1822,7 +1826,7 @@ def apply_pending_section_settings():
               'show_line_labels': 'line_contour_labels', 'reverse_colormap': 'reverse_colormap',
               'colorbar_thickness': 'colorbar_thickness', 'colorbar_length': 'colorbar_length',
               'colorbar_font_size': 'colorbar_font_size', 'colorbar_tick_count': 'colorbar_tick_count',
-              'corridor_km': 'corridor', 'show_corridor': 'show_corridor', 'resolution': 'resolution',
+              'show_corridor': 'show_corridor', 'resolution': 'resolution',
               'smoothing': 'smoothing', 'max_depth': 'plot_depth'}
     for field, suffix in fields.items():
         state[f'vertical_section_{suffix}'] = d[field]
@@ -2209,9 +2213,13 @@ def main():
             corridor_default = 100.0
         else:
             corridor_default = 150.0
+        corridor_key = 'vertical_section_corridor'
+        generation = st.session_state.get('vertical_section_restore_generation')
+        if generation is not None:
+            corridor_key = f'{corridor_key}::{generation}'
         corridor_km = st.slider(
             "Half-width of section corridor (km)", 1.0, 300.0, step=1.0,
-            **widget_default('vertical_section_corridor', corridor_default), key='vertical_section_corridor',
+            **widget_default(corridor_key, corridor_default), key=corridor_key,
         )
         # Pair independent display and missing-month options without changing defaults.
         # 表示と月欠損の設定を横に並べ、初期値は維持する。
