@@ -58,7 +58,9 @@ To restore settings:
 
 1. If the saved settings used uploaded observations, load the original observation file through **Uploaded data overlay**. For an A–B section with an uploaded bathymetry file, enable **Figure controls → Seafloor / bathymetry → Show seafloor**, choose **Bathymetry source → Upload bathymetry CSV/Excel**, and select the original file.
 2. Open **Restore vertical section settings (JSON)** in the sidebar and select the saved JSON. The saved bundled-data source is checked even if a different source is currently selected.
-3. If the inputs and saved section are compatible, the saved source and settings are applied once. If they are not compatible or the JSON is invalid, an explanation appears and the settings are not partially applied. Correct the inputs and select the JSON again.
+3. If the inputs and saved section are compatible, the saved source and settings are applied. If they are not compatible or the JSON is invalid, an explanation appears and the settings are not partially applied. Correct the inputs and select the JSON again.
+
+In the same browser session, returning to Vertical Section reapplies the restored JSON’s filters and figure settings together, provided the original inputs are still available and match. You can make manual adjustments while the page is open. Save a new JSON to keep those adjustments. Without a restored JSON, manual settings generally return to their defaults when you leave and come back. Uploaded observations remain available to supported pages in the same session.
 
 The original observation and bathymetry files are not included in the JSON. Interactive map position and zoom are not saved. Clearing restored filters also clears the selected JSON; to restore again, reselect it. After changing a data source or removing an upload, select the necessary original data and JSON again to restore the saved settings.
 

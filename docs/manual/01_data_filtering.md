@@ -15,6 +15,10 @@ Most EnvGeo-Seawater pages use a shared sidebar filter to select the data shown 
 
 In Mapping, choose **Around Japan** under **Choose datasets** and **Wakita et al. (2023)** under **Reference / Citation** to isolate the Tsugaru Strait observations. For CISE-LOCEAN V6, choose **EnvGeo + Global**, then **Global (CISE-LOCEAN V6)**. When you apply both filters together, Mapping keeps selected references that are available in the new sub-datasets.
 
+## Moving between pages
+
+Uploaded observations are shared by supported pages in the same browser session. Each page applies its own filters. Manually changed filters and figure controls generally return to their defaults when you leave a page and come back. Save the page’s settings JSON if you want to reproduce a selection or figure later.
+
 ## Uploaded Data
 
 Browser uploads are available on **User Data Check & Quick Visualizer**,

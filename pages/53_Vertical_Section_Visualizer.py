@@ -1785,15 +1785,32 @@ def preview_restore_section(saved, bundled, uploaded, source, bathy_file):
 
 
 def apply_pending_section_settings():
-    """Apply one preflighted snapshot before creating any widgets.
+    """Apply a validated JSON snapshot when loading it or returning to the page.
 
-    検証済み設定を入力欄の作成前に一度だけ反映する。
+    JSON読込時とページ復帰時に、検証済みの設定一式を反映する。
     """
-    saved = st.session_state.pop('vertical_section_pending_settings', None)
-    if saved is None:
-        return
-    d, geometry, bathy = saved['display'], saved['section'], saved['bathymetry']
     state = st.session_state
+    saved = state.pop('vertical_section_pending_settings', None)
+    if saved is None:
+        if 'vertical_section_data_source' in state:
+            return
+        saved = state.get('vertical_section_restored_snapshot')
+        if saved is None:
+            return
+        try:
+            bundled = envgeo_utils.load_isotope_data(saved['source'])
+        except Exception:
+            bundled = None
+        reason = envgeo_vertical_section_settings.check_inputs(
+            saved, bundled, envgeo_utils.get_uploaded_data(), source=saved['source'],
+            bathymetry_file=state.get('vertical_section_saved_bathy_file'), gebco_path=DEFAULT_GEBCO_PATH,
+        )
+        if reason:
+            clear_restored_section_settings()
+            st.warning(reason)
+            return
+    state['vertical_section_restored_snapshot'] = saved
+    d, geometry, bathy = saved['display'], saved['section'], saved['bathymetry']
     state['vertical_section_data_source'] = saved['source']
     state['vertical_section_restored_filters'] = saved['filters']
     state['vertical_section_restored_source'] = saved['source']
@@ -1857,7 +1874,8 @@ def clear_restored_section_settings():
     for key in ('vertical_section_restored_filters', 'vertical_section_restored_source',
                 'vertical_section_restore_generation', 'vertical_section_seen_json',
                 'vertical_section_blocked_json', 'vertical_section_applied_json',
-                'vertical_section_pending_settings', 'vertical_section_pending_display'):
+                'vertical_section_pending_settings', 'vertical_section_pending_display',
+                'vertical_section_restored_snapshot'):
         st.session_state.pop(key, None)
     st.session_state['vertical_section_json_generation'] = st.session_state.get('vertical_section_json_generation', 0) + 1
 
@@ -1913,7 +1931,8 @@ def inspect_section_settings(bundled, uploaded, source):
                     st.session_state['vertical_section_pending_settings'] = saved
                     st.rerun()
                 else:
-                    st.success('The saved input data match. Settings were applied once; current settings are not compared.')
+                    st.success('The saved input data match. Settings were applied once on this visit.  '
+                               'Returning to this page reapplies the saved settings.')
                 if not reason:
                     status = envgeo_settings_compat.app_version_status(saved.get('app_version'), envgeo_utils.APP_VERSION)
                     saved_code = saved.get('code_sha256')
@@ -1963,7 +1982,8 @@ def main():
     if st.session_state.get('vertical_section_restored_source') not in (None, ref_data_source):
         if st.session_state.get('vertical_section_seen_json') is not None:
             st.session_state['vertical_section_blocked_json'] = st.session_state['vertical_section_seen_json']
-        for key in ('vertical_section_restored_filters', 'vertical_section_restored_source', 'vertical_section_restore_generation'):
+        for key in ('vertical_section_restored_filters', 'vertical_section_restored_source',
+                    'vertical_section_restore_generation', 'vertical_section_restored_snapshot'):
             st.session_state.pop(key, None)
         st.info('The data source changed, so restored filters were cleared. Remove and reselect the JSON to restore it again.')
     try:
