@@ -476,14 +476,15 @@ def main():
     # 新しい結果の描画前に、前回の観測CSVボタンを無効にする。
     export_revision = st.session_state.get(OBSERVATION_EXPORT_REVISION, 0) + 1
     st.session_state[OBSERVATION_EXPORT_REVISION] = export_revision
-    # Streamlit retains old elements while Apply is pending. Hide only the ZIP
-    # download in that interval and while its fragment is refreshing.
+    # Streamlit retains the previous download controls during reruns.
+    # Wait until the current figure or contour archive is ready to download.
     st.html("""
         <style>
         [data-testid="stApp"][data-test-script-state]:not([data-test-script-state="notRunning"])
-            .st-key-mapping_contour_zip_download,
-        [data-stale="true"] .st-key-mapping_contour_zip_download,
-        .st-key-mapping_contour_zip_download[data-stale="true"] {
+            :is(.st-key-mapping_static_png_download, .st-key-mapping_contour_zip_download),
+        [data-stale="true"]
+            :is(.st-key-mapping_static_png_download, .st-key-mapping_contour_zip_download),
+        :is(.st-key-mapping_static_png_download, .st-key-mapping_contour_zip_download)[data-stale="true"] {
             display: none !important;
         }
         </style>
@@ -1559,7 +1560,8 @@ def main():
                 f"Fig_{safe_parameter_name}_scatter",
                 f"{sub_title}_center{lon_center}"
             ),
-            "image/png"
+            "image/png",
+            key="mapping_static_png_download",
         )
     
     else:
@@ -1820,7 +1822,8 @@ def main():
                 f"Fig_{safe_parameter_name}_{'contour' if contour_has_cells else 'observations'}",
                 f"{sub_title}_center{lon_center}"
             ),
-            "image/png"
+            "image/png",
+            key="mapping_static_png_download",
         )
 
     
