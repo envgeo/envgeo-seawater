@@ -4,7 +4,7 @@ https://data.giss.nasa.gov/o18data/ref.html<br>
 
 **Data Acknowledgements:**
 Global seawater isotope data (δ18O and δD) are provided by the **NASA Goddard Institute for Space Studies (GISS)**.
-- *Source:* Schmidt, G.A., et al. (1999), Global Seawater Oxygen-18 Database v1.22.
+- **Schmidt, G.A., et al. (1999), Global Seawater Oxygen-18 Database v1.22.**
 - *Link:* [https://data.giss.nasa.gov/o18data/](https://data.giss.nasa.gov/o18data/)
 
 **References**

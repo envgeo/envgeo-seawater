@@ -1,10 +1,10 @@
-EnvGeo-Seawaterは、海水の安定同位体と水文データを対話的に探索するWebアプリです。現在の中核は、2,000点以上からなる **EnvGeo Dataset [ECS–Japan Sea]** です。主要出典はKodama et al. (2024)です。塩分、水温、δ¹⁸O、δD、採取時期、位置を、地図、3D/4D表示、関係図、深度プロファイルで確認できます。
+EnvGeo-Seawaterは、海水の安定同位体と水文データを対話的に探索するWebアプリです。現在の中核は、2,000点以上からなる **EnvGeo Dataset [ECS–Japan Sea]** です。主要出典は **Kodama et al.（2024）** です。塩分、水温、δ¹⁸O、δD、採取時期、位置を、地図、3D/4D表示、関係図、深度プロファイルで確認できます。
 
 EnvGeo Datasetは、京都大学石村研究室の石村豊穂が統一した分析手順に基づいて測定した海水安定同位体データを中核とするデータセットです。分析にはPicarro L2130-iを使用し、茨城工業高等専門学校および京都大学で行いました。水文項目や別の参照データセットの出典は **Data Sources** を確認してください。
 
-日本周辺の参照データや、NASA GISS Global Seawater Oxygen Isotope Database、PAGES CoralHydro2kなどを収録しています。同梱データの絞り込み前の件数は、**EnvGeoが2,222件**、**EnvGeo + Around Japanが4,245件**、**EnvGeo + Globalが63,931件**です。各件数には、より狭い範囲の選択に含まれる観測も含みます。
+日本周辺・北太平洋の個別論文で報告された観測も収録しています。Globalでは、**NASA GISS**、**PAGES CoralHydro2k**、**CISE-LOCEAN V6** の全球参照データも利用できます。絞り込み前の件数は、**EnvGeoが2,222件**、**EnvGeo + Around Japanが4,245件**、**EnvGeo + Globalが63,931件**です。広い範囲の選択には、狭い範囲の観測も含まれます。
 
-Wakitaの津軽海峡船舶観測**1,604件**をAround JapanとGlobalに、CISE-LOCEAN V6の**15,566件**をGlobalに収録しています。 [Wakita et al. (2023)、JAMSTEC、DOI 10.17596/0002745](https://doi.org/10.17596/0002745)・[waterisotopes-CISE-LOCEAN (2026)、SEANOE、DOI 10.17882/71186](https://doi.org/10.17882/71186)
+**1.3.7で追加した観測。** **Wakita et al.（2023）** の津軽海峡での船舶観測**1,604件**をAround JapanとGlobalに、**CISE-LOCEAN V6** の**15,566件**をGlobalに追加しました。各データの出典は **Data Sources** タブをご覧ください。
 
 Globalでは、CoralHydro2kに収録された旧版のCISE-LOCEANと照合した27組に限り、V6の記録を優先します。Data Overlap Checkでは両出典の元記録を確認できます。原試料IDでの同一性は未確認です。
 

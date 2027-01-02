@@ -55,6 +55,12 @@ envgeo-seawater
 5. 地図、図、表、品質フラグを確認する。
 6. ページに操作がある場合は、必要に応じて図や抽出データの概要をダウンロードします。
 
+### 観測時期を変えて図を見比べる
+
+1. [水平コンター（Mapping）](32_isotope_hydrographic_mapping.md)または[鉛直断面（Vertical Section）](53_vertical_section.md)を開きます。水平コンターなら海域と水深、鉛直断面なら測線と片側幅をそろえます。**Data filtering** で **Year** または **Month** を変更し、**Apply settings** を押します。
+2. 水平コンターでは観測点を重ねるか、**Scatter Map** で観測点だけを表示します。鉛直断面では、断面上の観測点と **Section Overview Map** の位置を見比べます。時期ごとに観測が集中する場所や、点と点の間を広く補間している場所を確認します。
+3. 比べたい図を、[水平コンター](32_isotope_hydrographic_mapping.md#contour-zip)または[鉛直断面](53_vertical_section.md#contour-zip)の手順に沿って、それぞれZIPで保存します。後から `settings.json` で絞り込みや描画条件を、`observations.csv` と `interpolation_inputs.csv` で補間に使った観測を確認できます。格子値や空白の理由は `grid.csv` に入っています。
+
 ## 主なデータ項目
 
 - δ¹⁸O（`d18O`）

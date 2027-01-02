@@ -1,7 +1,7 @@
 EnvGeo-Seawater is an interactive application for exploring seawater isotope
 and hydrographic data. Its current core collection is the **EnvGeo Dataset
 [ECS–Japan Sea]**, comprising more than 2,000 samples. Its primary reference
-is Kodama et al. (2024). Maps, 3D/4D views, relationship plots, and depth profiles can
+is **Kodama et al. (2024)**. Maps, 3D/4D views, relationship plots, and depth profiles can
 be used to explore salinity, temperature, d18O, dD, sampling period, and
 location.
 
@@ -12,9 +12,9 @@ the National Institute of Technology, Ibaraki College and Kyoto University.
 Hydrographic variables and separate
 reference datasets have their own sources; see **Data Sources** for details.
 
-The reference collection includes regional datasets, the NASA GISS Global Seawater Oxygen Isotope Database, and PAGES CoralHydro2k. The bundled selections contain **2,222** records in EnvGeo, **4,245** in EnvGeo + Around Japan, and **63,931** in EnvGeo + Global before user filters. The selections are cumulative.
+The reference collection includes observations from individual studies of waters around Japan and the North Pacific. Global includes the **NASA GISS Global Seawater Oxygen-18 Database**, **PAGES CoralHydro2k**, and **CISE-LOCEAN V6**. Before filtering, the cumulative selections contain **2,222** records in EnvGeo, **4,245** in EnvGeo + Around Japan, and **63,931** in EnvGeo + Global.
 
-Wakita’s **1,604** Tsugaru Strait ship-based records are available in Around Japan and Global. CISE-LOCEAN V6 contributes **15,566** records to Global. [Wakita et al. (2023), JAMSTEC, DOI 10.17596/0002745](https://doi.org/10.17596/0002745) · [waterisotopes-CISE-LOCEAN (2026), SEANOE, DOI 10.17882/71186](https://doi.org/10.17882/71186)
+**New in version 1.3.7.** Around Japan and Global add **1,604** Tsugaru Strait ship-based records from **Wakita et al. (2023)**. Global also adds **15,566** records from **CISE-LOCEAN V6**. See the **Data Sources** tab for original source links.
 
 The Global selection gives V6 priority in 27 reviewed correspondences with older CISE-LOCEAN records in CoralHydro2k. Data Overlap Check retains access to the records from both sources. The original sample IDs remain unconfirmed.
 

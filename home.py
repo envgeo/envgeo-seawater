@@ -419,9 +419,10 @@ def main() -> None:
             """
 ### Start exploring
 
-- **EnvGeo Dataset:** explore the EnvGeo [ECS–Japan Sea] core collection. Its primary reference is Kodama et al. (2024).
-- **Reference datasets:** explore 4,245 bundled records in EnvGeo + Around Japan or 63,931 in EnvGeo + Global before filtering. Wakita’s Tsugaru Strait observations are available in both selections. CISE-LOCEAN V6 is available in Global.
+- **EnvGeo Dataset:** explore the EnvGeo [ECS–Japan Sea] core collection. Its primary reference is **Kodama et al. (2024)**.
+- **Reference datasets:** explore 4,245 bundled records in EnvGeo + Around Japan or 63,931 in EnvGeo + Global before filtering. The collection includes individual studies of waters around Japan and the North Pacific. Global also includes **NASA GISS**, **PAGES CoralHydro2k**, and **CISE-LOCEAN V6**. Open **Data Sources** for the original sources and individual references.
 - **Visualisation:** use the sidebar to open maps, 3D/4D views, T–S diagrams, depth profiles, and other specialist tools.
+- **Compare contours across sampling periods:** select years or months, then view the contours alongside sampling locations to see where observations are dense or sparse. Save a contour ZIP to trace the figure back to the observations and settings used.
 - **Browser uploads:** use **User Data Check Quick Visualizer** to inspect and plot an uploaded CSV/XLSX/XLS file for the current browser session. Uploads are also available in 2Dplus, 3D/4D, salinity–d18O, mapping, T–S, custom-parameter, depth-profile, and vertical-section views.
 - **Detailed guidance:** open the **Manual** tab for a quick guide and links to the page-by-page English and Japanese manuals.
 
@@ -510,33 +511,26 @@ The development app may change; the laboratory page provides project background 
         render_markdown_file(ref_file_main)
         ref_file_others = resolve_path('data_text', 'other_references.md')
         render_markdown_file(ref_file_others)
-        with st.expander("View Wakita et al. (2023) dataset details", expanded=False):
+        with st.expander("Wakita et al. (2023) — sampling and processing notes", expanded=False):
             render_markdown_file(
                 resolve_path('data_text', 'Wakita_references.md'),
                 "Dataset details are unavailable. Please visit https://doi.org/10.17596/0002745",
             )
         render_markdown_file(resolve_path('data_text', 'global_references.md'))
-        st.divider()
-        st.markdown("## :red[External Reference Databases for Comparison]")
-        st.caption("NASA GISS, PAGES CoralHydro2k, and CISE-LOCEAN V6 are cited external datasets used for comparison.")
-        st.subheader("PAGES CoralHydro2k Seawater Oxygen Isotope Database")
-        with st.expander("View PAGES CoralHydro2k source record", expanded=False):
+        st.subheader("External reference databases")
+        with st.expander("**PAGES CoralHydro2k Seawater δ¹⁸O Database**", expanded=False):
             render_markdown_file(
                 resolve_path('data_text', 'CoralHydro2_references.md'),
                 "The reference list file cannot be found. Please visit https://doi.org/10.25921/ap7d-2k16",
             )
 
 
-        st.divider()
-        st.subheader("NASA GISS Global Seawater Oxygen Isotope Database")
-        with st.expander("View NASA GISS source references", expanded=False):
+        with st.expander("**NASA GISS Global Seawater Oxygen-18 Database**", expanded=False):
             render_markdown_file(
                 resolve_path('data_text', 'NASA_references.md'),
                 "The reference list file cannot be found. Please visit https://data.giss.nasa.gov/o18data/ref.html",
             )
-        st.divider()
-        st.subheader("CISE-LOCEAN Seawater Isotopic Database (V6)")
-        with st.expander("View CISE-LOCEAN V6 source record", expanded=False):
+        with st.expander("**CISE-LOCEAN Seawater Isotopic Database (V6)**", expanded=False):
             render_markdown_file(
                 resolve_path('data_text', 'CISE_LOCEAN_references.md'),
                 "The reference list file cannot be found. Please visit https://doi.org/10.17882/71186",
@@ -605,6 +599,11 @@ The development app may change; the laboratory page provides project background 
     # -------------------------------------------------------------------------
     with tab_japanese:
         st.header("EnvGeo-Seawaterについて")
+        st.markdown(
+            "観測年や月を変えて、水平コンターや鉛直断面を見比べられます。"
+            "図に観測点を重ねると、観測が集中する海域や、まばらな海域が分かります。"
+            "図をZIPで保存すると、どの観測を使い、どんな条件で描いたかを後から確認できます。"
+        )
         st.markdown(
             "**図付きの詳細なページ別操作手順は、"
             f"[オンライン日本語利用ガイド]({ONLINE_MANUAL_JA_URL})をご覧ください。**"

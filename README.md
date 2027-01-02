@@ -25,9 +25,11 @@ EnvGeo-Seawater is a Streamlit-based interactive web application for exploring, 
 
 It supports marine geochemical and hydrographic datasets, including stable water isotopes (δ¹⁸O, δD), salinity, temperature, and depth.
 
-The platform combines the EnvGeo Dataset with regional and global reference datasets, including NASA GISS and PAGES CoralHydro2k. The bundled selections contain **2,222** records in EnvGeo, **4,245** in EnvGeo + Around Japan, and **63,931** in EnvGeo + Global before user filters. The selections are cumulative.
+The core collection is the **EnvGeo Dataset [ECS–Japan Sea]** (primary reference: **Kodama et al. (2024)**). It is complemented by observations from individual studies of waters around Japan and the North Pacific. Global includes the **NASA GISS Global Seawater Oxygen-18 Database**, **PAGES CoralHydro2k**, and **CISE-LOCEAN V6**.
 
-Wakita’s **1,604** Tsugaru Strait ship-based records are available in Around Japan and Global. CISE-LOCEAN V6 contributes **15,566** records to Global. [Wakita et al. (2023), JAMSTEC, DOI 10.17596/0002745](https://doi.org/10.17596/0002745) · [waterisotopes-CISE-LOCEAN (2026), SEANOE, DOI 10.17882/71186](https://doi.org/10.17882/71186)
+Before filtering, the cumulative selections contain **2,222** records in EnvGeo, **4,245** in EnvGeo + Around Japan, and **63,931** in EnvGeo + Global.
+
+**New in version 1.3.7.** Around Japan and Global add **1,604** Tsugaru Strait ship-based records from **Wakita et al. (2023)**. Global also adds **15,566** records from **CISE-LOCEAN V6**.
 
 The EnvGeo Dataset is centered on seawater stable-isotope measurements made by Toyoho Ishimura of the EnvGeo Laboratory, Kyoto University, using consistent analytical procedures. The analyses were performed using a Picarro L2130-i at the National Institute of Technology, Ibaraki College and Kyoto University. Hydrographic variables and other reference datasets have their own sources; see the individual source records.
 
@@ -202,6 +204,14 @@ Unlike conventional tools that treat datasets and visualization separately, EnvG
 - Direct comparison between user data and curated datasets  
 - A unified analytical framework across regional and global datasets  
 
+EnvGeo-Seawater lets users select observations by source, area, and depth and draw horizontal contour maps or vertical sections. Within the same area, users can compare isotope distributions and sampling coverage across years or months. Viewing sampling locations alongside the contours shows where observations cluster and where values are interpolated between them.
+
+**A saved figure can be traced back to the observations and settings used to produce it.** The contour ZIP includes the figure, its settings, grid values, reasons for blank cells, and the observations used in interpolation.
+
+**[LeGrande and Schmidt (2006)](https://data.giss.nasa.gov/o18data/grid.html)** brought together decades of observations and used regional δ¹⁸O–salinity relationships to estimate values in sparsely sampled areas, providing a global annual-mean seawater δ¹⁸O field. Quantitative comparison with grids produced by EnvGeo-Seawater remains future work.
+
+**LeGrande, A. N., & Schmidt, G. A. (2006). Global gridded data set of the oxygen isotopic composition in seawater. *Geophysical Research Letters*, 33, L12604.** [DOI 10.1029/2006GL026011](https://doi.org/10.1029/2006GL026011)
+
 ---
 
 ## Data Characteristics
@@ -224,8 +234,7 @@ The bundled datasets are public source records or project-derived workbooks
 included under the project's documented scholarly-use distribution decision.
 This does not make third-party records project-owned or assert a general
 redistribution licence beyond the source-specific records. See
-[`docs/dataset_redistribution_audit.md`](https://github.com/envgeo/seawater_map/blob/main/docs/dataset_redistribution_audit.md),
-[`docs/provenance_inventory.md`](https://github.com/envgeo/seawater_map/blob/main/docs/provenance_inventory.md), and
+[`docs/dataset_redistribution_audit.md`](https://github.com/envgeo/seawater_map/blob/main/docs/dataset_redistribution_audit.md) and
 [`docs/THIRD_PARTY_NOTICES.md`](https://github.com/envgeo/seawater_map/blob/main/docs/THIRD_PARTY_NOTICES.md).
 
 - Provided in a standardized format for immediate use
@@ -602,17 +611,7 @@ Experimental features are included for development purposes and may change in fu
 
 ## Data Sources and Attribution
 
-The platform integrates major seawater isotope datasets:
-
-- CoralHydro2k: a global seawater oxygen isotope database (Atwood et al., 2026, ESSD)  
-- NASA GISS Global Seawater Oxygen-18 Database (Schmidt et al., 1999)  
-- Kodama et al. (2024), *Geochemical Journal*  
-- Additional regional datasets  
-
-For publication, teaching material, or redistributed outputs, cite both
-EnvGeo-Seawater and the original dataset providers used in the selected
-visualization. Source details are shown in the app and in the Markdown files
-under `data_text/`.
+Open the **Data Sources** tab on Home for citation details and links to the original datasets and individual studies. The [Bundled Asset and Data Provenance Inventory](https://github.com/envgeo/seawater_map/blob/main/docs/provenance_inventory.md) records the sources of bundled files and how they were prepared. When using figures or data from the app, cite EnvGeo-Seawater and the sources of the observations used.
 
 ## Software and geospatial acknowledgements
 
@@ -652,7 +651,7 @@ licensing, and the content published under this project.
 Before EnvGeo-Seawater had an archival software DOI, it was used in the
 author's and collaborators' workflows to select, explore, and visualize
 subsets of the EnvGeo Dataset [ECS–Japan Sea], whose primary reference is
-Kodama et al. (2024). The
+**Kodama et al. (2024)**. The
 resulting publications cited the underlying dataset paper rather than this
 software. They are therefore examples of workflow use, not direct software
 citations.

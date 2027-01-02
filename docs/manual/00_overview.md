@@ -78,6 +78,12 @@ The sidebar contains dataset selection, file upload and column mapping, upload m
 6. Download figures or filtered-data summaries where a page provides that
    control.
 
+### Compare sampling periods and coverage
+
+1. Open [Mapping](32_isotope_hydrographic_mapping.md) or [Vertical Section](53_vertical_section.md). Keep the map area and water-depth filters, or the section line and corridor, consistent across comparisons. Change **Year** or **Month** in **Data filtering**, then select **Apply settings**.
+2. In Mapping, compare **Contour Map** with **Scatter Map** or display the observations over the contours. In Vertical Section, compare the section with the **Section Overview Map** and the sample points. Look for clusters, gaps, and areas where the figure shows interpolated values between observations.
+3. Use **Save a contour ZIP** on the corresponding manual page to archive each result. `settings.json` records the selected conditions, and `observations.csv`, `interpolation_inputs.csv`, and `grid.csv` show which observations were used and where the result has values or gaps. Use these files to trace what each saved figure represents.
+
 ## Main Data Types
 
 - δ18O (`d18O`)

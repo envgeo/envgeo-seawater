@@ -23,9 +23,11 @@ EnvGeo-Seawater は、海洋地球化学研究のために海水同位体・水�
 
 対象とするデータは、安定水同位体（δ18O、δD）、塩分、水温、水深などを含む海洋地球化学・水文データです。
 
-EnvGeo Datasetと、NASA GISS、PAGES CoralHydro2kを含む地域・全球の参照データセットを統合しています。同梱データの絞り込み前の件数は、**EnvGeoが2,222件**、**EnvGeo + Around Japanが4,245件**、**EnvGeo + Globalが63,931件**です。各件数には、より狭い範囲の選択に含まれる観測も含みます。
+中核データは **EnvGeo Dataset [ECS–Japan Sea]**（主要出典 **Kodama et al.（2024）**）です。日本周辺・北太平洋の個別論文で報告された観測も収録しています。Globalでは、**NASA GISS**、**PAGES CoralHydro2k**、**CISE-LOCEAN V6** の全球参照データも利用できます。
 
-Wakitaの津軽海峡船舶観測**1,604件**をAround JapanとGlobalに、CISE-LOCEAN V6の**15,566件**をGlobalに収録しています。 [Wakita et al. (2023)、JAMSTEC、DOI 10.17596/0002745](https://doi.org/10.17596/0002745)・[waterisotopes-CISE-LOCEAN (2026)、SEANOE、DOI 10.17882/71186](https://doi.org/10.17882/71186)
+絞り込み前の件数は、**EnvGeoが2,222件**、**EnvGeo + Around Japanが4,245件**、**EnvGeo + Globalが63,931件**です。広い範囲の選択には、狭い範囲の観測も含まれます。
+
+**1.3.7で追加した観測。** **Wakita et al.（2023）** の津軽海峡での船舶観測**1,604件**をAround JapanとGlobalに、**CISE-LOCEAN V6** の**15,566件**をGlobalに追加しました。
 
 EnvGeo Datasetは、京都大学石村研究室の石村豊穂が統一した分析手順に基づいて測定した海水安定同位体データを中核とするデータセットです。分析にはPicarro L2130-iを使用し、茨城工業高等専門学校および京都大学で行いました。水温・塩分などの水文項目や、別の参照データセットの出典は、それぞれの出典情報を参照してください。
 
@@ -175,6 +177,14 @@ EnvGeo-Seawater は、同位体データと水文データを統合的に探索�
 - ユーザーデータと公開・整理済みデータの直接比較
 - EnvGeo Dataset と全球データをつなぐ統一的な解析環境
 
+EnvGeo-Seawaterでは、出典や海域、水深を選んで、水平コンターや鉛直断面を描けます。同じ海域で観測年や月を切り替えると、同位体比などの分布と、観測点の分布を時期ごとに見比べられます。図に観測点を重ねると、観測が集中する場所や、観測点の間を補間している範囲が分かります。
+
+**保存した図が、どの観測と条件に基づくかを後からたどれます。** 図と一緒に、設定、格子ごとの値や空白の理由、補間に使った観測の一覧をZIPに保存できます。
+
+**[LeGrande & Schmidt（2006）](https://data.giss.nasa.gov/o18data/grid.html)**は、数十年にわたる観測を集め、観測が少ない海域では地域ごとのδ¹⁸Oと塩分の関係を用いて、海水δ¹⁸Oの全球年平均分布を格子データとして示しました。この年平均分布とEnvGeo-Seawaterで作成した格子の定量比較は、今後の課題です。
+
+**LeGrande, A. N., & Schmidt, G. A. (2006). Global gridded data set of the oxygen isotopic composition in seawater. *Geophysical Research Letters*, 33, L12604.** [DOI 10.1029/2006GL026011](https://doi.org/10.1029/2006GL026011)
+
 ---
 
 ## データの特徴
@@ -197,7 +207,6 @@ EnvGeo Dataset の主な特徴は次の通りです。
 これは第三者データをプロジェクト所有とするものでも、出典ごとの記録を超える一般的な再配布ライセンスを
 主張するものでもありません。詳細は
 [`docs/dataset_redistribution_audit_Japanese.md`](https://github.com/envgeo/seawater_map/blob/main/docs/dataset_redistribution_audit_Japanese.md)、
-[`docs/provenance_inventory_Japanese.md`](https://github.com/envgeo/seawater_map/blob/main/docs/provenance_inventory_Japanese.md)、
 [`docs/THIRD_PARTY_NOTICES_Japanese.md`](https://github.com/envgeo/seawater_map/blob/main/docs/THIRD_PARTY_NOTICES_Japanese.md)を参照してください。
 
 - アプリで直接利用できる標準化済み形式で提供
@@ -493,16 +502,7 @@ GitHub Actions の CI は push、pull request、手動起動時に Linux 上の 
 
 ## データソースと引用
 
-このアプリは、主に次の海水同位体データセットを統合しています。
-
-- CoralHydro2k: 全球海水酸素同位体データベース（Atwood et al., 2026, ESSD）
-- NASA GISS Global Seawater Oxygen-18 Database（Schmidt et al., 1999）
-- Kodama et al. (2024), *Geochemical Journal*
-- その他の地域データセット
-
-論文、教材、発表資料、再配布される図表などで利用する場合は、EnvGeo-Seawater だけでなく、選択した可視化に含まれる元データ提供者も引用してください。
-
-詳細な出典情報は、アプリ内および `data_text/` 以下の Markdown ファイルに記載しています。
+データセットや個別論文の出典は、Homeの **Data Sources** タブをご覧ください。同梱ファイルの元データや加工の経緯は、[同梱資産・データ来歴一覧](https://github.com/envgeo/seawater_map/blob/main/docs/provenance_inventory_Japanese.md)に記載しています。図やデータを利用する際は、EnvGeo-Seawaterと、使用した観測の出典を引用してください。
 
 ## ソフトウェアと地理空間データの謝辞
 
@@ -537,7 +537,7 @@ AIツールはあくまで支援ツールであり、著者・共同開発者と
 ## これまでの研究ワークフローでの利用
 
 EnvGeo-SeawaterがソフトウェアとしてのアーカイブDOIを取得する前から、著者および共同研究者の
-ワークフローにおいて、EnvGeo Dataset [ECS–Japan Sea]（主要出典：Kodama et al. (2024)）の一部を選択・探索・
+ワークフローにおいて、EnvGeo Dataset [ECS–Japan Sea]（主要出典 **Kodama et al.（2024）**）の一部を選択・探索・
 可視化するために利用されてきました。これらの研究成果では本ソフトウェアではなく元データセットの
 論文が引用されています。したがって、これらは直接のソフトウェア引用ではなく、研究ワークフローでの
 利用例です。
