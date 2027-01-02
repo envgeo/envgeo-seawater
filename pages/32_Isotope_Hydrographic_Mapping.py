@@ -491,6 +491,11 @@ def main():
     """)
     envgeo_mapping_settings.apply_pending()
     envgeo_mapping_settings.apply_pending_filter_review()
+    # Keep these selections when the empty-result path skips the map widgets.
+    # 0件で描画操作欄が省略されても、地図の種類と中心の選択を保持する。
+    for key in ("mapping_map_type", "mapping_map_center"):
+        if key in st.session_state:
+            st.session_state[key] = st.session_state[key]
     envgeo_utils.page_heading('Isotope & Hydrographic Mapping', version)
     restore_slot = st.sidebar.empty()
     st.caption(
