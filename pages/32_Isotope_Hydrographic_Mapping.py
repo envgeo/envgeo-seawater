@@ -172,8 +172,13 @@ def set_cartopy_extent_safely(ax, extent):
 
     投影境界の問題で失敗した場合は、全球表示にフォールバックします。
     """
+    west, east, south, north = extent
+    # Avoid projecting the Pacific seam at 360° back to the start of the domain.
+    # Cartopyに渡す描画範囲だけを調整し、経度360°が西端に回り込むのを防ぐ。
+    if east == 360.0:
+        east -= 0.001
     try:
-        ax.set_extent(extent, crs=ccrs.PlateCarree())
+        ax.set_extent((west, east, south, north), crs=ccrs.PlateCarree())
         return True
     except ValueError:
         ax.set_global()
